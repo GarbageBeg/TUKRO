@@ -63,7 +63,13 @@ import type {
   ThemeDefinition,
 } from '../types/settings';
 import { useBackHandler } from '../core/backStack';
-import { buildColorMap } from '../core/colorSyntax';
+import {
+  buildColorMap,
+  convertAllColorSyntaxInText,
+  mergeAdjacentSpans,
+  replaceRangeWithSpan,
+  resolveColorToken,
+} from '../core/colorSyntax';
 import { resolveFontStack } from '../core/constants';
 import { createId, formatShortDate } from '../core/dates';
 import { db, extractNotePlainText, isNoteEmpty } from '../core/db';
@@ -75,7 +81,7 @@ import {
   type HistoryState,
 } from '../core/history';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
-import { ensureGridLayout } from '../core/gridLayout';
+import { ensureCanvasLayout } from '../core/gridLayout';
 import { useKeyboardOffset } from '../core/keyboard';
 import { BoxPopup } from './BoxPopup';
 import { FolderPickerModal, TagEditorModal } from './FolderTagModals';
@@ -257,6 +263,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     null,
   );
   const [colorHintOpen, setColorHintOpen] = useState(false);
+  const [pickerHex, setPickerHex] = useState('#c0392b');
+  const [pickerText, setPickerText] = useState('');
+  const [pickerHighlight, setPickerHighlight] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [widgetsOpen, setWidgetsOpen] = useState(false);
   const [manageWidgetsOpen, setManageWidgetsOpen] = useState(false);
@@ -278,6 +287,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const isInitialMountRef = useRef(true);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
+  const activeSelectionRef = useRef<{
+    blockId: string;
+    start: number;
+    end: number;
+    text: string;
+  } | null>(null);
 
   const note = history.present;
   const wallpaperUrl = useMediaBlobUrl(note.wallpaper);
@@ -457,13 +472,14 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const insertMarkdownSnippet = useCallback(
     (snippet: string) => {
       commitNote((cur) => {
+        const parsed = convertAllColorSyntaxInText(snippet, colorMap).spans;
         const idx = [...cur.blocks].map((b) => b.type).lastIndexOf('text');
         if (idx === -1) {
           return {
             ...cur,
             blocks: [
               ...cur.blocks,
-              { id: createId('txt'), type: 'text', spans: [{ text: snippet }] },
+              { id: createId('txt'), type: 'text', spans: mergeAdjacentSpans(parsed) },
             ],
           };
         }
@@ -472,17 +488,92 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         const lastSpan = blk.spans[blk.spans.length - 1];
         const needsNewline =
           lastSpan && lastSpan.text.length > 0 && !lastSpan.text.endsWith('\n');
-        const nextSpans = [
-          ...blk.spans,
-          { text: `${needsNewline ? '\n' : ''}${snippet}` },
-        ];
+        const prefixSpans = needsNewline ? [{ text: '\n' }] : [];
+        const nextSpans = mergeAdjacentSpans([...blk.spans, ...prefixSpans, ...parsed]);
         const nextBlocks = [...cur.blocks];
         nextBlocks[idx] = { ...blk, spans: nextSpans };
         return { ...cur, blocks: nextBlocks };
       });
     },
-    [commitNote],
+    [colorMap, commitNote],
   );
+
+  const openColorPickerPanel = useCallback(() => {
+    setColorHintOpen((prev) => {
+      const next = !prev;
+      if (next && activeSelectionRef.current?.text) {
+        setPickerText(activeSelectionRef.current.text);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleApplyManualColor = () => {
+    const resolved =
+      resolveColorToken(pickerHex, colorMap) ||
+      (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(pickerHex.trim()) ? pickerHex.trim() : '#c0392b');
+    const chosenText = pickerText.trim() || activeSelectionRef.current?.text?.trim() || 'Colored text';
+    const sel = activeSelectionRef.current;
+
+    commitNote((cur) => {
+      if (sel && sel.text && sel.end > sel.start && !pickerHighlight) {
+        const targetIdx = cur.blocks.findIndex((b) => b.id === sel.blockId && b.type === 'text');
+        if (targetIdx !== -1) {
+          const target = cur.blocks[targetIdx];
+          if (target.type === 'text') {
+            const nextSpans = mergeAdjacentSpans(
+              replaceRangeWithSpan(target.spans, sel.start, sel.end, {
+                text: chosenText,
+                color: resolved,
+              }),
+            );
+            const nextBlocks = [...cur.blocks];
+            nextBlocks[targetIdx] = { ...target, spans: nextSpans };
+            return { ...cur, blocks: nextBlocks };
+          }
+        }
+      }
+
+      const coloredSpans = pickerHighlight
+        ? [{ text: '==' }, { text: chosenText, color: resolved }, { text: '==' }]
+        : [{ text: chosenText, color: resolved }];
+
+      const preferredIdx = sel
+        ? cur.blocks.findIndex((b) => b.id === sel.blockId && b.type === 'text')
+        : -1;
+      const idx =
+        preferredIdx !== -1
+          ? preferredIdx
+          : [...cur.blocks].map((b) => b.type).lastIndexOf('text');
+
+      if (idx === -1) {
+        return {
+          ...cur,
+          blocks: [
+            ...cur.blocks,
+            { id: createId('txt'), type: 'text', spans: mergeAdjacentSpans(coloredSpans) },
+          ],
+        };
+      }
+      const blk = cur.blocks[idx];
+      if (blk.type !== 'text') return cur;
+      const lastSpan = blk.spans[blk.spans.length - 1];
+      const needsSpace =
+        lastSpan && lastSpan.text.length > 0 && !/[\s\n]$/.test(lastSpan.text);
+      const nextSpans = mergeAdjacentSpans([
+        ...blk.spans,
+        ...(needsSpace ? [{ text: ' ' }] : []),
+        ...coloredSpans,
+      ]);
+      const nextBlocks = [...cur.blocks];
+      nextBlocks[idx] = { ...blk, spans: nextSpans };
+      return { ...cur, blocks: nextBlocks };
+    }, false);
+
+    setPickerText('');
+    activeSelectionRef.current = null;
+    setColorHintOpen(false);
+  };
 
   const handleAddText = () => {
     commitNote((cur) => ({
@@ -524,10 +615,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       if (cur.layoutMode === 'grid') {
         return { ...cur, layoutMode: 'flow' };
       }
+      const approxWidth =
+        typeof window !== 'undefined' ? Math.max(340, Math.min(1100, window.innerWidth - 48)) : 640;
       return {
         ...cur,
         layoutMode: 'grid',
-        blocks: ensureGridLayout(cur.blocks),
+        blocks: ensureCanvasLayout(cur.blocks, approxWidth),
       };
     });
   };
@@ -680,7 +773,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <button
             key={id}
             type="button"
-            onClick={() => setColorHintOpen((v) => !v)}
+            onClick={openColorPickerPanel}
             aria-expanded={colorHintOpen}
             className={`${dockBtnCls} ${
               colorHintOpen ? 'border-[var(--nx-accent)] text-[var(--nx-accent)]' : ''
@@ -758,12 +851,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               )}
             </button>
 
-            {/* Flow / Grid Canvas Layout Switch */}
+            {/* Flow / Canvas Layout Switch */}
             <button
               type="button"
               onClick={handleToggleLayoutMode}
-              aria-label={isGridMode ? 'Switch to vertical flow layout' : 'Switch to grid canvas layout'}
-              title={isGridMode ? 'Switch to Flow layout' : 'Switch to Grid canvas'}
+              aria-label={isGridMode ? 'Switch to vertical flow layout' : 'Switch to freeform canvas layout'}
+              title={isGridMode ? 'Switch to Flow layout' : 'Switch to Canvas board'}
               className={`nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
                 isGridMode
                   ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
@@ -773,7 +866,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               {isGridMode ? (
                 <>
                   <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Grid</span>
+                  <span className="hidden sm:inline">Canvas</span>
                 </>
               ) : (
                 <>
@@ -1001,41 +1094,104 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </div>
         )}
 
-        {/* Color Syntax Quick Reference */}
+        {/* Manual Color Picker & Inline Color Syntax Reference */}
         {colorHintOpen && mode === 'edit' && (
-          <div className="nx-popover-enter nx-surface-card mt-3 rounded-[var(--nx-radius)] p-4">
-            <div className="flex items-center justify-between">
+          <div className="nx-popover-enter nx-surface-card mt-3 rounded-[var(--nx-radius)] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[var(--nx-text)]">
-                Inline color syntax
+                Text Color Picker
               </p>
               <button
                 type="button"
                 onClick={() => setColorHintOpen(false)}
-                aria-label="Close color reference"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+                aria-label="Close color picker"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="mt-1 text-xs text-[var(--nx-text-muted)]">
-              Type <code className="font-mono">colorname(text)</code> or{' '}
-              <code className="font-mono">#f80(text)</code> /{' '}
-              <code className="font-mono">#ff8800(text)</code> and it converts immediately when you close the bracket.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs">
-              {Object.entries(colorMap).map(([name, hex]) => (
-                <span key={name} className="inline-flex items-center gap-1.5 font-mono">
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-full border border-black/15"
-                    style={{ backgroundColor: hex }}
-                    aria-hidden="true"
-                  />
-                  <span style={{ color: activeTheme.isDark && name === 'black' ? '#d4d4d8' : undefined }}>
-                    {name}
-                  </span>
-                </span>
-              ))}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="color"
+                value={/^#[0-9a-fA-F]{6}$/.test(pickerHex) ? pickerHex : '#c0392b'}
+                onChange={(e) => setPickerHex(e.target.value)}
+                aria-label="Pick custom text color"
+                className="h-10 w-10 shrink-0 rounded-md border border-[var(--nx-border)] bg-transparent p-0.5 cursor-pointer"
+              />
+              <input
+                type="text"
+                value={pickerHex}
+                onChange={(e) => setPickerHex(e.target.value)}
+                placeholder="#c0392b or red"
+                aria-label="Hex or color name"
+                className="min-h-[40px] w-28 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 font-mono text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+              />
+              <input
+                type="text"
+                value={pickerText}
+                onChange={(e) => setPickerText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleApplyManualColor();
+                  }
+                }}
+                placeholder="Text to color (or select in note first)…"
+                aria-label="Text to color"
+                className="min-h-[40px] min-w-[160px] flex-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+              />
+              <label className="inline-flex min-h-[40px] items-center gap-1.5 text-xs text-[var(--nx-text-muted)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={pickerHighlight}
+                  onChange={(e) => setPickerHighlight(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--nx-accent)]"
+                />
+                Highlight
+              </label>
+              <button
+                type="button"
+                onClick={handleApplyManualColor}
+                className="nx-press min-h-[40px] rounded-md bg-[var(--nx-accent)] px-3.5 text-xs font-semibold text-[var(--nx-accent-contrast)] whitespace-nowrap cursor-pointer"
+              >
+                Apply color
+              </button>
             </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(colorMap).map(([name, hex]) => {
+                const isSelected = pickerHex.toLowerCase() === hex.toLowerCase() || pickerHex.toLowerCase() === name;
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => setPickerHex(hex)}
+                    title={`${name} (${hex})`}
+                    aria-label={`Select color ${name}`}
+                    className={`nx-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2 text-[11px] font-mono cursor-pointer ${
+                      isSelected
+                        ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-text)]'
+                        : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    <span
+                      className="inline-block h-3 w-3 rounded-full border border-black/15"
+                      style={{ backgroundColor: hex }}
+                      aria-hidden="true"
+                    />
+                    <span style={{ color: activeTheme.isDark && name === 'black' ? '#d4d4d8' : undefined }}>
+                      {name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="text-[11px] text-[var(--nx-text-muted)]">
+              Shortcut: type or paste <code className="font-mono">colorname(text)</code> or{' '}
+              <code className="font-mono">#ff8800(text)</code> directly in any note — or enable the <strong className="font-medium text-[var(--nx-text)]">Color Text Studio</strong> extension.
+            </p>
           </div>
         )}
 
@@ -1116,6 +1272,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 return mode === 'read' ? (
                   <MarkdownView
                     spans={block.spans}
+                    colorMap={colorMap}
                     fontFamily={editorFontStack}
                     fontSize={settings.editorFontSize}
                     onToggleTaskLine={(lineIndex, nextChecked) => {
@@ -1136,6 +1293,14 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     onChange={(nextSpans, coalesce) =>
                       updateBlock(block.id, { ...block, spans: nextSpans }, coalesce)
                     }
+                    onSelectionSnapshot={(sel) => {
+                      activeSelectionRef.current = {
+                        blockId: block.id,
+                        start: sel.start,
+                        end: sel.end,
+                        text: sel.text,
+                      };
+                    }}
                   />
                 );
               }
@@ -1231,7 +1396,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   onLayoutChange={(nextBlocks) =>
                     commitNote((cur) => ({ ...cur, blocks: nextBlocks }), false)
                   }
-                  onMoveOrder={moveBlock}
                   onDeleteBlock={deleteBlock}
                   renderBlock={(block) => renderBlockBody(block)}
                 />

@@ -5,144 +5,95 @@ export const GRID_MIN_COL_SPAN = 2;
 export const GRID_ROW_UNIT_PX = 88;
 export const GRID_GAP_PX = 16;
 
-export function getDefaultGridSpan(block: NoteBlock): { colSpan: number; rowSpan: number } {
-  switch (block.type) {
-    case 'poster':
-      return { colSpan: 6, rowSpan: Math.max(3, Math.ceil(((block.height ?? 280) + 56) / (GRID_ROW_UNIT_PX + GRID_GAP_PX))) };
-    case 'box':
-      return { colSpan: 6, rowSpan: 2 };
-    case 'image':
-      return { colSpan: 6, rowSpan: 3 };
-    case 'text':
-    default:
-      return { colSpan: 12, rowSpan: 1 };
+// Free-position X/Y snap-to-grid canvas constants
+export const CANVAS_SNAP_PX = 20;
+export const CANVAS_MIN_WIDTH_PX = 180;
+export const CANVAS_MAX_WIDTH_PX = 1200;
+
+export function snapPx(value: number, enabled: boolean, step = CANVAS_SNAP_PX): number {
+  if (!enabled) return Math.round(value);
+  return Math.round(value / step) * step;
+}
+
+export function getDefaultCanvasWidth(block: NoteBlock, boardWidth: number): number {
+  const safeBoard = Math.max(300, boardWidth - 24);
+  if (block.type === 'poster') {
+    return Math.min(safeBoard, safeBoard < 520 ? safeBoard : Math.max(340, Math.round(safeBoard * 0.48)));
   }
+  if (block.type === 'box' || block.type === 'image') {
+    return Math.min(safeBoard, safeBoard < 520 ? safeBoard : Math.max(260, Math.round(safeBoard * 0.46)));
+  }
+  return Math.min(safeBoard, Math.round(safeBoard));
 }
 
-export function clampGrid(grid: BlockGridLayout): BlockGridLayout {
-  const colSpan = Math.min(GRID_COLUMNS, Math.max(GRID_MIN_COL_SPAN, Math.round(grid.colSpan)));
-  const col = Math.min(GRID_COLUMNS - colSpan + 1, Math.max(1, Math.round(grid.col)));
-  const row = Math.max(1, Math.round(grid.row));
-  const rowSpan = grid.rowSpan !== undefined ? Math.max(1, Math.round(grid.rowSpan)) : undefined;
-  return rowSpan !== undefined ? { col, colSpan, row, rowSpan } : { col, colSpan, row };
-}
-
-function effectiveRowSpan(block: NoteBlock): number {
-  if (block.grid?.rowSpan && block.grid.rowSpan >= 1) return block.grid.rowSpan;
-  return getDefaultGridSpan(block).rowSpan;
-}
-
-function gridsOverlap(a: BlockGridLayout, aH: number, b: BlockGridLayout, bH: number): boolean {
-  const aColEnd = a.col + a.colSpan;
-  const bColEnd = b.col + b.colSpan;
-  if (a.col >= bColEnd || b.col >= aColEnd) return false;
-  const aRowEnd = a.row + aH;
-  const bRowEnd = b.row + bH;
-  if (a.row >= bRowEnd || b.row >= aRowEnd) return false;
-  return true;
+function estimateBlockHeight(block: NoteBlock): number {
+  if (block.grid?.height && block.grid.height > 40) return block.grid.height;
+  if (block.type === 'poster') return (block.height ?? 280) + 64;
+  if (block.type === 'image') return 260;
+  if (block.type === 'box') return Math.max(120, Math.ceil(block.text.length / 40) * 26 + 80);
+  const textLen = block.spans.map((s) => s.text).join('').length;
+  return Math.max(92, Math.ceil(textLen / 55) * 26 + 60);
 }
 
 /**
- * Ensures every block has valid non-overlapping 12-column grid coordinates.
- * Blocks without coordinates are packed left-to-right neatly.
+ * Ensures every block has valid free-position X/Y coordinates and width.
+ * Blocks without coordinates are arranged neatly inside `boardWidth` without overlapping.
  */
-export function ensureGridLayout(blocks: NoteBlock[]): NoteBlock[] {
-  const placed: Array<{ grid: BlockGridLayout; rowSpan: number }> = [];
-  let cursorCol = 1;
-  let cursorRow = 1;
-  let rowBottom = 1;
+export function ensureCanvasLayout(blocks: NoteBlock[], boardWidth: number): NoteBlock[] {
+  const pad = 12;
+  const gap = 16;
+  const usable = Math.max(300, boardWidth - pad * 2);
+  let cursorX = pad;
+  let cursorY = pad;
+  let rowHeight = 0;
 
   return blocks.map((block) => {
-    const def = getDefaultGridSpan(block);
-    if (block.grid) {
-      const clamped = clampGrid({
-        ...block.grid,
-        rowSpan: block.grid.rowSpan ?? def.rowSpan,
-      });
-      const rSpan = clamped.rowSpan ?? def.rowSpan;
-      placed.push({ grid: clamped, rowSpan: rSpan });
-      rowBottom = Math.max(rowBottom, clamped.row + rSpan);
-      cursorRow = Math.max(cursorRow, clamped.row);
-      return block.grid.col === clamped.col &&
-        block.grid.colSpan === clamped.colSpan &&
-        block.grid.row === clamped.row &&
-        block.grid.rowSpan === clamped.rowSpan
-        ? block
-        : { ...block, grid: clamped };
+    const existing = block.grid;
+    if (
+      existing &&
+      typeof existing.x === 'number' &&
+      typeof existing.y === 'number' &&
+      typeof existing.width === 'number'
+    ) {
+      return block;
     }
 
-    if (cursorCol + def.colSpan - 1 > GRID_COLUMNS) {
-      cursorCol = 1;
-      cursorRow = rowBottom;
+    const w = snapPx(
+      Math.max(CANVAS_MIN_WIDTH_PX, existing?.width ?? getDefaultCanvasWidth(block, boardWidth)),
+      true,
+    );
+    const estH = estimateBlockHeight(block);
+
+    if (cursorX > pad && cursorX + w > pad + usable) {
+      cursorX = pad;
+      cursorY += rowHeight + gap;
+      rowHeight = 0;
     }
 
-    let candidate: BlockGridLayout = {
-      col: cursorCol,
-      colSpan: def.colSpan,
-      row: cursorRow,
-      rowSpan: def.rowSpan,
+    const nextGrid: BlockGridLayout = {
+      col: existing?.col ?? 1,
+      colSpan: existing?.colSpan ?? 6,
+      row: existing?.row ?? 1,
+      rowSpan: existing?.rowSpan,
+      x: snapPx(Math.max(0, cursorX), true),
+      y: snapPx(Math.max(0, cursorY), true),
+      width: w,
+      height: existing?.height,
     };
 
-    while (placed.some((p) => gridsOverlap(candidate, def.rowSpan, p.grid, p.rowSpan))) {
-      candidate = { ...candidate, row: candidate.row + 1 };
-    }
-
-    placed.push({ grid: candidate, rowSpan: def.rowSpan });
-    cursorCol = candidate.col + candidate.colSpan;
-    cursorRow = candidate.row;
-    rowBottom = Math.max(rowBottom, candidate.row + def.rowSpan);
-    return { ...block, grid: candidate };
+    cursorX += w + gap;
+    rowHeight = Math.max(rowHeight, estH);
+    return { ...block, grid: nextGrid };
   });
 }
 
-/**
- * Places `movedId` at `nextGrid` and gently shifts any colliding blocks down
- * in deterministic reading order so items never obscure each other.
- */
-export function placeAndResolveCollisions(
-  blocks: NoteBlock[],
-  movedId: string,
-  nextGrid: BlockGridLayout,
-): NoteBlock[] {
-  const normalized = ensureGridLayout(blocks);
-  const movedIdx = normalized.findIndex((b) => b.id === movedId);
-  if (movedIdx === -1) return normalized;
-
-  const movedBlock = normalized[movedIdx];
-  const clampedMoved = clampGrid({
-    ...nextGrid,
-    rowSpan: nextGrid.rowSpan ?? effectiveRowSpan(movedBlock),
-  });
-  const movedSpan = clampedMoved.rowSpan ?? effectiveRowSpan(movedBlock);
-
-  const others = normalized
-    .filter((b) => b.id !== movedId)
-    .sort((a, b) => (a.grid!.row - b.grid!.row) || (a.grid!.col - b.grid!.col));
-
-  const settled: Array<{ id: string; grid: BlockGridLayout; rowSpan: number }> = [
-    { id: movedId, grid: clampedMoved, rowSpan: movedSpan },
-  ];
-
-  const byId = new Map<string, BlockGridLayout>([[movedId, clampedMoved]]);
-
-  for (const item of others) {
-    let g = { ...item.grid! };
-    const rSpan = g.rowSpan ?? effectiveRowSpan(item);
-    let safety = 0;
-    while (
-      safety < 200 &&
-      settled.some((s) => gridsOverlap(g, rSpan, s.grid, s.rowSpan))
-    ) {
-      g = { ...g, row: g.row + 1 };
-      safety++;
-    }
-    settled.push({ id: item.id, grid: g, rowSpan: rSpan });
-    byId.set(item.id, g);
-  }
-
-  return normalized.map((b) => {
-    const next = byId.get(b.id);
-    if (!next) return b;
-    return { ...b, grid: next };
-  });
+/** Neatly packs all blocks left-to-right into non-overlapping snapped rows. */
+export function autoArrangeCanvas(blocks: NoteBlock[], boardWidth: number): NoteBlock[] {
+  const cleared = blocks.map((b) => ({
+    ...b,
+    grid: b.grid
+      ? { ...b.grid, x: undefined, y: undefined }
+      : undefined,
+  }));
+  return ensureCanvasLayout(cleared, boardWidth);
 }

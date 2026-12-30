@@ -1,4 +1,5 @@
 import type { AddonRecord, MarkdownTemplateDef } from '../types/settings';
+import { ADDITIONAL_PREBUILT_EXTENSIONS } from './newExtensions';
 
 const STATS_WIDGET_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><style>
@@ -671,6 +672,7 @@ export const PREBUILT_EXTENSIONS: AddonRecord[] = [
       markdownTemplates: BUILTIN_MARKDOWN_TEMPLATES.length,
     },
   },
+  ...ADDITIONAL_PREBUILT_EXTENSIONS,
 ];
 
 export const STARTER_EXTENSION_EXAMPLE_JSON = JSON.stringify(

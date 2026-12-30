@@ -1,10 +1,15 @@
 export type PosterImageFit = 'contain' | 'cover' | 'fill' | 'scale-down' | 'crop';
 
 export interface BlockGridLayout {
-  col: number; // 1–12 starting column
-  colSpan: number; // 2–12 column span
-  row: number; // 1+ starting row
+  col: number; // 1–12 starting column (legacy grid compatibility)
+  colSpan: number; // 2–12 column span (legacy grid compatibility)
+  row: number; // 1+ starting row (legacy grid compatibility)
   rowSpan?: number; // optional row span in grid units
+  // Free-position X/Y snap-to-grid canvas coordinates (px)
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
 }
 
 export interface TextSpan {

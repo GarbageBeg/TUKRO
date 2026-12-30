@@ -17,6 +17,12 @@ import { useBackHandler } from '../core/backStack';
 import { triggerBlobDownload } from '../core/backup';
 import { db } from '../core/db';
 import { installAddonFile, removeAddon } from '../core/extensionHost';
+import {
+  downloadSampleZipBundle,
+  exportAddonAsJson,
+  exportAddonAsZip,
+  SAMPLE_DATA_PACK_JSON,
+} from '../core/extensionExport';
 import { STARTER_EXTENSION_EXAMPLE_JSON } from '../core/prebuiltExtensions';
 import { EXTENSION_PERMISSION_META } from '../core/surfaces';
 import { ResizableBox } from './ResizableBox';
@@ -119,6 +125,37 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
     triggerBlobDownload(blob, 'my-greeting-widget.json');
   };
 
+  const handleDownloadDataPack = () => {
+    const blob = new Blob([SAMPLE_DATA_PACK_JSON], { type: 'application/json' });
+    triggerBlobDownload(blob, 'sample-studio-data-pack.json');
+  };
+
+  const handleDownloadZipSample = async () => {
+    setError('');
+    try {
+      await downloadSampleZipBundle();
+      setMessage('Downloaded sample-widget-bundle.zip. You can inspect, edit, and re-import it.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not build sample ZIP.');
+    }
+  };
+
+  const handleExportAddon = async (addon: AddonRecord, format: 'json' | 'zip') => {
+    setError('');
+    setMessage('');
+    try {
+      if (format === 'json') {
+        await exportAddonAsJson(addon);
+        setMessage(`Exported “${addon.name}” as .json.`);
+      } else {
+        await exportAddonAsZip(addon);
+        setMessage(`Exported “${addon.name}” as .zip bundle.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed.');
+    }
+  };
+
   const renderAddonRow = (addon: AddonRecord) => {
     const summaryParts = [
       addon.counts.widgets ? `${addon.counts.widgets} widget` : null,
@@ -163,19 +200,41 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {addon.enabled && addon.widgetHtml && (
               <button
                 type="button"
                 onClick={() => setPreviewId(isPreviewOpen ? null : addon.id)}
-                className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
               >
                 {isPreviewOpen ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 {isPreviewOpen ? 'Hide' : 'Preview'}
               </button>
             )}
 
-            <label className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
+            <button
+              type="button"
+              onClick={() => handleExportAddon(addon, 'json')}
+              title={`Export ${addon.name} as .json`}
+              aria-label={`Export ${addon.name} as JSON`}
+              className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              .json
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleExportAddon(addon, 'zip')}
+              title={`Export ${addon.name} as .zip bundle`}
+              aria-label={`Export ${addon.name} as ZIP`}
+              className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              .zip
+            </button>
+
+            <label className="inline-flex min-h-[40px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={addon.enabled}
@@ -190,7 +249,7 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
                 type="button"
                 onClick={() => handleDelete(addon)}
                 aria-label={`Remove ${addon.name}`}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -336,55 +395,135 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
 
       {tab === 'guide' && (
         <div className="space-y-4 text-xs leading-relaxed text-[var(--nx-text)]">
+          {/* Downloadable Sample Packs */}
           <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2.5">
-            <h4 className="text-sm font-semibold">Build your own offline extension</h4>
+            <h4 className="text-sm font-semibold">Walkthrough: Making, Importing &amp; Exporting</h4>
             <p className="text-[var(--nx-text-muted)]">
-              Every NOTESxFAST extension is a single <code className="font-mono">.json</code> file (or <code className="font-mono">.zip</code> containing <code className="font-mono">manifest.json</code> for fonts/images). Widgets execute inside an origin-less iframe sandbox with no internet access.
+              Download any starter pack below, open it in a text editor to remix it, and import it right back using <strong className="font-medium text-[var(--nx-text)]">Import extension</strong> above.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
                 onClick={handleDownloadExample}
-                className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
+                className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-3.5 text-xs font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                Download starter .json
+                Starter Widget (.json)
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadDataPack}
+                className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Data Pack (.json)
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadZipSample}
+                className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Full Bundle (.zip)
               </button>
               <button
                 type="button"
                 onClick={handleCopyExample}
-                className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-4 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
               >
                 {copied ? <Check className="h-4 w-4 text-[var(--nx-accent)]" /> : <Copy className="h-4 w-4" />}
-                {copied ? 'Copied!' : 'Copy example JSON'}
+                {copied ? 'Copied!' : 'Copy starter JSON'}
               </button>
             </div>
           </div>
 
+          {/* 1. Making an Extension */}
+          <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2.5">
+            <h4 className="text-sm font-semibold">1. Making an extension</h4>
+            <ol className="list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
+              <li>
+                Create a JSON file with required fields:{' '}
+                <code className="font-mono text-[var(--nx-text)]">format: "notesxfast-addon"</code>,{' '}
+                <code className="font-mono text-[var(--nx-text)]">version: 1</code>, a unique slug{' '}
+                <code className="font-mono text-[var(--nx-text)]">id</code>, and a display{' '}
+                <code className="font-mono text-[var(--nx-text)]">name</code>.
+              </li>
+              <li>
+                Choose <code className="font-mono text-[var(--nx-text)]">kind: "widget"</code> (add{' '}
+                <code className="font-mono text-[var(--nx-text)]">widget: &#123; title, height, html &#125;</code>) or{' '}
+                <code className="font-mono text-[var(--nx-text)]">kind: "data"</code> to ship themes, quotes, poster templates, Markdown templates, or toolbar layouts with no scripts.
+              </li>
+              <li>
+                Keep widget HTML self-contained: use plain DOM helpers (<code className="font-mono">createElement</code> + <code className="font-mono">textContent</code>) and avoid external URLs, CDNs, or <code className="font-mono">eval()</code> — strict offline CSP blocks all network calls.
+              </li>
+              <li>
+                Declare only the permissions you need in <code className="font-mono text-[var(--nx-text)]">permissions: []</code>. Test immediately using the <strong className="font-medium text-[var(--nx-text)]">Preview</strong> button on the extension row.
+              </li>
+            </ol>
+
+            <div className="overflow-x-auto pt-1">
+              <table className="w-full border-collapse text-left text-[11px]">
+                <thead>
+                  <tr className="border-b border-[var(--nx-border)] text-[var(--nx-text-muted)]">
+                    <th className="py-1.5 pr-3 font-semibold">Message / Permission</th>
+                    <th className="py-1.5 font-semibold">What it does</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--nx-border)]/70 text-[var(--nx-text-muted)]">
+                  <tr>
+                    <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">note:read</td>
+                    <td className="py-1.5">Post <code className="font-mono">nx:requestNote</code> to receive <code className="font-mono">&#123; type: 'nx:note', title, text &#125;</code>.</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">note:insert</td>
+                    <td className="py-1.5">Post <code className="font-mono">&#123; type: 'nx:insertText', text &#125;</code> to insert Markdown or colored text into the active note.</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">storage:widget</td>
+                    <td className="py-1.5">Save private offline state via <code className="font-mono">nx:storageGet</code> and <code className="font-mono">nx:storageSet</code> (reply arrives as <code className="font-mono">nx:storageValue</code>).</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">nx:theme (automatic)</td>
+                    <td className="py-1.5">No permission needed. Sends <code className="font-mono">textColor</code>, <code className="font-mono">accent</code>, and <code className="font-mono">isDark</code> whenever theme changes.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 2. Importing an Extension */}
           <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2">
-            <h4 className="text-sm font-semibold">Permissions &amp; Message API</h4>
-            <ul className="space-y-1.5 text-[var(--nx-text-muted)]">
+            <h4 className="text-sm font-semibold">2. Importing an extension</h4>
+            <ol className="list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
               <li>
-                <code className="font-mono text-[var(--nx-text)]">note:read</code> — Receive{' '}
-                <code className="font-mono">{`{ type: 'nx:note', title, text }`}</code> when requesting{' '}
-                <code className="font-mono">{`parent.postMessage({ type: 'nx:requestNote' }, '*')`}</code>.
+                Tap <strong className="font-medium text-[var(--nx-text)]">Import extension</strong> at the top and select a <code className="font-mono">.json</code> manifest or a <code className="font-mono">.zip</code> archive containing <code className="font-mono">manifest.json</code> (plus optional local fonts/assets).
               </li>
               <li>
-                <code className="font-mono text-[var(--nx-text)]">note:insert</code> — Insert Markdown text into the active note via{' '}
-                <code className="font-mono">{`parent.postMessage({ type: 'nx:insertText', text }, '*')`}</code>.
+                NOTESxFAST automatically validates the manifest schema, rejects path-traversal entries, and blocks standalone host executables or scripts (<code className="font-mono">.js</code>, <code className="font-mono">.exe</code>, <code className="font-mono">.sh</code>) inside ZIP files.
               </li>
               <li>
-                <code className="font-mono text-[var(--nx-text)]">storage:widget</code> — Read/write private extension storage using{' '}
-                <code className="font-mono">nx:storageGet</code> / <code className="font-mono">nx:storageSet</code>.
+                Extensions start <strong className="font-medium text-[var(--nx-text)]">Off</strong> until you enable them. Toggling one on displays its exact requested permissions so you can approve or cancel.
               </li>
               <li>
-                <code className="font-mono text-[var(--nx-text)]">nx:theme</code> — Sent automatically (no permission needed) with{' '}
-                <code className="font-mono">textColor</code>, <code className="font-mono">accent</code>, and <code className="font-mono">isDark</code>.
+                You can toggle any widget globally here in Settings, or override it <strong className="font-medium text-[var(--nx-text)]">Default / On / Off</strong> per note from the Extensions button inside the note header.
               </li>
-            </ul>
-            <p className="pt-1 text-[var(--nx-text-muted)]">
-              You can also bundle <code className="font-mono">markdownTemplates</code>, <code className="font-mono">themes</code>, <code className="font-mono">quotes</code>, <code className="font-mono">posterTemplates</code>, and <code className="font-mono">toolbarLayouts</code> inside the same manifest.
-            </p>
+            </ol>
+          </div>
+
+          {/* 3. Exporting & Sharing */}
+          <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2">
+            <h4 className="text-sm font-semibold">3. Exporting &amp; sharing</h4>
+            <ol className="list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
+              <li>
+                On any extension row (built-in or custom) in the <strong className="font-medium text-[var(--nx-text)]">Installed</strong> tab, click <strong className="font-medium text-[var(--nx-text)]">.json</strong> for a single portable manifest or <strong className="font-medium text-[var(--nx-text)]">.zip</strong> for a bundle with a <code className="font-mono">README.txt</code>.
+              </li>
+              <li>
+                Exported copies of built-in extensions automatically receive a <code className="font-mono">-copy</code> suffix on their <code className="font-mono">id</code>. If remixing multiple variants, give each one a unique <code className="font-mono">id</code> before re-importing so both stay installed side by side.
+              </li>
+              <li>
+                Combine <code className="font-mono">themes</code>, <code className="font-mono">quotes</code>, <code className="font-mono">posterTemplates</code>, <code className="font-mono">markdownTemplates</code>, and <code className="font-mono">widget</code> inside one manifest to share a full offline pack.
+              </li>
+            </ol>
           </div>
 
           <div className="overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)]">

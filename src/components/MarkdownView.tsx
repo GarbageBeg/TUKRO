@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import katex from 'katex';
 import type { TextSpan } from '../types/document';
+import { convertAllColorSyntaxInSpans } from '../core/colorSyntax';
 
 interface MarkdownViewProps {
   spans: TextSpan[];
   fontFamily: string;
   fontSize: number;
+  colorMap?: Record<string, string>;
   onToggleTaskLine?: (lineIndex: number, nextChecked: boolean) => void;
 }
 
@@ -306,9 +308,11 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
   spans,
   fontFamily,
   fontSize,
+  colorMap,
   onToggleTaskLine,
 }) => {
-  const lines = splitSpansIntoLines(spans);
+  const effectiveSpans = colorMap ? convertAllColorSyntaxInSpans(spans, colorMap).spans : spans;
+  const lines = splitSpansIntoLines(effectiveSpans);
 
   // Pre-pass: collect headings (for [TOC]), footnotes, and abbreviations
   const headings: { level: number; text: string; id: string }[] = [];

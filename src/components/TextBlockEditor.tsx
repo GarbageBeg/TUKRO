@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef } from 'react';
 import type { TextSpan } from '../types/document';
 import {
   applyPlainTextDiffToSpans,
+  convertAllColorSyntaxInSpans,
   spansToPlainText,
   tryConvertColorSyntaxAtCaret,
 } from '../core/colorSyntax';
@@ -15,11 +16,12 @@ interface TextBlockEditorProps {
   placeholder?: string;
   autoFocus?: boolean;
   onChange: (nextSpans: TextSpan[], coalesce: boolean) => void;
+  onSelectionSnapshot?: (selection: { start: number; end: number; text: string }) => void;
 }
 
 /**
  * Overlay text editor backed strictly by JSON TextSpan[] — never stores or parses raw HTML.
- * Typing colorname(text) or #hex(text) converts the text inside into a styled span on ')'.
+ * Typing or pasting colorname(text) or #hex(text) converts the text inside into a styled span.
  * Typing an arithmetic expression ending in '=' (e.g. 107 × 89 =) auto-inserts the answer.
  */
 export const TextBlockEditor: React.FC<TextBlockEditorProps> = ({
@@ -30,6 +32,7 @@ export const TextBlockEditor: React.FC<TextBlockEditorProps> = ({
   placeholder = 'Write something… Try red(highlight) or 107 × 89 =',
   autoFocus = false,
   onChange,
+  onSelectionSnapshot,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingCaretRef = useRef<number | null>(null);
@@ -64,6 +67,15 @@ export const TextBlockEditor: React.FC<TextBlockEditorProps> = ({
       return;
     }
 
+    // Handle pasted color syntax tokens (multi-char insertions)
+    if (Math.abs(nextRaw.length - plain.length) > 1) {
+      const bulk = convertAllColorSyntaxInSpans(updatedSpans, colorMap);
+      if (bulk.converted) {
+        onChange(bulk.spans, false);
+        return;
+      }
+    }
+
     const mathResult = tryAutoEvalMathAtCaret(updatedSpans, plain, caret);
     if (mathResult.inserted) {
       pendingCaretRef.current = mathResult.caretOffset;
@@ -72,6 +84,18 @@ export const TextBlockEditor: React.FC<TextBlockEditorProps> = ({
     }
 
     onChange(updatedSpans, true);
+  };
+
+  const reportSelection = () => {
+    if (!onSelectionSnapshot || !textareaRef.current) return;
+    const el = textareaRef.current;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? start;
+    if (end > start) {
+      onSelectionSnapshot({ start, end, text: el.value.slice(start, end) });
+    } else {
+      onSelectionSnapshot({ start, end: start, text: '' });
+    }
   };
 
   const sharedTypography: React.CSSProperties = {
@@ -114,6 +138,9 @@ export const TextBlockEditor: React.FC<TextBlockEditorProps> = ({
         ref={textareaRef}
         value={plain}
         onChange={handleChange}
+        onSelect={reportSelection}
+        onKeyUp={reportSelection}
+        onMouseUp={reportSelection}
         autoFocus={autoFocus}
         rows={1}
         aria-label="Text block"

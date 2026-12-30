@@ -106,6 +106,75 @@ export function tryConvertColorSyntaxAtCaret(
   };
 }
 
+const GLOBAL_COLOR_TOKEN_RE =
+  /(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|[a-zA-Z][a-zA-Z0-9_-]*)\(([^()]+)\)/g;
+
+/**
+ * Converts all valid `colorname(text)` and `#hex(text)` tokens inside a plain string
+ * into styled TextSpan[] entries (safe fallback for paste, widget insert, and Reading mode).
+ */
+export function convertAllColorSyntaxInText(
+  text: string,
+  colorMap: Record<string, string>,
+  fallbackColor?: string,
+): { spans: TextSpan[]; converted: boolean } {
+  const result: TextSpan[] = [];
+  let lastIndex = 0;
+  let converted = false;
+  let match: RegExpExecArray | null;
+  GLOBAL_COLOR_TOKEN_RE.lastIndex = 0;
+
+  while ((match = GLOBAL_COLOR_TOKEN_RE.exec(text)) !== null) {
+    const start = match.index;
+    const prevChar = start > 0 ? text[start - 1] : '';
+    // Require a natural token boundary so identifiers like "myred(x)" are not misread.
+    if (prevChar && /[a-zA-Z0-9_]/.test(prevChar)) {
+      continue;
+    }
+    const token = match[1];
+    const inner = match[2];
+    const resolved = resolveColorToken(token, colorMap);
+    if (!resolved) continue;
+
+    if (start > lastIndex) {
+      const chunk = text.slice(lastIndex, start);
+      result.push(fallbackColor ? { text: chunk, color: fallbackColor } : { text: chunk });
+    }
+    result.push({ text: inner, color: resolved });
+    lastIndex = start + match[0].length;
+    converted = true;
+  }
+
+  if (!converted) {
+    return {
+      spans: [fallbackColor ? { text, color: fallbackColor } : { text }],
+      converted: false,
+    };
+  }
+
+  if (lastIndex < text.length) {
+    const tail = text.slice(lastIndex);
+    result.push(fallbackColor ? { text: tail, color: fallbackColor } : { text: tail });
+  }
+  return { spans: mergeAdjacentSpans(result), converted: true };
+}
+
+/** Converts all valid `colorname(text)` / `#hex(text)` tokens inside an existing TextSpan[] array. */
+export function convertAllColorSyntaxInSpans(
+  spans: TextSpan[],
+  colorMap: Record<string, string>,
+): { spans: TextSpan[]; converted: boolean } {
+  const out: TextSpan[] = [];
+  let anyConverted = false;
+  for (const span of spans) {
+    const res = convertAllColorSyntaxInText(span.text, colorMap, span.color);
+    if (res.converted) anyConverted = true;
+    out.push(...res.spans);
+  }
+  if (!anyConverted) return { spans, converted: false };
+  return { spans: mergeAdjacentSpans(out), converted: true };
+}
+
 /** Applies a plain-text edit (diff-based) while preserving existing span colors outside the edit. */
 export function applyPlainTextDiffToSpans(
   oldSpans: TextSpan[],

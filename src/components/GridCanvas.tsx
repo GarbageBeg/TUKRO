@@ -1,108 +1,124 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, GripVertical, Trash2 } from 'lucide-react';
-import type { BlockGridLayout, NoteBlock } from '../types/document';
+import { GripVertical, LayoutGrid, Magnet, Trash2 } from 'lucide-react';
+import type { NoteBlock } from '../types/document';
 import {
-  clampGrid,
-  ensureGridLayout,
-  getDefaultGridSpan,
-  GRID_COLUMNS,
-  GRID_GAP_PX,
-  GRID_MIN_COL_SPAN,
-  GRID_ROW_UNIT_PX,
-  placeAndResolveCollisions,
+  autoArrangeCanvas,
+  CANVAS_MAX_WIDTH_PX,
+  CANVAS_MIN_WIDTH_PX,
+  CANVAS_SNAP_PX,
+  ensureCanvasLayout,
+  snapPx,
 } from '../core/gridLayout';
 
 interface GridCanvasProps {
   blocks: NoteBlock[];
   readOnly: boolean;
   onLayoutChange: (nextBlocks: NoteBlock[]) => void;
-  onMoveOrder: (index: number, delta: -1 | 1) => void;
   onDeleteBlock: (blockId: string) => void;
   renderBlock: (block: NoteBlock, index: number) => React.ReactNode;
 }
 
 interface DragState {
-  mode: 'move' | 'resize-col' | 'resize-row' | 'resize-both';
+  mode: 'move' | 'resize';
   blockId: string;
   startX: number;
   startY: number;
-  initialGrid: BlockGridLayout;
-  colWidthPx: number;
-  preview: BlockGridLayout;
+  originX: number;
+  originY: number;
+  originW: number;
+  liveX: number;
+  liveY: number;
+  liveW: number;
 }
 
 /**
- * Freeform 12-column drag-and-drop grid canvas for posters, boxes, text, and images.
- * Displays snap tracks and drag/resize affordances only in Edit mode; stacks gracefully
- * on narrow mobile screens (< 600px) while preserving saved desktop grid coordinates.
+ * Free-position X/Y snap-to-grid canvas board for posters, boxes, text, and images.
+ * Works identically on mobile phones, tablets, and desktops via pointer capture.
  */
 export const GridCanvas: React.FC<GridCanvasProps> = ({
   blocks,
   readOnly,
   onLayoutChange,
-  onMoveOrder,
   onDeleteBlock,
   renderBlock,
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [containerWidth, setContainerWidth] = useState(960);
-  const [dragState, setDragState] = useState<DragState | null>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [boardViewportW, setBoardViewportW] = useState(640);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [activeZId, setActiveZId] = useState<string | null>(null);
+  const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
   const dragRef = useRef<DragState | null>(null);
+  const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   useEffect(() => {
-    const el = containerRef.current;
+    const el = scrollerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width;
-      if (w && w > 0) setContainerWidth(w);
+      if (w && w > 0) setBoardViewportW(w);
     });
     ro.observe(el);
-    setContainerWidth(el.getBoundingClientRect().width || 960);
+    setBoardViewportW(el.getBoundingClientRect().width || 640);
     return () => ro.disconnect();
   }, []);
 
-  const isWide = containerWidth >= 560;
-  const laidOutBlocks = useMemo(() => ensureGridLayout(blocks), [blocks]);
-
-  const maxRow = useMemo(() => {
-    let bottom = 3;
-    for (const b of laidOutBlocks) {
-      const g = b.grid!;
-      bottom = Math.max(bottom, g.row + (g.rowSpan ?? getDefaultGridSpan(b).rowSpan));
-    }
-    if (dragState) {
-      bottom = Math.max(bottom, dragState.preview.row + (dragState.preview.rowSpan ?? 2));
-    }
-    return bottom;
-  }, [dragState, laidOutBlocks]);
-
-  const colWidthPx = useMemo(
-    () => (containerWidth - GRID_GAP_PX * (GRID_COLUMNS - 1)) / GRID_COLUMNS,
-    [containerWidth],
+  const placedBlocks = useMemo(
+    () => ensureCanvasLayout(blocks, boardViewportW),
+    [blocks, boardViewportW],
   );
 
-  const startPointer =
-    (mode: DragState['mode'], block: NoteBlock) => (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (readOnly || !isWide) return;
+  // Measure rendered heights so the scrollable board always encloses every block comfortably.
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const next: Record<string, number> = {};
+      itemRefs.current.forEach((node, id) => {
+        next[id] = node.offsetHeight;
+      });
+      setMeasuredHeights(next);
+    });
+    itemRefs.current.forEach((node) => ro.observe(node));
+    return () => ro.disconnect();
+  }, [placedBlocks]);
+
+  const boardBounds = useMemo(() => {
+    let maxRight = Math.max(boardViewportW, 340);
+    let maxBottom = 420;
+    for (const b of placedBlocks) {
+      const g = b.grid!;
+      const isDragging = drag?.blockId === b.id;
+      const x = isDragging ? drag.liveX : (g.x ?? 12);
+      const y = isDragging ? drag.liveY : (g.y ?? 12);
+      const w = isDragging ? drag.liveW : (g.width ?? 300);
+      const h = measuredHeights[b.id] ?? (b.type === 'poster' ? (b.height ?? 280) + 80 : 180);
+      maxRight = Math.max(maxRight, x + w + 28);
+      maxBottom = Math.max(maxBottom, y + h + 80);
+    }
+    return { width: maxRight, height: maxBottom };
+  }, [boardViewportW, drag, measuredHeights, placedBlocks]);
+
+  const beginPointer =
+    (mode: 'move' | 'resize', block: NoteBlock) => (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (readOnly) return;
       e.preventDefault();
       e.stopPropagation();
-      const g = block.grid ?? {
-        col: 1,
-        colSpan: getDefaultGridSpan(block).colSpan,
-        row: 1,
-        rowSpan: getDefaultGridSpan(block).rowSpan,
-      };
+      const g = block.grid!;
       const st: DragState = {
         mode,
         blockId: block.id,
         startX: e.clientX,
         startY: e.clientY,
-        initialGrid: { ...g },
-        colWidthPx: Math.max(24, colWidthPx),
-        preview: { ...g },
+        originX: g.x ?? 12,
+        originY: g.y ?? 12,
+        originW: g.width ?? 300,
+        liveX: g.x ?? 12,
+        liveY: g.y ?? 12,
+        liveW: g.width ?? 300,
       };
       dragRef.current = st;
-      setDragState(st);
+      setActiveZId(block.id);
+      setDrag(st);
       e.currentTarget.setPointerCapture(e.pointerId);
     };
 
@@ -110,28 +126,22 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
     const st = dragRef.current;
     if (!st) return;
     e.preventDefault();
-    const stepX = st.colWidthPx + GRID_GAP_PX;
-    const stepY = GRID_ROW_UNIT_PX + GRID_GAP_PX;
-    const dCol = Math.round((e.clientX - st.startX) / stepX);
-    const dRow = Math.round((e.clientY - st.startY) / stepY);
-
-    let next: BlockGridLayout = { ...st.initialGrid };
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    let updated: DragState;
     if (st.mode === 'move') {
-      next.col = st.initialGrid.col + dCol;
-      next.row = st.initialGrid.row + dRow;
-    } else if (st.mode === 'resize-col') {
-      next.colSpan = Math.max(GRID_MIN_COL_SPAN, st.initialGrid.colSpan + dCol);
-    } else if (st.mode === 'resize-row') {
-      next.rowSpan = Math.max(1, (st.initialGrid.rowSpan ?? 2) + dRow);
-    } else if (st.mode === 'resize-both') {
-      next.colSpan = Math.max(GRID_MIN_COL_SPAN, st.initialGrid.colSpan + dCol);
-      next.rowSpan = Math.max(1, (st.initialGrid.rowSpan ?? 2) + dRow);
+      const nextX = snapPx(Math.max(0, st.originX + dx), snapEnabled);
+      const nextY = snapPx(Math.max(0, st.originY + dy), snapEnabled);
+      updated = { ...st, liveX: nextX, liveY: nextY };
+    } else {
+      const nextW = Math.min(
+        CANVAS_MAX_WIDTH_PX,
+        Math.max(CANVAS_MIN_WIDTH_PX, snapPx(st.originW + dx, snapEnabled)),
+      );
+      updated = { ...st, liveW: nextW };
     }
-
-    const clamped = clampGrid(next);
-    const updated: DragState = { ...st, preview: clamped };
     dragRef.current = updated;
-    setDragState(updated);
+    setDrag(updated);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -142,13 +152,22 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     const changed =
-      st.preview.col !== st.initialGrid.col ||
-      st.preview.colSpan !== st.initialGrid.colSpan ||
-      st.preview.row !== st.initialGrid.row ||
-      st.preview.rowSpan !== st.initialGrid.rowSpan;
-    setDragState(null);
+      st.liveX !== st.originX || st.liveY !== st.originY || st.liveW !== st.originW;
+    setDrag(null);
     if (changed) {
-      onLayoutChange(placeAndResolveCollisions(laidOutBlocks, st.blockId, st.preview));
+      const nextBlocks = placedBlocks.map((b) => {
+        if (b.id !== st.blockId) return b;
+        return {
+          ...b,
+          grid: {
+            ...b.grid!,
+            x: st.liveX,
+            y: st.liveY,
+            width: st.liveW,
+          },
+        };
+      });
+      onLayoutChange(nextBlocks);
     }
   };
 
@@ -160,177 +179,153 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative w-full">
-      {/* Subtle 12-column snap guide visible only while dragging/resizing */}
-      {!readOnly && isWide && dragState && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0 grid"
-          style={{
-            gridTemplateColumns: `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`,
-            gap: GRID_GAP_PX,
-            minHeight: maxRow * (GRID_ROW_UNIT_PX + GRID_GAP_PX),
-          }}
-        >
-          {Array.from({ length: GRID_COLUMNS }).map((_, i) => (
-            <div
-              key={i}
-              className="rounded-sm border border-dashed border-[var(--nx-accent)]/25 bg-[var(--nx-accent)]/[0.03]"
-            />
-          ))}
+    <div className="space-y-2.5">
+      {/* Compact Canvas Controls (Edit mode only) */}
+      {!readOnly && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/90 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSnapEnabled((v) => !v)}
+              aria-pressed={snapEnabled}
+              className={`nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-md border px-2.5 font-medium whitespace-nowrap cursor-pointer ${
+                snapEnabled
+                  ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                  : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text-muted)]'
+              }`}
+            >
+              <Magnet className="h-3.5 w-3.5" aria-hidden="true" />
+              Snap {snapEnabled ? `${CANVAS_SNAP_PX}px` : 'Off'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onLayoutChange(autoArrangeCanvas(placedBlocks, boardViewportW))}
+              className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+              Auto-arrange
+            </button>
+          </div>
+          <span className="text-[11px] text-[var(--nx-text-muted)]">
+            Drag handle to move freely · Corner grip to resize width
+          </span>
         </div>
       )}
 
+      {/* Scrollable Free-Position X/Y Board */}
       <div
-        className={`relative z-10 ${isWide ? 'grid items-start' : 'flex flex-col'}`}
-        style={
-          isWide
-            ? {
-                gridTemplateColumns: `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`,
-                gridAutoRows: `minmax(${GRID_ROW_UNIT_PX}px, auto)`,
-                gap: GRID_GAP_PX,
-              }
-            : { gap: GRID_GAP_PX }
-        }
+        ref={scrollerRef}
+        className={`relative w-full overflow-x-auto rounded-[var(--nx-radius)] ${
+          readOnly ? '' : 'border border-[var(--nx-border)] bg-[var(--nx-bg)]/45'
+        }`}
       >
-        {/* Live ghost drop slot */}
-        {!readOnly && isWide && dragState && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none rounded-[var(--nx-radius)] border-2 border-dashed border-[var(--nx-accent)] bg-[var(--nx-accent)]/10"
-            style={{
-              gridColumn: `${dragState.preview.col} / span ${dragState.preview.colSpan}`,
-              gridRow: `${dragState.preview.row} / span ${dragState.preview.rowSpan ?? 2}`,
-              minHeight: (dragState.preview.rowSpan ?? 1) * GRID_ROW_UNIT_PX,
-              zIndex: 5,
-            }}
-          />
-        )}
+        <div
+          className="relative"
+          style={{
+            width: boardBounds.width,
+            height: boardBounds.height,
+            backgroundImage:
+              !readOnly && snapEnabled
+                ? `radial-gradient(circle, color-mix(in srgb, var(--nx-text-muted) 32%, transparent) 1px, transparent 1px)`
+                : undefined,
+            backgroundSize: `${CANVAS_SNAP_PX}px ${CANVAS_SNAP_PX}px`,
+          }}
+        >
+          {placedBlocks.map((block, index) => {
+            const g = block.grid!;
+            const isDragging = drag?.blockId === block.id;
+            const x = isDragging ? drag.liveX : (g.x ?? 12);
+            const y = isDragging ? drag.liveY : (g.y ?? 12);
+            const w = isDragging ? drag.liveW : (g.width ?? 300);
+            const zIndex = isDragging ? 40 : activeZId === block.id ? 25 : 10 + index;
 
-        {laidOutBlocks.map((block, index) => {
-          const isActive = dragState?.blockId === block.id;
-          const g = isActive ? dragState.preview : block.grid!;
-          const rowSpan = g.rowSpan ?? getDefaultGridSpan(block).rowSpan;
-          const gridStyle: React.CSSProperties | undefined = isWide
-            ? {
-                gridColumn: `${g.col} / span ${g.colSpan}`,
-                gridRow: `${g.row} / span ${rowSpan}`,
-                zIndex: isActive ? 20 : 10,
-              }
-            : undefined;
-
-          return (
-            <div
-              key={block.id}
-              style={gridStyle}
-              className={`relative min-w-0 rounded-[var(--nx-radius)] transition-shadow ${
-                isActive ? 'ring-2 ring-[var(--nx-accent)] shadow-lg opacity-95' : ''
-              }`}
-            >
-              {!readOnly && (
-                <div className="mb-1 flex items-center justify-between gap-1 rounded-[calc(var(--nx-radius)-4px)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/90 px-1.5 py-0.5">
-                  <button
-                    type="button"
-                    onPointerDown={startPointer('move', block)}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={handlePointerUp}
-                    disabled={!isWide}
-                    aria-label={`Drag ${blockLabel(block.type)} to reposition on grid`}
-                    title={isWide ? 'Drag to move on grid' : 'Use arrows on narrow screen'}
-                    className={`inline-flex min-h-[40px] items-center gap-1 rounded px-1.5 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] select-none ${
-                      isWide ? 'cursor-grab active:cursor-grabbing' : 'opacity-50'
-                    }`}
-                    style={{ touchAction: isWide ? 'none' : 'auto' }}
-                  >
-                    <GripVertical className="h-4 w-4" aria-hidden="true" />
-                    <span>{blockLabel(block.type)}</span>
-                    {isWide && (
-                      <span className="ml-1 font-mono text-[11px] opacity-70 tabular-nums">
-                        {g.colSpan}/12
+            return (
+              <div
+                key={block.id}
+                ref={(el) => {
+                  if (el) itemRefs.current.set(block.id, el);
+                  else itemRefs.current.delete(block.id);
+                }}
+                onPointerDown={() => setActiveZId(block.id)}
+                className={`absolute rounded-[var(--nx-radius)] ${
+                  isDragging ? 'ring-2 ring-[var(--nx-accent)] shadow-xl' : ''
+                }`}
+                style={{
+                  transform: `translate3d(${x}px, ${y}px, 0)`,
+                  width: w,
+                  zIndex,
+                  transition: isDragging ? 'none' : 'transform 120ms ease-out',
+                }}
+              >
+                {!readOnly && (
+                  <div className="mb-1 flex items-center justify-between gap-1 rounded-[calc(var(--nx-radius)-4px)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-1.5 py-0.5 shadow-sm">
+                    <button
+                      type="button"
+                      onPointerDown={beginPointer('move', block)}
+                      onPointerMove={handlePointerMove}
+                      onPointerUp={handlePointerUp}
+                      onPointerCancel={handlePointerUp}
+                      aria-label={`Drag ${blockLabel(block.type)} to move on canvas`}
+                      title="Drag to move anywhere"
+                      className="inline-flex min-h-[40px] flex-1 items-center gap-1 rounded px-1 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-grab active:cursor-grabbing select-none"
+                      style={{ touchAction: 'none' }}
+                    >
+                      <GripVertical className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{blockLabel(block.type)}</span>
+                      <span className="ml-auto font-mono text-[11px] opacity-70 tabular-nums">
+                        {x}, {y}
                       </span>
-                    )}
-                  </button>
+                    </button>
 
-                  <div className="flex items-center gap-0.5">
-                    {!isWide && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onMoveOrder(index, -1)}
-                          disabled={index === 0}
-                          aria-label="Move block up"
-                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onMoveOrder(index, 1)}
-                          disabled={index === blocks.length - 1}
-                          aria-label="Move block down"
-                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                      </>
-                    )}
                     <button
                       type="button"
                       onClick={() => onDeleteBlock(block.id)}
                       aria-label="Delete block"
-                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      className="min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                </div>
-              )}
+                )}
 
-              <div className="min-w-0">{renderBlock(block, index)}</div>
+                <div className="min-w-0">{renderBlock(block, index)}</div>
 
-              {/* Grid Snap Resize Handles (Edit mode on wide viewports) */}
-              {!readOnly && isWide && (
-                <>
+                {/* Bottom-right Width Resize Grip (Edit mode only) */}
+                {!readOnly && (
                   <button
                     type="button"
-                    onPointerDown={startPointer('resize-col', block)}
+                    onPointerDown={beginPointer('resize', block)}
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerUp}
                     onPointerCancel={handlePointerUp}
-                    aria-label="Drag right edge to change column width"
-                    title="Drag to resize width"
-                    className="absolute -right-2 top-12 bottom-6 z-20 flex w-4 items-center justify-center opacity-0 hover:opacity-100 focus-visible:opacity-100 cursor-ew-resize select-none"
+                    aria-label="Drag corner to resize width"
+                    title="Drag corner to resize width"
+                    className="absolute -bottom-2.5 -right-2.5 z-30 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text-muted)] shadow-sm opacity-90 hover:opacity-100 cursor-ew-resize select-none"
                     style={{ touchAction: 'none' }}
                   >
-                    <span className="h-10 w-1 rounded-full bg-[var(--nx-accent)]/70" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onPointerDown={startPointer('resize-both', block)}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={handlePointerUp}
-                    aria-label="Drag corner to resize grid span"
-                    title="Drag corner to resize width & rows"
-                    className="absolute -bottom-2 -right-2 z-20 flex h-7 w-7 items-center justify-center rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text-muted)] shadow-sm opacity-75 hover:opacity-100 cursor-nwse-resize select-none"
-                    style={{ touchAction: 'none' }}
-                  >
-                    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                    <svg width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
                       <path
-                        d="M9 2L2 9M9 6L6 9"
+                        d="M9.5 2.5L2.5 9.5M9.5 6.5L6.5 9.5"
                         stroke="currentColor"
                         strokeWidth="1.5"
                         strokeLinecap="round"
                       />
                     </svg>
                   </button>
-                </>
-              )}
-            </div>
-          );
-        })}
+                )}
+
+                {isDragging && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-7 left-0 rounded bg-black/75 px-2 py-0.5 font-mono text-[11px] tabular-nums text-white"
+                  >
+                    {drag.mode === 'move' ? `X ${x} · Y ${y}` : `W ${w}px`}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
