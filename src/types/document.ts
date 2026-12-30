@@ -35,6 +35,8 @@ export interface PosterBlock {
   title?: string;
   panelSide: 'left' | 'right';
   panelWidth: number; // percentage 25–60
+  height?: number; // px (180–760), optional user-resized height
+  widthPct?: number; // percentage (50–100), optional user-resized width
   text: string;
   font: string;
   textColor: string;
@@ -54,6 +56,11 @@ export interface FolderRecord {
   createdAt: number;
 }
 
+export interface WidgetBoxSize {
+  height?: number; // px (110–640)
+  widthPct?: number; // percentage (45–100)
+}
+
 export interface NoteDocument {
   id: string;
   title: string;
@@ -65,5 +72,9 @@ export interface NoteDocument {
   folderId?: string;
   tags?: string[];
   pinned?: boolean;
+  /** Per-note extension override: true forces on, false forces off, omitted follows global toggle. */
+  addonOverrides?: Record<string, boolean>;
+  /** Saved drag-resized dimensions for extension widget boxes in this note. */
+  widgetBoxSizes?: Record<string, WidgetBoxSize>;
   blocks: NoteBlock[];
 }

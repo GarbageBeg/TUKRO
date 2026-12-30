@@ -13,16 +13,20 @@ import {
   FilePlus2,
   Folder,
   Heading2,
+  Highlighter,
   Image as ImageIcon,
   Italic,
   LayoutTemplate,
   Link as LinkIcon,
   List,
+  MessageSquareWarning,
   Palette,
   Pencil,
   Pin,
   Quote,
   Redo2,
+  Sigma,
+  SlidersHorizontal,
   Tag,
   Trash2,
   Type,
@@ -43,6 +47,7 @@ import type {
   AppSettings,
   CustomFontRecord,
   EditorToolbarItemId,
+  ExtensionPermission,
   MarkdownTemplateDef,
   PosterTemplate,
   ThemeDefinition,
@@ -64,8 +69,29 @@ import { useKeyboardOffset } from '../core/keyboard';
 import { BoxPopup } from './BoxPopup';
 import { FolderPickerModal, TagEditorModal } from './FolderTagModals';
 import { MarkdownView, toggleTaskCheckboxInSpans } from './MarkdownView';
+import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
 import { TextBlockEditor } from './TextBlockEditor';
+
+const PERMISSION_LABELS: Record<ExtensionPermission, { label: string; desc: string }> = {
+  'note:read': {
+    label: 'Read active note',
+    desc: 'Allows the widget to read the current note title and plain text.',
+  },
+  'note:insert': {
+    label: 'Insert into note',
+    desc: 'Allows the widget to append Markdown or results to the end of the note.',
+  },
+  'storage:widget': {
+    label: 'Private widget storage',
+    desc: 'Allows the widget to save its own local history or state offline.',
+  },
+};
+
+function hasUnapprovedPermissions(addon: AddonRecord): boolean {
+  const approved = new Set(addon.approvedPermissions ?? []);
+  return (addon.requestedPermissions ?? []).some((p) => !approved.has(p));
+}
 
 const LazyPosterBlock = React.lazy(() => import('./PosterBlock'));
 
@@ -86,6 +112,11 @@ interface NoteEditorProps {
   onAssignFolder: (noteId: string, folderId: string | undefined) => Promise<void>;
   onSaveTags: (noteId: string, tags: string[]) => Promise<void>;
   onTogglePin: (noteId: string) => Promise<void>;
+  onToggleAddon: (
+    addon: AddonRecord,
+    enabled: boolean,
+    approvedPermissions?: ExtensionPermission[],
+  ) => Promise<void>;
 }
 
 const ImageBlockView: React.FC<{
@@ -143,6 +174,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onAssignFolder,
   onSaveTags,
   onTogglePin,
+  onToggleAddon,
 }) => {
   const computeInitialMode = (n: NoteDocument): 'read' | 'edit' => {
     if (initialMode) return initialMode;
@@ -161,6 +193,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [colorHintOpen, setColorHintOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [widgetsOpen, setWidgetsOpen] = useState(false);
+  const [manageWidgetsOpen, setManageWidgetsOpen] = useState(false);
+  const [pendingApprovalAddon, setPendingApprovalAddon] = useState<AddonRecord | null>(null);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [tagModalOpen, setTagModalOpen] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -171,6 +205,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   useBackHandler(colorHintOpen, () => setColorHintOpen(false));
   useBackHandler(templatesOpen, () => setTemplatesOpen(false));
   useBackHandler(widgetsOpen, () => setWidgetsOpen(false));
+  useBackHandler(Boolean(pendingApprovalAddon), () => setPendingApprovalAddon(null));
 
   const lastEditTimeRef = useRef<number>(0);
   const saveTimerRef = useRef<number | null>(null);
@@ -194,6 +229,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     [folders, note.folderId],
   );
   const plainTextForWidgets = useMemo(() => extractNotePlainText(note), [note]);
+
+  const activeWidgetAddons = useMemo(() => {
+    const overrides = note.addonOverrides ?? {};
+    return widgetAddons.filter((addon) => {
+      const ov = overrides[addon.id];
+      const wanted = ov === true || (ov === undefined && addon.enabled);
+      return wanted && !hasUnapprovedPermissions(addon);
+    });
+  }, [note.addonOverrides, widgetAddons]);
 
   // Sync when switching to another note id
   useEffect(() => {
@@ -260,6 +304,29 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     },
     [],
   );
+
+  const setAddonOverrideForNote = useCallback(
+    (addonId: string, state: 'default' | 'on' | 'off') => {
+      commitNote((cur) => {
+        const next = { ...(cur.addonOverrides ?? {}) };
+        if (state === 'default') delete next[addonId];
+        else next[addonId] = state === 'on';
+        return {
+          ...cur,
+          addonOverrides: Object.keys(next).length > 0 ? next : undefined,
+        };
+      });
+    },
+    [commitNote],
+  );
+
+  const handleRequestEnableAddonForNote = (addon: AddonRecord) => {
+    if (hasUnapprovedPermissions(addon)) {
+      setPendingApprovalAddon(addon);
+      return;
+    }
+    setAddonOverrideForNote(addon.id, 'on');
+  };
 
   const handleUndo = useCallback(() => {
     setHistory((prev) => undoHistory(prev));
@@ -679,30 +746,146 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         {/* Active Extensions Drawer */}
         {widgetsOpen && widgetAddons.length > 0 && (
           <div className="nx-popover-enter mt-4 space-y-3">
-            {widgetAddons.map((addon) => (
-              <div
-                key={addon.id}
-                className="nx-surface-card overflow-hidden rounded-[var(--nx-radius)]"
-              >
-                <div className="flex items-center justify-between border-b border-[var(--nx-border)] px-3.5 py-2">
-                  <span className="text-xs font-semibold text-[var(--nx-text)]">
-                    {addon.widgetTitle || addon.name}
-                  </span>
-                  <span className="text-[11px] text-[var(--nx-text-muted)]">
-                    Sandboxed widget
-                  </span>
+            <div className="nx-surface-card rounded-[var(--nx-radius)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xs font-semibold text-[var(--nx-text)]">Extensions</h2>
+                  <p className="text-[11px] text-[var(--nx-text-muted)]">
+                    {activeWidgetAddons.length === 0
+                      ? 'None active for this note.'
+                      : `${activeWidgetAddons.length} active for this note.`}
+                  </p>
                 </div>
-                <SandboxedWidgetFrame
-                  addon={addon}
-                  theme={activeTheme}
-                  noteTitle={note.title}
-                  noteText={plainTextForWidgets}
-                  onInsertText={(markdown) => {
-                    insertMarkdownSnippet(markdown);
-                  }}
-                />
+                <button
+                  type="button"
+                  onClick={() => setManageWidgetsOpen((v) => !v)}
+                  aria-expanded={manageWidgetsOpen || activeWidgetAddons.length === 0}
+                  className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  For this note
+                </button>
               </div>
-            ))}
+
+              {(manageWidgetsOpen || activeWidgetAddons.length === 0) && (
+                <div className="mt-3 divide-y divide-[var(--nx-border)] border-t border-[var(--nx-border)]">
+                  {widgetAddons.map((addon) => {
+                    const ov = note.addonOverrides?.[addon.id];
+                    const curState: 'default' | 'on' | 'off' =
+                      ov === true ? 'on' : ov === false ? 'off' : 'default';
+                    const statusLabel =
+                      curState === 'on'
+                        ? hasUnapprovedPermissions(addon)
+                          ? 'Needs permission'
+                          : 'On for note'
+                        : curState === 'off'
+                          ? 'Off for note'
+                          : addon.enabled
+                            ? 'Default (On)'
+                            : 'Default (Off)';
+                    return (
+                      <div
+                        key={addon.id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold text-[var(--nx-text)]">
+                            {addon.widgetTitle || addon.name}
+                          </div>
+                          <div className="text-[11px] text-[var(--nx-text-muted)]">
+                            {statusLabel}
+                          </div>
+                        </div>
+                        <div
+                          className="inline-flex shrink-0 overflow-hidden rounded-[calc(var(--nx-radius)-3px)] border border-[var(--nx-border)]"
+                          role="group"
+                          aria-label={`${addon.widgetTitle || addon.name} mode for this note`}
+                        >
+                          {(['default', 'on', 'off'] as const).map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => {
+                                if (opt === 'on') handleRequestEnableAddonForNote(addon);
+                                else setAddonOverrideForNote(addon.id, opt);
+                              }}
+                              aria-pressed={curState === opt}
+                              className={`min-h-[36px] px-2.5 text-[11px] font-medium capitalize cursor-pointer ${
+                                curState === opt
+                                  ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                                  : 'bg-[var(--nx-surface)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {activeWidgetAddons.map((addon) => {
+              const savedSize = note.widgetBoxSizes?.[addon.id];
+              const baseHeight = savedSize?.height ?? addon.widgetHeight ?? 180;
+              const baseWidthPct = savedSize?.widthPct ?? 100;
+              return (
+                <ResizableBox
+                  key={addon.id}
+                  height={baseHeight}
+                  widthPct={baseWidthPct}
+                  minHeight={110}
+                  maxHeight={640}
+                  minWidthPct={48}
+                  maxWidthPct={100}
+                  showReset={Boolean(savedSize)}
+                  onResizeCommit={({ height, widthPct }) =>
+                    commitNote((cur) => ({
+                      ...cur,
+                      widgetBoxSizes: {
+                        ...(cur.widgetBoxSizes ?? {}),
+                        [addon.id]: { height, widthPct },
+                      },
+                    }))
+                  }
+                  onReset={() =>
+                    commitNote((cur) => {
+                      const next = { ...(cur.widgetBoxSizes ?? {}) };
+                      delete next[addon.id];
+                      return {
+                        ...cur,
+                        widgetBoxSizes: Object.keys(next).length > 0 ? next : undefined,
+                      };
+                    })
+                  }
+                >
+                  {({ height }) => (
+                    <div className="nx-surface-card overflow-hidden rounded-[var(--nx-radius)]">
+                      <div className="flex items-center justify-between border-b border-[var(--nx-border)] px-3.5 py-2">
+                        <span className="text-xs font-semibold text-[var(--nx-text)]">
+                          {addon.widgetTitle || addon.name}
+                        </span>
+                        <span className="text-[11px] text-[var(--nx-text-muted)]">
+                          Sandboxed widget
+                        </span>
+                      </div>
+                      <SandboxedWidgetFrame
+                        addon={addon}
+                        theme={activeTheme}
+                        heightOverride={height}
+                        noteTitle={note.title}
+                        noteText={plainTextForWidgets}
+                        onInsertText={(markdown) => {
+                          insertMarkdownSnippet(markdown);
+                        }}
+                      />
+                    </div>
+                  )}
+                </ResizableBox>
+              );
+            })}
           </div>
         )}
 
@@ -951,6 +1134,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     block={block}
                     templates={posterTemplates}
                     customFonts={customFonts}
+                    readOnly={mode === 'read'}
                     onChange={(updated) => updateBlock(block.id, updated, true)}
                   />
                 </Suspense>
@@ -1025,6 +1209,71 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               await onSaveTags(noteId, nextTags);
             }}
           />
+        )}
+
+        {pendingApprovalAddon && (
+          <div
+            className="nx-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Approve permissions for ${pendingApprovalAddon.name}`}
+            onClick={() => setPendingApprovalAddon(null)}
+          >
+            <div
+              className="nx-popover-enter nx-surface-card w-full max-w-md rounded-[var(--nx-radius)] p-5 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                Allow “{pendingApprovalAddon.widgetTitle || pendingApprovalAddon.name}” permissions?
+              </h3>
+              <p className="mt-1 text-xs text-[var(--nx-text-muted)]">
+                This widget runs in an isolated offline sandbox. Approve its requested access before turning it on for this note:
+              </p>
+              <ul className="mt-3 space-y-2">
+                {(pendingApprovalAddon.requestedPermissions ?? []).map((perm) => {
+                  const info = PERMISSION_LABELS[perm];
+                  return (
+                    <li
+                      key={perm}
+                      className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2"
+                    >
+                      <div className="text-xs font-semibold text-[var(--nx-text)]">
+                        {info?.label || perm}
+                      </div>
+                      <div className="text-[11px] text-[var(--nx-text-muted)]">
+                        {info?.desc || perm}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingApprovalAddon(null)}
+                  className="nx-press min-h-[40px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const target = pendingApprovalAddon;
+                    setPendingApprovalAddon(null);
+                    await onToggleAddon(
+                      target,
+                      target.enabled,
+                      target.requestedPermissions ?? [],
+                    );
+                    setAddonOverrideForNote(target.id, 'on');
+                  }}
+                  className="nx-press min-h-[40px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                >
+                  Approve & Enable
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 
@@ -1109,6 +1358,42 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 className={dockBtnCls}
               >
                 <LinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('$x^2$')}
+                aria-label="Insert inline math"
+                title="Inline math ($...$)"
+                className={dockBtnCls}
+              >
+                <Sigma className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('$$\nE = mc^2\n$$')}
+                aria-label="Insert math block"
+                title="Math block ($$...$$)"
+                className={dockBtnCls}
+              >
+                <span className="font-mono text-[11px] font-semibold">$$</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('==highlight==')}
+                aria-label="Insert highlight"
+                title="Highlight (==...==)"
+                className={dockBtnCls}
+              >
+                <Highlighter className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet(':::note\nCallout text\n:::')}
+                aria-label="Insert callout"
+                title="Callout block (:::note)"
+                className={dockBtnCls}
+              >
+                <MessageSquareWarning className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
 
               {markdownTemplates.length > 0 && (

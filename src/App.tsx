@@ -261,7 +261,7 @@ export default function App() {
   }, [addons]);
 
   const widgetAddons = useMemo(
-    () => addons.filter((a) => a.enabled && Boolean(a.widgetHtml)),
+    () => addons.filter((a) => Boolean(a.widgetHtml)),
     [addons],
   );
 
@@ -557,6 +557,7 @@ export default function App() {
                 onAssignFolder={handleAssignFolder}
                 onSaveTags={handleSaveTags}
                 onTogglePin={handleTogglePin}
+                onToggleAddon={handleToggleAddon}
               />
             ) : (
               <div className="mx-auto max-w-md px-6 py-20 text-center">

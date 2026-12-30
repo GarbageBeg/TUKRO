@@ -73,6 +73,7 @@ export function mergePrebuiltWithInstalled(installed: AddonRecord[]): AddonRecor
     return {
       ...builtin,
       enabled: saved.enabled,
+      widgetHeight: saved.widgetHeight ?? builtin.widgetHeight,
       approvedPermissions: (saved.approvedPermissions ?? []).filter((p) =>
         ALLOWED_EXTENSION_PERMISSIONS.has(p),
       ),

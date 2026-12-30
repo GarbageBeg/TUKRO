@@ -15,9 +15,11 @@ import {
 import type { AddonRecord, ExtensionPermission, ThemeDefinition } from '../types/settings';
 import { useBackHandler } from '../core/backStack';
 import { triggerBlobDownload } from '../core/backup';
+import { db } from '../core/db';
 import { installAddonFile, removeAddon } from '../core/extensionHost';
 import { STARTER_EXTENSION_EXAMPLE_JSON } from '../core/prebuiltExtensions';
 import { EXTENSION_PERMISSION_META } from '../core/surfaces';
+import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
 
 interface AddonsPanelProps {
@@ -197,19 +199,41 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
         </div>
 
         {isPreviewOpen && addon.enabled && addon.widgetHtml && (
-          <div className="overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)]">
-            <div className="flex items-center justify-between border-b border-[var(--nx-border)] px-3 py-1.5 text-[11px] text-[var(--nx-text-muted)]">
-              <span>Sandboxed preview</span>
-              <span>Offline CSP active</span>
-            </div>
-            <SandboxedWidgetFrame
-              addon={addon}
-              theme={activeTheme}
-              noteTitle="Sample note"
-              noteText={'## Sample Preview\n\nThis is a sample note for previewing widgets.\n- [x] Offline first\n- [ ] Try inserting text'}
-              onInsertText={(txt) => setMessage(`Widget requested inserting ${txt.length} chars (active inside notes).`)}
-            />
-          </div>
+          <ResizableBox
+            height={addon.widgetHeight ?? 180}
+            widthPct={100}
+            minHeight={110}
+            maxHeight={640}
+            minWidthPct={48}
+            maxWidthPct={100}
+            onResizeCommit={async ({ height }) => {
+              await db.addons.put({
+                ...addon,
+                widgetHeight: height,
+                installedAt: addon.installedAt || Date.now(),
+              });
+              await onAddonsChanged();
+            }}
+          >
+            {({ height }) => (
+              <div className="overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)]">
+                <div className="flex items-center justify-between border-b border-[var(--nx-border)] px-3 py-1.5 text-[11px] text-[var(--nx-text-muted)]">
+                  <span>Sandboxed preview</span>
+                  <span>Offline CSP active</span>
+                </div>
+                <SandboxedWidgetFrame
+                  addon={addon}
+                  theme={activeTheme}
+                  heightOverride={height}
+                  noteTitle="Sample note"
+                  noteText={'## Sample Preview\n\nThis is a sample note for previewing widgets.\n- [x] Offline first\n- [ ] Try inserting text'}
+                  onInsertText={(txt) =>
+                    setMessage(`Widget requested inserting ${txt.length} chars (active inside notes).`)
+                  }
+                />
+              </div>
+            )}
+          </ResizableBox>
         )}
       </li>
     );

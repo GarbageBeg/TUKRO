@@ -5,6 +5,7 @@ import { getWidgetStorage, setWidgetStorage } from '../core/extensionHost';
 interface SandboxedWidgetFrameProps {
   addon: AddonRecord;
   theme: ThemeDefinition;
+  heightOverride?: number;
   noteTitle?: string;
   noteText?: string;
   onInsertText?: (markdown: string) => void;
@@ -32,6 +33,7 @@ function buildSandboxedHtml(rawHtml: string): string {
 export const SandboxedWidgetFrame: React.FC<SandboxedWidgetFrameProps> = ({
   addon,
   theme,
+  heightOverride,
   noteTitle = '',
   noteText = '',
   onInsertText,
@@ -142,7 +144,7 @@ export const SandboxedWidgetFrame: React.FC<SandboxedWidgetFrameProps> = ({
       referrerPolicy="no-referrer"
       onLoad={handleLoad}
       className="block w-full border-0 bg-transparent"
-      style={{ height: addon.widgetHeight ?? 170 }}
+      style={{ height: heightOverride ?? addon.widgetHeight ?? 170 }}
     />
   );
 };

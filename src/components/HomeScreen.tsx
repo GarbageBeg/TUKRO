@@ -14,7 +14,6 @@ import {
   Search,
   Settings,
   Tag,
-  Trash2,
   X,
 } from 'lucide-react';
 import type { FolderRecord, NoteDocument } from '../types/document';
@@ -80,7 +79,6 @@ interface NoteItemProps {
   isDark: boolean;
   index: number;
   onOpen: (id: string, mode?: 'read' | 'edit') => void;
-  onDelete: (id: string) => void;
   onSwipeAction: (note: NoteDocument, action: SwipeActionId) => void;
 }
 
@@ -92,11 +90,8 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
   isDark,
   index,
   onOpen,
-  onDelete,
   onSwipeAction,
 }) => {
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  useBackHandler(confirmDelete, () => setConfirmDelete(false));
   const opts = viewMode === 'cards' ? settings.cards : settings.list;
   const thumbBlobId = opts.showThumbnail ? extractFirstImageBlobId(note) : undefined;
   const thumbUrl = useMediaBlobUrl(thumbBlobId);
@@ -275,46 +270,6 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
             ) : (
               <span />
             )}
-
-            {confirmDelete ? (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(note.id);
-                  }}
-                  className="min-h-[44px] rounded-md bg-red-600 px-3 py-2 text-xs font-medium text-white whitespace-nowrap cursor-pointer"
-                >
-                  Delete
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirmDelete(false);
-                  }}
-                  aria-label="Cancel delete"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md cursor-pointer"
-                  style={{ color: mutedColor }}
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setConfirmDelete(true);
-                }}
-                aria-label={`Delete ${note.title || 'note'}`}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md opacity-80 active:opacity-100 cursor-pointer"
-                style={{ color: mutedColor }}
-              >
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
           </div>
         </div>
       </article>
@@ -329,7 +284,6 @@ interface GalleryTileProps {
   isDark: boolean;
   index: number;
   onOpen: (id: string, mode?: 'read' | 'edit') => void;
-  onDelete: (id: string) => void;
   onSwipeAction: (note: NoteDocument, action: SwipeActionId) => void;
 }
 
@@ -340,12 +294,8 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
   isDark,
   index,
   onOpen,
-  onDelete,
   onSwipeAction,
 }) => {
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  useBackHandler(confirmDelete, () => setConfirmDelete(false));
-
   const g = settings.gallery;
   const firstContentImage = note.blocks.find(
     (b) => (b.type === 'image' && b.blobId) || (b.type === 'poster' && b.imageBlobId),
@@ -410,7 +360,7 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
               />
             ) : (
               <div className="flex h-full w-full flex-col justify-between p-3.5 sm:p-4">
-                <div className="min-w-0 pr-9">
+                <div className="min-w-0">
                   <div className="flex items-start gap-1">
                     {note.pinned && (
                       <Pin className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--nx-accent)]" aria-label="Pinned" />
@@ -477,51 +427,6 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
               </div>
             )}
           </button>
-
-          {/* Delete button */}
-          <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1">
-            {confirmDelete ? (
-              <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(note.id);
-                  }}
-                  className="min-h-[44px] rounded-md bg-red-600 px-3 text-xs font-medium text-white shadow-sm cursor-pointer"
-                >
-                  Delete
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirmDelete(false);
-                  }}
-                  aria-label="Cancel delete"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md bg-black/65 text-white cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setConfirmDelete(true);
-                }}
-                aria-label={`Delete ${note.title || 'note'}`}
-                className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full cursor-pointer ${
-                  hasImage
-                    ? 'bg-black/48 text-white'
-                    : 'bg-[var(--nx-bg)]/85 text-[var(--nx-text-muted)]'
-                }`}
-              >
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-          </div>
         </div>
 
         {g.captionPlacement === 'below' && (
@@ -907,7 +812,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               isDark={activeTheme.isDark}
               index={idx}
               onOpen={openNoteSmart}
-              onDelete={triggerDeleteWithUndo}
               onSwipeAction={handleSwipeAction}
             />
           ))}
@@ -932,7 +836,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 isDark={activeTheme.isDark}
                 index={idx}
                 onOpen={openNoteSmart}
-                onDelete={triggerDeleteWithUndo}
                 onSwipeAction={handleSwipeAction}
               />
             )}
@@ -959,7 +862,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               isDark={activeTheme.isDark}
               index={idx}
               onOpen={openNoteSmart}
-              onDelete={triggerDeleteWithUndo}
               onSwipeAction={handleSwipeAction}
             />
           ))}
@@ -997,7 +899,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   isDark={activeTheme.isDark}
                   index={rowIdx * colCount + colIdx}
                   onOpen={openNoteSmart}
-                  onDelete={triggerDeleteWithUndo}
                   onSwipeAction={handleSwipeAction}
                 />
               ))}

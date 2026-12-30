@@ -115,6 +115,397 @@ window.addEventListener('message',e=>{
 parent.postMessage({type:'nx:storageGet',key:'scratch'},'*');
 </script></body></html>`;
 
+const QUICK_MATH_HTML = `<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+body{margin:0;padding:12px;font-family:system-ui,-apple-system,sans-serif;background:transparent;color:inherit;display:flex;flex-direction:column;height:100vh;gap:8px;overflow:hidden}
+.expr-wrap{display:flex;gap:6px;align-items:stretch}
+.expr-input{flex:1;min-width:0;min-height:44px;border:1px solid rgba(128,128,128,.36);border-radius:10px;padding:0 12px;background:rgba(128,128,128,.07);color:inherit;font:600 16px/1.2 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;outline:none}
+.expr-input:focus{border-color:#2c4a3e}
+.btn{min-height:42px;padding:0 12px;border-radius:10px;border:1px solid rgba(128,128,128,.34);background:rgba(128,128,128,.08);color:inherit;font:600 12px/1 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.btn.primary{background:#2c4a3e;border-color:#2c4a3e;color:#fff}
+.answer-bar{min-height:36px;padding:6px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.22);background:rgba(128,128,128,.05);display:flex;align-items:center;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.ans-val{font-size:18px;font-weight:700;word-break:break-all}
+.ans-hint{font-size:11px;opacity:.68}
+.err{color:#dc2626;font-size:12px}
+.ops{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.ops button{min-height:36px;border-radius:8px;border:1px solid rgba(128,128,128,.26);background:rgba(128,128,128,.05);color:inherit;font:600 13px/1 system-ui,sans-serif;cursor:pointer}
+.tape{flex:1;min-height:44px;overflow-y:auto;border-top:1px solid rgba(128,128,128,.2);padding-top:6px;display:flex;flex-direction:column;gap:4px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 6px;border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums;background:rgba(128,128,128,.04)}
+.row-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-actions{display:flex;gap:4px;flex-shrink:0}
+.mini{min-height:28px;padding:0 8px;border-radius:6px;border:1px solid rgba(128,128,128,.28);background:transparent;color:inherit;font-size:11px;cursor:pointer}
+.empty{font-size:11px;opacity:.6;text-align:center;padding:8px 0}
+</style></head><body>
+<div class="expr-wrap">
+  <input id="expr" class="expr-input" type="text" inputmode="text" placeholder="Type e.g. 104 × 27 =" autocomplete="off" aria-label="Math expression">
+  <button id="saveBtn" class="btn primary" type="button" title="Save to tape">Save</button>
+</div>
+<div class="answer-bar" id="ansBar">
+  <div>
+    <div class="ans-hint" id="ansLabel">Add = to evaluate automatically</div>
+    <div class="ans-val" id="ansVal"></div>
+  </div>
+  <button id="insertBtn" class="btn" type="button" disabled>Insert</button>
+</div>
+<div class="ops">
+  <button type="button" data-ins="+">+</button>
+  <button type="button" data-ins=" − ">−</button>
+  <button type="button" data-ins=" × ">×</button>
+  <button type="button" data-ins=" ÷ ">÷</button>
+  <button type="button" data-ins="^">^</button>
+  <button type="button" data-ins="=">=</button>
+  <button type="button" data-ins="(">(</button>
+  <button type="button" data-ins=")">)</button>
+  <button type="button" data-ins="sqrt(">√</button>
+  <button type="button" data-ins="%">%</button>
+  <button type="button" id="bkspBtn">⌫</button>
+  <button type="button" id="clearExprBtn">C</button>
+</div>
+<div class="tape" id="tape"><div class="empty">No saved calculations yet.</div></div>
+<script>
+// Safe recursive-descent arithmetic evaluator (zero eval / zero Function constructor).
+function tokenize(src){
+  const s = String(src || '')
+    .replace(/[×✕·]/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/[−–—]/g, '-')
+    .replace(/π/g, 'pi')
+    .replace(/,/g, '');
+  const tokens = [];
+  let i = 0;
+  while(i < s.length){
+    const ch = s[i];
+    if(/\\s/.test(ch)){ i++; continue; }
+    if(/[0-9.]/.test(ch)){
+      let num = '';
+      let dots = 0;
+      while(i < s.length && /[0-9.]/.test(s[i])){
+        if(s[i] === '.'){ dots++; if(dots > 1) throw new Error('Invalid number'); }
+        num += s[i++];
+      }
+      if(num === '.') throw new Error('Invalid number');
+      tokens.push({ t: 'num', v: parseFloat(num) });
+      continue;
+    }
+    if(/[a-zA-Z]/.test(ch)){
+      let id = '';
+      while(i < s.length && /[a-zA-Z]/.test(s[i])) id += s[i++].toLowerCase();
+      tokens.push({ t: 'id', v: id });
+      continue;
+    }
+    if('+-*/^()%'.includes(ch)){
+      tokens.push({ t: 'op', v: ch });
+      i++;
+      continue;
+    }
+    throw new Error('Unsupported symbol: ' + ch);
+  }
+  return tokens;
+}
+
+const FNS = {
+  sqrt: Math.sqrt,
+  abs: Math.abs,
+  round: Math.round,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  log: Math.log10,
+  ln: Math.log,
+};
+
+function evalMath(raw){
+  const tokens = tokenize(raw);
+  if(tokens.length === 0) return null;
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const take = () => tokens[pos++];
+
+  function parseExpr(){
+    let left = parseTerm();
+    while(peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')){
+      const op = take().v;
+      const right = parseTerm();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  }
+
+  function parseTerm(){
+    let left = parsePower();
+    while(peek()){
+      const p = peek();
+      if(p.t === 'op' && (p.v === '*' || p.v === '/')){
+        const op = take().v;
+        const right = parsePower();
+        if(op === '/'){
+          if(right === 0) throw new Error('Division by zero');
+          left = left / right;
+        } else {
+          left = left * right;
+        }
+      } else if(p.t === 'op' && p.v === '(' || p.t === 'id'){
+        left = left * parsePower();
+      } else {
+        break;
+      }
+    }
+    return left;
+  }
+
+  function parsePower(){
+    const base = parseUnary();
+    if(peek() && peek().t === 'op' && peek().v === '^'){
+      take();
+      const exp = parsePower();
+      return Math.pow(base, exp);
+    }
+    return base;
+  }
+
+  function parseUnary(){
+    if(peek() && peek().t === 'op' && peek().v === '+'){ take(); return parseUnary(); }
+    if(peek() && peek().t === 'op' && peek().v === '-'){ take(); return -parseUnary(); }
+    return parsePostfix();
+  }
+
+  function parsePostfix(){
+    let val = parsePrimary();
+    while(peek() && peek().t === 'op' && peek().v === '%'){
+      take();
+      val = val / 100;
+    }
+    return val;
+  }
+
+  function parsePrimary(){
+    const tok = peek();
+    if(!tok) throw new Error('Incomplete expression');
+    if(tok.t === 'num'){ take(); return tok.v; }
+    if(tok.t === 'id'){
+      take();
+      if(tok.v === 'pi') return Math.PI;
+      if(tok.v === 'e') return Math.E;
+      if(Object.prototype.hasOwnProperty.call(FNS, tok.v)){
+        if(!peek() || peek().t !== 'op' || peek().v !== '(') throw new Error('Expected ( after ' + tok.v);
+        take();
+        const arg = parseExpr();
+        if(!peek() || peek().t !== 'op' || peek().v !== ')') throw new Error('Missing )');
+        take();
+        return FNS[tok.v](arg);
+      }
+      throw new Error('Unknown name: ' + tok.v);
+    }
+    if(tok.t === 'op' && tok.v === '('){
+      take();
+      const val = parseExpr();
+      if(!peek() || peek().t !== 'op' || peek().v !== ')') throw new Error('Missing )');
+      take();
+      return val;
+    }
+    throw new Error('Unexpected token');
+  }
+
+  const res = parseExpr();
+  if(pos < tokens.length) throw new Error('Invalid syntax');
+  if(!Number.isFinite(res)) throw new Error('Result is not finite');
+  return res;
+}
+
+function fmt(n){
+  const clean = Number(n.toPrecision(12));
+  return clean.toLocaleString('en-US', { maximumFractionDigits: 10 });
+}
+
+const exprInput = document.getElementById('expr');
+const ansLabel = document.getElementById('ansLabel');
+const ansVal = document.getElementById('ansVal');
+const insertBtn = document.getElementById('insertBtn');
+const saveBtn = document.getElementById('saveBtn');
+const tapeEl = document.getElementById('tape');
+
+let accentColor = '#2c4a3e';
+let lastFormatted = '';
+let lastExprClean = '';
+let history = [];
+
+function renderTape(){
+  tapeEl.textContent = '';
+  if(!history.length){
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = 'No saved calculations yet.';
+    tapeEl.appendChild(d);
+    return;
+  }
+  history.slice(0, 20).forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const txt = document.createElement('span');
+    txt.className = 'row-text';
+    txt.textContent = item;
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    const ins = document.createElement('button');
+    ins.className = 'mini';
+    ins.type = 'button';
+    ins.textContent = 'Insert';
+    ins.onclick = () => parent.postMessage({ type: 'nx:insertText', text: item }, '*');
+    const del = document.createElement('button');
+    del.className = 'mini';
+    del.type = 'button';
+    del.textContent = '×';
+    del.setAttribute('aria-label', 'Delete calculation');
+    del.onclick = () => {
+      history.splice(idx, 1);
+      persistTape();
+      renderTape();
+    };
+    actions.appendChild(ins);
+    actions.appendChild(del);
+    row.appendChild(txt);
+    row.appendChild(actions);
+    tapeEl.appendChild(row);
+  });
+}
+
+function persistTape(){
+  parent.postMessage({ type: 'nx:storageSet', key: 'math-tape', value: JSON.stringify(history.slice(0, 30)) }, '*');
+}
+
+function evaluateCurrent(){
+  const raw = exprInput.value;
+  const hasEq = raw.trim().endsWith('=');
+  if(!raw.trim()){
+    ansLabel.textContent = 'Add = to evaluate automatically';
+    ansLabel.className = 'ans-hint';
+    ansVal.textContent = '';
+    insertBtn.disabled = true;
+    lastFormatted = '';
+    lastExprClean = '';
+    return;
+  }
+  if(!hasEq){
+    ansLabel.textContent = 'Type = at the end for instant answer';
+    ansLabel.className = 'ans-hint';
+    ansVal.textContent = '';
+    insertBtn.disabled = true;
+    lastFormatted = '';
+    lastExprClean = '';
+    return;
+  }
+  const cleanExpr = raw.trim().slice(0, -1).trim();
+  if(!cleanExpr){
+    ansLabel.textContent = 'Enter an expression before =';
+    ansLabel.className = 'err';
+    ansVal.textContent = '';
+    insertBtn.disabled = true;
+    return;
+  }
+  try{
+    const val = evalMath(cleanExpr);
+    if(val === null) return;
+    const formatted = fmt(val);
+    lastExprClean = cleanExpr;
+    lastFormatted = formatted;
+    ansLabel.textContent = cleanExpr + ' =';
+    ansLabel.className = 'ans-hint';
+    ansVal.textContent = formatted;
+    insertBtn.disabled = false;
+  }catch(err){
+    lastFormatted = '';
+    lastExprClean = '';
+    ansLabel.textContent = err && err.message ? err.message : 'Invalid expression';
+    ansLabel.className = 'err';
+    ansVal.textContent = '';
+    insertBtn.disabled = true;
+  }
+}
+
+function commitToTape(){
+  let raw = exprInput.value.trim();
+  if(!raw) return;
+  if(!raw.endsWith('=')){
+    exprInput.value = raw + ' =';
+  }
+  evaluateCurrent();
+  if(!lastFormatted || !lastExprClean) return;
+  const entry = lastExprClean + ' = ' + lastFormatted;
+  if(history[0] !== entry){
+    history.unshift(entry);
+    history = history.slice(0, 30);
+    persistTape();
+    renderTape();
+  }
+}
+
+exprInput.addEventListener('input', evaluateCurrent);
+exprInput.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter'){
+    e.preventDefault();
+    commitToTape();
+  }
+});
+saveBtn.addEventListener('click', commitToTape);
+insertBtn.addEventListener('click', () => {
+  if(!lastFormatted || !lastExprClean) return;
+  parent.postMessage({ type: 'nx:insertText', text: lastExprClean + ' = ' + lastFormatted }, '*');
+});
+
+document.querySelectorAll('[data-ins]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const ins = btn.getAttribute('data-ins') || '';
+    const start = exprInput.selectionStart ?? exprInput.value.length;
+    const end = exprInput.selectionEnd ?? exprInput.value.length;
+    const cur = exprInput.value;
+    exprInput.value = cur.slice(0, start) + ins + cur.slice(end);
+    const nextPos = start + ins.length;
+    exprInput.focus();
+    exprInput.setSelectionRange(nextPos, nextPos);
+    evaluateCurrent();
+  });
+});
+
+document.getElementById('bkspBtn').addEventListener('click', () => {
+  const cur = exprInput.value;
+  exprInput.value = cur.slice(0, -1);
+  exprInput.focus();
+  evaluateCurrent();
+});
+
+document.getElementById('clearExprBtn').addEventListener('click', () => {
+  exprInput.value = '';
+  exprInput.focus();
+  evaluateCurrent();
+});
+
+window.addEventListener('message', (e) => {
+  const d = e.data || {};
+  if(d.type === 'nx:theme'){
+    document.body.style.color = d.textColor || 'inherit';
+    if(d.accent){
+      accentColor = d.accent;
+      saveBtn.style.background = accentColor;
+      saveBtn.style.borderColor = accentColor;
+    }
+  }
+  if(d.type === 'nx:storageValue' && d.key === 'math-tape' && typeof d.value === 'string'){
+    try{
+      const parsed = JSON.parse(d.value);
+      if(Array.isArray(parsed)){
+        history = parsed.filter((x) => typeof x === 'string').slice(0, 30);
+        renderTape();
+      }
+    }catch{}
+  }
+});
+
+parent.postMessage({ type: 'nx:storageGet', key: 'math-tape' }, '*');
+</script></body></html>`;
+
 export const BUILTIN_MARKDOWN_TEMPLATES: MarkdownTemplateDef[] = [
   {
     id: 'tpl-meeting',
@@ -137,6 +528,23 @@ export const BUILTIN_MARKDOWN_TEMPLATES: MarkdownTemplateDef[] = [
 ];
 
 export const PREBUILT_EXTENSIONS: AddonRecord[] = [
+  {
+    id: 'builtin-quick-math',
+    name: 'Quick Math Pad',
+    version: 1,
+    description: 'Auto-evaluates expressions like 104 × 27 = the moment you add "=", saves a local tape, and inserts answers into notes.',
+    author: 'NOTESxFAST',
+    builtIn: true,
+    kind: 'widget',
+    enabled: false,
+    installedAt: 0,
+    requestedPermissions: ['storage:widget', 'note:insert'],
+    approvedPermissions: [],
+    widgetTitle: 'Quick Math Pad',
+    widgetHeight: 320,
+    widgetHtml: QUICK_MATH_HTML,
+    counts: { themes: 0, posterTemplates: 0, quotes: 0, fonts: 0, toolbarLayouts: 0, widgets: 1 },
+  },
   {
     id: 'builtin-word-stats',
     name: 'Word & Reading Stats',
