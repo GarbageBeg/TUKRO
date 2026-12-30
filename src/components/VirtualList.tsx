@@ -94,7 +94,8 @@ export function VirtualList<T>({
               top: index * stride,
               left: 0,
               right: 0,
-              height: estimateRowHeight,
+              minHeight: estimateRowHeight,
+              touchAction: 'pan-y',
             }}
           >
             {renderRow(item, index)}

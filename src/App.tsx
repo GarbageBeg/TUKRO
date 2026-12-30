@@ -399,7 +399,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setRoute({ name: 'home' })}
-                className="mt-4 min-h-[40px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-sm font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
+                className="mt-4 min-h-[44px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-sm font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
               >
                 Back to notes
               </button>
@@ -440,7 +440,7 @@ export default function App() {
       {/* Daily mode chooser modal when user taps Daily before picking a mode */}
       {dailyModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          className="nx-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Choose daily notes mode"

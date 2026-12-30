@@ -91,8 +91,11 @@ export async function ensureDbReady(): Promise<AppSettings> {
     const updated: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...existingSettings,
+      homeToolbarPosition:
+        existingSettings.homeToolbarPosition ?? DEFAULT_SETTINGS.homeToolbarPosition,
       cards: { ...DEFAULT_SETTINGS.cards, ...existingSettings.cards },
       list: { ...DEFAULT_SETTINGS.list, ...existingSettings.list },
+      gallery: { ...DEFAULT_SETTINGS.gallery, ...existingSettings.gallery },
       titleBar: { ...DEFAULT_SETTINGS.titleBar, ...existingSettings.titleBar },
       toolbarHome: {
         ...DEFAULT_SETTINGS.toolbarHome,

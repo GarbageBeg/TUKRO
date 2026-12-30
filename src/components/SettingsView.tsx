@@ -19,6 +19,7 @@ import type {
   AnimationSpeed,
   AppSettings,
   CustomFontRecord,
+  HomeToolbarPosition,
   QuoteItem,
   ThemeDefinition,
   TitleAlign,
@@ -139,7 +140,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="nx-view-enter mx-auto w-full max-w-6xl px-4 pb-20 pt-3 sm:px-6 lg:px-8">
       {/* Header */}
-      <div className="sticky top-0 z-20 -mx-4 flex items-center justify-between gap-4 border-b border-[var(--nx-border)] bg-[var(--nx-bg)]/92 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+      <div className="nx-sticky-bar -mx-4 flex items-center justify-between gap-4 border-b border-[var(--nx-border)] px-4 py-2.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -222,6 +223,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {section === 'home' && (
             <section className="space-y-6">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Home screen</h2>
+
+              {/* Home Buttons Position */}
+              <div className={`${cardBg} space-y-3`}>
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">Home buttons position</h3>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Place New note, Daily, view switcher, Search, and Settings at the top, bottom, or along either side.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(
+                    [
+                      ['top', 'Top'],
+                      ['bottom', 'Bottom'],
+                      ['left', 'Left side'],
+                      ['right', 'Right side'],
+                    ] as [HomeToolbarPosition, string][]
+                  ).map(([pos, label]) => {
+                    const active = (settings.homeToolbarPosition ?? 'top') === pos;
+                    return (
+                      <button
+                        key={pos}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onUpdateSettings({ homeToolbarPosition: pos })}
+                        className={`nx-press min-h-[44px] rounded-[var(--nx-radius)] border px-3 py-2 text-sm font-medium cursor-pointer ${
+                          active
+                            ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                            : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               {/* Title Bar */}
               <div className={`${cardBg} space-y-4`}>
@@ -408,7 +446,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       ['useWallpaperBackground', 'Use note wallpaper'],
                     ] as const
                   ).map(([key, label]) => (
-                    <label key={key} className="inline-flex items-center gap-2 cursor-pointer">
+                    <label key={key} className="inline-flex min-h-[44px] items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={settings.cards[key]}
@@ -516,13 +554,180 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       ['useWallpaperBackground', 'Use note wallpaper'],
                     ] as const
                   ).map(([key, label]) => (
-                    <label key={key} className="inline-flex items-center gap-2 cursor-pointer">
+                    <label key={key} className="inline-flex min-h-[44px] items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={settings.list[key]}
                         onChange={(e) =>
                           onUpdateSettings({
                             list: { ...settings.list, [key]: e.target.checked },
+                          })
+                        }
+                        className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Gallery View Customization */}
+              <div className={`${cardBg} space-y-4`}>
+                <h3 className="text-sm font-semibold text-[var(--nx-text)]">Gallery view options</h3>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">Columns</span>
+                    <select
+                      value={settings.gallery.columns}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          gallery: {
+                            ...settings.gallery,
+                            columns: e.target.value as AppSettings['gallery']['columns'],
+                          },
+                        })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      <option value="auto">Auto (responsive)</option>
+                      <option value="2">2 columns</option>
+                      <option value="3">3 columns</option>
+                      <option value="4">4 columns</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">Tile shape</span>
+                    <select
+                      value={settings.gallery.aspectRatio}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          gallery: {
+                            ...settings.gallery,
+                            aspectRatio: e.target.value as AppSettings['gallery']['aspectRatio'],
+                          },
+                        })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      <option value="portrait">Portrait (3:4)</option>
+                      <option value="tall">Tall (4:5)</option>
+                      <option value="square">Square (1:1)</option>
+                      <option value="landscape">Landscape (4:3)</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">Image fit</span>
+                    <select
+                      value={settings.gallery.imageFit}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          gallery: {
+                            ...settings.gallery,
+                            imageFit: e.target.value as AppSettings['gallery']['imageFit'],
+                          },
+                        })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      <option value="cover">Fill tile (crop)</option>
+                      <option value="contain">Fit whole image</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">Caption style</span>
+                    <select
+                      value={settings.gallery.captionPlacement}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          gallery: {
+                            ...settings.gallery,
+                            captionPlacement: e.target.value as AppSettings['gallery']['captionPlacement'],
+                          },
+                        })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      <option value="overlay">Overlay on image</option>
+                      <option value="below">Below tile</option>
+                      <option value="none">Minimal (none)</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">Shadow</span>
+                    <select
+                      value={settings.gallery.shadow}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          gallery: {
+                            ...settings.gallery,
+                            shadow: e.target.value as AppSettings['gallery']['shadow'],
+                          },
+                        })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      <option value="none">None</option>
+                      <option value="soft">Soft</option>
+                      <option value="lifted">Lifted</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Corner radius ({settings.gallery.cornerRadius}px)
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={28}
+                      value={settings.gallery.cornerRadius}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          gallery: { ...settings.gallery, cornerRadius: Number(e.target.value) },
+                        })
+                      }
+                      className="mt-2.5 w-full accent-[var(--nx-accent)]"
+                    />
+                  </label>
+
+                  <label className="block sm:col-span-2">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Spacing ({settings.gallery.spacing}px)
+                    </span>
+                    <input
+                      type="range"
+                      min={4}
+                      max={28}
+                      value={settings.gallery.spacing}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          gallery: { ...settings.gallery, spacing: Number(e.target.value) },
+                        })
+                      }
+                      className="mt-2.5 w-full accent-[var(--nx-accent)]"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1 text-xs text-[var(--nx-text)]">
+                  {(
+                    [
+                      ['showDate', 'Show date'],
+                      ['showPreview', 'Show preview'],
+                      ['useWallpaperBackground', 'Use note wallpaper'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="inline-flex min-h-[44px] items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.gallery[key]}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            gallery: { ...settings.gallery, [key]: e.target.checked },
                           })
                         }
                         className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"

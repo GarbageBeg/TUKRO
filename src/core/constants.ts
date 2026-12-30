@@ -48,7 +48,7 @@ export const BUILTIN_COLOR_NAMES: Record<string, string> = {
 export const HOME_TOOLBAR_META: Record<HomeToolbarItemId, { label: string }> = {
   newNote: { label: 'New note' },
   daily: { label: 'Daily' },
-  viewToggle: { label: 'Cards / List' },
+  viewToggle: { label: 'Cards / List / Gallery' },
   search: { label: 'Search' },
   settings: { label: 'Settings' },
 };
@@ -65,16 +65,16 @@ export const EDITOR_TOOLBAR_META: Record<EditorToolbarItemId, { label: string }>
 };
 
 export const ANIMATION_DURATION_MS: Record<'slow' | 'normal' | 'fast' | 'off', number> = {
-  slow: 340,
-  normal: 190,
-  fast: 110,
+  slow: 420,
+  normal: 260,
+  fast: 150,
   off: 0,
 };
 
 export const ANIMATION_EASING_CSS: Record<'ease-out' | 'smooth' | 'snappy' | 'linear', string> = {
-  'ease-out': 'cubic-bezier(0.16, 1, 0.3, 1)',
-  smooth: 'cubic-bezier(0.4, 0, 0.2, 1)',
-  snappy: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
+  'ease-out': 'cubic-bezier(0.22, 1, 0.36, 1)',
+  smooth: 'cubic-bezier(0.32, 0.72, 0, 1)',
+  snappy: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
   linear: 'linear',
 };
 

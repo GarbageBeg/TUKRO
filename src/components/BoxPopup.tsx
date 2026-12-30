@@ -39,7 +39,7 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+      className="nx-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={initial ? 'Edit box' : 'New box'}

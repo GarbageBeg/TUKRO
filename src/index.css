@@ -15,8 +15,8 @@
   --nx-font-mono: ui-monospace, "Cascadia Code", "Liberation Mono", Menlo, Consolas, monospace;
   --nx-radius: 12px;
   --nx-spacing: 1;
-  --nx-anim-duration: 200ms;
-  --nx-anim-easing: cubic-bezier(0.16, 1, 0.3, 1);
+  --nx-anim-duration: 260ms;
+  --nx-anim-easing: cubic-bezier(0.22, 1, 0.36, 1);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -34,16 +34,33 @@ body,
   font-family: var(--nx-font-body);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: contain;
-  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overflow-x: clip;
+  touch-action: manipulation;
   text-rendering: optimizeLegibility;
 }
 
 button,
-a {
+a,
+[role="button"],
+summary,
+label[for] {
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+select {
+  touch-action: manipulation;
+}
+
+/* Tactile instant press feedback on touch & mouse without blocking scroll */
+button:not(:disabled):active,
+[role="button"]:active {
+  transform: scale(0.97);
 }
 
 * {
@@ -52,7 +69,7 @@ a {
 
 .nx-app-shell {
   min-height: 100dvh;
-  overflow-x: hidden;
+  overflow-x: clip;
   padding-top: var(--safe-top);
   padding-right: var(--safe-right);
   padding-bottom: max(var(--safe-bottom), 12px);
@@ -68,16 +85,36 @@ a {
   padding-top: max(var(--safe-top), 12px);
 }
 
+.nx-sticky-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background-color: var(--nx-bg);
+  isolation: isolate;
+}
+
 .nx-view-enter {
   animation: nxFadeLift var(--nx-anim-duration) var(--nx-anim-easing) both;
+  will-change: transform, opacity;
 }
 
 .nx-item-enter {
   animation: nxItemIn var(--nx-anim-duration) var(--nx-anim-easing) both;
+  will-change: transform, opacity;
 }
 
 .nx-popover-enter {
   animation: nxPopIn var(--nx-anim-duration) var(--nx-anim-easing) both;
+  will-change: transform, opacity;
+}
+
+.nx-backdrop-enter {
+  animation: nxBackdropFade calc(var(--nx-anim-duration) * 0.85) var(--nx-anim-easing) both;
+}
+
+.nx-dock-enter {
+  animation: nxDockSlide var(--nx-anim-duration) var(--nx-anim-easing) both;
+  will-change: transform, opacity;
 }
 
 .nx-transition {
@@ -86,36 +123,95 @@ a {
   transition-timing-function: var(--nx-anim-easing);
 }
 
+.nx-press {
+  transition:
+    transform 120ms var(--nx-anim-easing),
+    background-color var(--nx-anim-duration) var(--nx-anim-easing),
+    border-color var(--nx-anim-duration) var(--nx-anim-easing),
+    color var(--nx-anim-duration) var(--nx-anim-easing),
+    box-shadow var(--nx-anim-duration) var(--nx-anim-easing),
+    opacity var(--nx-anim-duration) var(--nx-anim-easing);
+}
+
+.nx-press:not(:disabled):active {
+  transform: scale(0.965);
+}
+
+/* Smooth momentum horizontal scroll for compact bottom docks & nav bars */
+.nx-scroll-x {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+.nx-scroll-x button,
+.nx-scroll-x a {
+  touch-action: pan-x;
+}
+.nx-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+@media (hover: hover) {
+  .nx-card-lift:hover {
+    transform: translateY(-2px);
+  }
+}
+
 @keyframes nxFadeLift {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes nxItemIn {
   from {
     opacity: 0;
-    transform: scale(0.985) translateY(4px);
+    transform: translate3d(0, 8px, 0) scale(0.975);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes nxPopIn {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.98);
+    transform: translate3d(0, 10px, 0) scale(0.965);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes nxBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes nxDockSlide {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -129,18 +225,28 @@ a {
 [data-reduce-motion="true"] .nx-view-enter,
 [data-reduce-motion="true"] .nx-item-enter,
 [data-reduce-motion="true"] .nx-popover-enter,
-[data-reduce-motion="true"] .nx-transition {
+[data-reduce-motion="true"] .nx-backdrop-enter,
+[data-reduce-motion="true"] .nx-dock-enter,
+[data-reduce-motion="true"] .nx-transition,
+[data-reduce-motion="true"] .nx-press,
+[data-reduce-motion="true"] button:not(:disabled):active {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
+  transform: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   [data-respect-reduced="true"] .nx-view-enter,
   [data-respect-reduced="true"] .nx-item-enter,
   [data-respect-reduced="true"] .nx-popover-enter,
-  [data-respect-reduced="true"] .nx-transition {
+  [data-respect-reduced="true"] .nx-backdrop-enter,
+  [data-respect-reduced="true"] .nx-dock-enter,
+  [data-respect-reduced="true"] .nx-transition,
+  [data-respect-reduced="true"] .nx-press,
+  [data-respect-reduced="true"] button:not(:disabled):active {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+    transform: none !important;
   }
 }
 

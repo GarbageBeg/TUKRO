@@ -108,12 +108,13 @@ export const TextBlockEditor: React.FC<TextBlockEditorProps> = ({
         rows={1}
         aria-label="Text block"
         spellCheck
-        className="absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent outline-none focus:outline-none"
+        className="pointer-events-auto absolute inset-0 h-full min-h-[44px] w-full resize-none overflow-hidden border-0 bg-transparent outline-none focus:outline-none"
         style={{
           ...sharedTypography,
           color: 'transparent',
           caretColor: 'var(--nx-text)',
           WebkitTextFillColor: 'transparent',
+          touchAction: 'manipulation',
         }}
       />
     </div>

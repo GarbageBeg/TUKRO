@@ -171,6 +171,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   id: 'app-settings',
   activeThemeId: 'editorial-paper',
   homeView: 'cards',
+  homeToolbarPosition: 'top',
   cards: {
     size: 'medium',
     cornerRadius: 12,
@@ -192,6 +193,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showPreview: true,
     showThumbnail: true,
     useWallpaperBackground: false,
+  },
+  gallery: {
+    columns: 'auto',
+    aspectRatio: 'portrait',
+    imageFit: 'cover',
+    captionPlacement: 'overlay',
+    cornerRadius: 14,
+    shadow: 'soft',
+    spacing: 12,
+    showDate: true,
+    showPreview: false,
+    useWallpaperBackground: true,
   },
   titleBar: {
     visible: true,

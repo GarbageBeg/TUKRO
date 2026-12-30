@@ -1,6 +1,7 @@
 export type DailyMode = 'box' | 'note' | null;
 export type DailyBoxOrder = 'newest' | 'oldest';
-export type HomeViewMode = 'cards' | 'list';
+export type HomeViewMode = 'cards' | 'list' | 'gallery';
+export type HomeToolbarPosition = 'top' | 'bottom' | 'left' | 'right';
 export type AnimationSpeed = 'slow' | 'normal' | 'fast' | 'off';
 export type AnimationEasing = 'ease-out' | 'smooth' | 'snappy' | 'linear';
 export type TitleAlign = 'left' | 'center' | 'right';
@@ -46,6 +47,19 @@ export interface HomeListOptions {
   useWallpaperBackground: boolean;
 }
 
+export interface HomeGalleryOptions {
+  columns: 'auto' | '2' | '3' | '4';
+  aspectRatio: 'square' | 'portrait' | 'landscape' | 'tall';
+  imageFit: 'cover' | 'contain';
+  captionPlacement: 'overlay' | 'below' | 'none';
+  cornerRadius: number;
+  shadow: 'none' | 'soft' | 'lifted';
+  spacing: number;
+  showDate: boolean;
+  showPreview: boolean;
+  useWallpaperBackground: boolean;
+}
+
 export interface TitleBarSettings {
   visible: boolean;
   text: string;
@@ -74,8 +88,10 @@ export interface AppSettings {
   id: 'app-settings';
   activeThemeId: string;
   homeView: HomeViewMode;
+  homeToolbarPosition: HomeToolbarPosition;
   cards: HomeCardOptions;
   list: HomeListOptions;
+  gallery: HomeGalleryOptions;
   titleBar: TitleBarSettings;
   toolbarHome: ToolbarConfig<HomeToolbarItemId>;
   toolbarEditor: ToolbarConfig<EditorToolbarItemId>;

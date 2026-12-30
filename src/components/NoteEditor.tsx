@@ -461,8 +461,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       )}
 
       <div className="nx-view-enter relative z-10 mx-auto w-full max-w-4xl px-4 pb-24 pt-3 sm:px-6">
-        {/* Sticky compact top bar (respects safe-area top & stays compact on mobile) */}
-        <div className="sticky top-0 z-20 -mx-4 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] bg-[var(--nx-bg)]/92 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6">
+        {/* Sticky compact top bar (respects safe-area top & stays crisp on touch) */}
+        <div className="nx-sticky-bar -mx-4 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] px-4 py-2.5 sm:-mx-6 sm:px-6">
           <button
             type="button"
             onClick={handleBack}
