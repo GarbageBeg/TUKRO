@@ -1,3 +1,12 @@
+export type PosterImageFit = 'contain' | 'cover' | 'fill' | 'scale-down' | 'crop';
+
+export interface BlockGridLayout {
+  col: number; // 1–12 starting column
+  colSpan: number; // 2–12 column span
+  row: number; // 1+ starting row
+  rowSpan?: number; // optional row span in grid units
+}
+
 export interface TextSpan {
   text: string;
   color?: string;
@@ -7,6 +16,7 @@ export interface TextBlock {
   id: string;
   type: 'text';
   spans: TextSpan[];
+  grid?: BlockGridLayout;
 }
 
 export interface BoxBlock {
@@ -18,6 +28,7 @@ export interface BoxBlock {
   borderColor: string;
   borderRadius: number;
   text: string;
+  grid?: BlockGridLayout;
 }
 
 export interface ImageBlock {
@@ -26,6 +37,7 @@ export interface ImageBlock {
   blobId: string;
   alt: string;
   caption?: string;
+  grid?: BlockGridLayout;
 }
 
 export interface PosterBlock {
@@ -45,6 +57,11 @@ export interface PosterBlock {
   panelBackgroundColor: string;
   borderColor: string;
   imageBlobId?: string;
+  imageFit?: PosterImageFit;
+  imagePositionX?: number; // 0–100 focal X (%)
+  imagePositionY?: number; // 0–100 focal Y (%)
+  imageZoom?: number; // 1–3 crop zoom multiplier
+  grid?: BlockGridLayout;
 }
 
 export type NoteBlock = TextBlock | BoxBlock | ImageBlock | PosterBlock;
@@ -72,6 +89,8 @@ export interface NoteDocument {
   folderId?: string;
   tags?: string[];
   pinned?: boolean;
+  /** Layout mode for note blocks: classic vertical flow or freeform 12-column grid canvas. */
+  layoutMode?: 'flow' | 'grid';
   /** Per-note extension override: true forces on, false forces off, omitted follows global toggle. */
   addonOverrides?: Record<string, boolean>;
   /** Saved drag-resized dimensions for extension widget boxes in this note. */

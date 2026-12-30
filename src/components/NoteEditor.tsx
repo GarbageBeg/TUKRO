@@ -1,4 +1,12 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -16,6 +24,7 @@ import {
   Highlighter,
   Image as ImageIcon,
   Italic,
+  LayoutGrid,
   LayoutTemplate,
   Link as LinkIcon,
   List,
@@ -25,6 +34,7 @@ import {
   Pin,
   Quote,
   Redo2,
+  Rows3,
   Sigma,
   SlidersHorizontal,
   Tag,
@@ -65,9 +75,11 @@ import {
   type HistoryState,
 } from '../core/history';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
+import { ensureGridLayout } from '../core/gridLayout';
 import { useKeyboardOffset } from '../core/keyboard';
 import { BoxPopup } from './BoxPopup';
 import { FolderPickerModal, TagEditorModal } from './FolderTagModals';
+import { GridCanvas } from './GridCanvas';
 import { MarkdownView, toggleTaskCheckboxInSpans } from './MarkdownView';
 import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
@@ -117,7 +129,59 @@ interface NoteEditorProps {
     enabled: boolean,
     approvedPermissions?: ExtensionPermission[],
   ) => Promise<void>;
+  onSavePosterTemplate: (
+    template: PosterTemplate,
+    includeImage: boolean,
+    sourceImageBlobId?: string,
+  ) => Promise<void>;
+  onDeletePosterTemplate: (templateId: string) => Promise<void>;
 }
+
+const AdaptiveBoxTextarea: React.FC<{
+  value: string;
+  placeholder: string;
+  ariaLabel: string;
+  fontFamily: string;
+  onChange: (nextText: string) => void;
+}> = ({ value, placeholder, ariaLabel, fontFamily, onChange }) => {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  const syncHeight = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, 56)}px`;
+  }, []);
+
+  useLayoutEffect(() => {
+    syncHeight();
+  }, [value, fontFamily, syncHeight]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => syncHeight());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [syncHeight]);
+
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      rows={1}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      className="mt-1.5 w-full resize-none overflow-hidden border-0 bg-transparent text-sm leading-relaxed outline-none"
+      style={{
+        fontFamily,
+        color: 'inherit',
+        minHeight: 56,
+      }}
+    />
+  );
+};
 
 const ImageBlockView: React.FC<{
   block: ImageBlock;
@@ -175,6 +239,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onSaveTags,
   onTogglePin,
   onToggleAddon,
+  onSavePosterTemplate,
+  onDeletePosterTemplate,
 }) => {
   const computeInitialMode = (n: NoteDocument): 'read' | 'edit' => {
     if (initialMode) return initialMode;
@@ -433,6 +499,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       templateId: tpl?.id,
       panelSide: tpl?.panelSide ?? 'right',
       panelWidth: tpl?.panelWidth ?? 42,
+      height: tpl?.height,
+      widthPct: tpl?.widthPct,
       backgroundColor: tpl?.backgroundColor ?? activeTheme.colors.surfaceAlt,
       panelBackgroundColor: tpl?.panelBackgroundColor ?? activeTheme.colors.surface,
       borderColor: tpl?.borderColor ?? activeTheme.colors.border,
@@ -441,8 +509,27 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       textSize: tpl?.textSize ?? 16,
       text: tpl?.sampleText ?? 'Add your poster note here.',
       imageBlobId: tpl?.defaultImageBlobId,
+      imageFit: tpl?.imageFit ?? 'contain',
+      imagePositionX: tpl?.imagePositionX ?? 50,
+      imagePositionY: tpl?.imagePositionY ?? 50,
+      imageZoom: tpl?.imageZoom ?? 1,
     };
     commitNote((cur) => ({ ...cur, blocks: [...cur.blocks, poster] }));
+  };
+
+  const isGridMode = note.layoutMode === 'grid';
+
+  const handleToggleLayoutMode = () => {
+    commitNote((cur) => {
+      if (cur.layoutMode === 'grid') {
+        return { ...cur, layoutMode: 'flow' };
+      }
+      return {
+        ...cur,
+        layoutMode: 'grid',
+        blocks: ensureGridLayout(cur.blocks),
+      };
+    });
   };
 
   const handleInsertImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -631,9 +718,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       )}
 
       <div
-        className={`nx-view-enter relative z-10 mx-auto w-full max-w-4xl px-4 pt-3 sm:px-6 ${
-          mode === 'edit' ? 'pb-36' : 'pb-20'
-        }`}
+        className={`nx-view-enter relative z-10 mx-auto w-full px-4 pt-3 sm:px-6 ${
+          isGridMode ? 'max-w-6xl' : 'max-w-4xl'
+        } ${mode === 'edit' ? 'pb-36' : 'pb-20'}`}
       >
         {/* Sticky compact top bar */}
         <div className="nx-sticky-bar nx-blur-bar -mx-4 flex items-center justify-between gap-2 border-b border-[var(--nx-border)] px-3 py-2 sm:-mx-6 sm:px-5">
@@ -667,6 +754,31 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <>
                   <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   Read
+                </>
+              )}
+            </button>
+
+            {/* Flow / Grid Canvas Layout Switch */}
+            <button
+              type="button"
+              onClick={handleToggleLayoutMode}
+              aria-label={isGridMode ? 'Switch to vertical flow layout' : 'Switch to grid canvas layout'}
+              title={isGridMode ? 'Switch to Flow layout' : 'Switch to Grid canvas'}
+              className={`nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                isGridMode
+                  ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                  : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]'
+              }`}
+            >
+              {isGridMode ? (
+                <>
+                  <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Grid</span>
+                </>
+              ) : (
+                <>
+                  <Rows3 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Flow</span>
                 </>
               )}
             </button>
@@ -996,43 +1108,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </p>
         </div>
 
-        {/* Blocks Canvas */}
-        <div className="mt-6 space-y-5">
-          {note.blocks.map((block, index) => (
-            <div key={block.id} className="group relative">
-              {mode === 'edit' && (
-                <div className="mb-1 flex items-center justify-end gap-1 opacity-80">
-                  <button
-                    type="button"
-                    onClick={() => moveBlock(index, -1)}
-                    disabled={index === 0}
-                    aria-label="Move block up"
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
-                  >
-                    <ArrowUp className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => moveBlock(index, 1)}
-                    disabled={index === note.blocks.length - 1}
-                    aria-label="Move block down"
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
-                  >
-                    <ArrowDown className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteBlock(block.id)}
-                    aria-label="Delete block"
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-
-              {block.type === 'text' &&
-                (mode === 'read' ? (
+        {/* Blocks Canvas (Flow or Freeform 12-column Grid Canvas) */}
+        <div className="mt-6">
+          {(() => {
+            const renderBlockBody = (block: NoteBlock) => {
+              if (block.type === 'text') {
+                return mode === 'read' ? (
                   <MarkdownView
                     spans={block.spans}
                     fontFamily={editorFontStack}
@@ -1056,9 +1137,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                       updateBlock(block.id, { ...block, spans: nextSpans }, coalesce)
                     }
                   />
-                ))}
+                );
+              }
 
-              {block.type === 'box' && (() => {
+              if (block.type === 'box') {
                 const hex = block.backgroundColor.replace('#', '');
                 let boxTextColor = '#1f1e1b';
                 if (/^[0-9a-fA-F]{6}$/.test(hex)) {
@@ -1091,38 +1173,35 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                       )}
                     </div>
                     {mode === 'read' ? (
-                      <div className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">
+                      <div className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed">
                         {block.text}
                       </div>
                     ) : (
-                      <textarea
+                      <AdaptiveBoxTextarea
                         value={block.text}
-                        onChange={(e) =>
-                          updateBlock(block.id, { ...block, text: e.target.value }, true)
-                        }
-                        rows={Math.max(2, block.text.split('\n').length)}
                         placeholder="Write inside this box…"
-                        aria-label={block.title || 'Box text'}
-                        className="mt-1.5 w-full resize-none border-0 bg-transparent text-sm leading-relaxed outline-none"
-                        style={{
-                          fontFamily: editorFontStack,
-                          color: 'inherit',
-                        }}
+                        ariaLabel={block.title || 'Box text'}
+                        fontFamily={editorFontStack}
+                        onChange={(nextText) =>
+                          updateBlock(block.id, { ...block, text: nextText }, true)
+                        }
                       />
                     )}
                   </div>
                 );
-              })()}
+              }
 
-              {block.type === 'image' && (
-                <ImageBlockView
-                  block={block}
-                  readOnly={mode === 'read'}
-                  onChange={(updated) => updateBlock(block.id, updated, true)}
-                />
-              )}
+              if (block.type === 'image') {
+                return (
+                  <ImageBlockView
+                    block={block}
+                    readOnly={mode === 'read'}
+                    onChange={(updated) => updateBlock(block.id, updated, true)}
+                  />
+                );
+              }
 
-              {block.type === 'poster' && (
+              return (
                 <Suspense
                   fallback={
                     <div className="nx-surface-card flex h-40 items-center justify-center rounded-[var(--nx-radius)] text-sm text-[var(--nx-text-muted)]">
@@ -1135,12 +1214,70 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     templates={posterTemplates}
                     customFonts={customFonts}
                     readOnly={mode === 'read'}
+                    inGrid={isGridMode}
                     onChange={(updated) => updateBlock(block.id, updated, true)}
+                    onSaveTemplate={onSavePosterTemplate}
+                    onDeleteTemplate={onDeletePosterTemplate}
                   />
                 </Suspense>
-              )}
-            </div>
-          ))}
+              );
+            };
+
+            if (isGridMode) {
+              return (
+                <GridCanvas
+                  blocks={note.blocks}
+                  readOnly={mode === 'read'}
+                  onLayoutChange={(nextBlocks) =>
+                    commitNote((cur) => ({ ...cur, blocks: nextBlocks }), false)
+                  }
+                  onMoveOrder={moveBlock}
+                  onDeleteBlock={deleteBlock}
+                  renderBlock={(block) => renderBlockBody(block)}
+                />
+              );
+            }
+
+            return (
+              <div className="space-y-5">
+                {note.blocks.map((block, index) => (
+                  <div key={block.id} className="group relative">
+                    {mode === 'edit' && (
+                      <div className="mb-1 flex items-center justify-end gap-1 opacity-80">
+                        <button
+                          type="button"
+                          onClick={() => moveBlock(index, -1)}
+                          disabled={index === 0}
+                          aria-label="Move block up"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveBlock(index, 1)}
+                          disabled={index === note.blocks.length - 1}
+                          aria-label="Move block down"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteBlock(block.id)}
+                          aria-label="Delete block"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                    {renderBlockBody(block)}
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Hidden file inputs */}

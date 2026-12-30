@@ -204,6 +204,8 @@ export interface PosterTemplate {
   addonId?: string;
   panelSide: 'left' | 'right';
   panelWidth: number;
+  height?: number;
+  widthPct?: number;
   backgroundColor: string;
   panelBackgroundColor: string;
   borderColor: string;
@@ -212,6 +214,10 @@ export interface PosterTemplate {
   textSize: number;
   sampleText: string;
   defaultImageBlobId?: string;
+  imageFit?: import('./document').PosterImageFit;
+  imagePositionX?: number;
+  imagePositionY?: number;
+  imageZoom?: number;
 }
 
 export interface MarkdownTemplateDef {

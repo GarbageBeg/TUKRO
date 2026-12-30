@@ -135,18 +135,26 @@ body{margin:0;padding:12px;font-family:system-ui,-apple-system,sans-serif;backgr
 .row-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row-actions{display:flex;gap:4px;flex-shrink:0}
 .mini{min-height:28px;padding:0 8px;border-radius:6px;border:1px solid rgba(128,128,128,.28);background:transparent;color:inherit;font-size:11px;cursor:pointer}
+.auto-toggle{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.82;cursor:pointer;user-select:none}
+.auto-toggle input{accent-color:#2c4a3e;width:14px;height:14px;cursor:pointer}
 .empty{font-size:11px;opacity:.6;text-align:center;padding:8px 0}
 </style></head><body>
 <div class="expr-wrap">
-  <input id="expr" class="expr-input" type="text" inputmode="text" placeholder="Type e.g. 104 × 27 =" autocomplete="off" aria-label="Math expression">
+  <input id="expr" class="expr-input" type="text" inputmode="text" placeholder="Type e.g. 107 × 89 =" autocomplete="off" aria-label="Math expression">
   <button id="saveBtn" class="btn primary" type="button" title="Save to tape">Save</button>
 </div>
 <div class="answer-bar" id="ansBar">
-  <div>
-    <div class="ans-hint" id="ansLabel">Add = to evaluate automatically</div>
+  <div style="min-width:0">
+    <div class="ans-hint" id="ansLabel">Type = to auto-insert answer</div>
     <div class="ans-val" id="ansVal"></div>
   </div>
-  <button id="insertBtn" class="btn" type="button" disabled>Insert</button>
+  <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+    <label class="auto-toggle" title="Automatically insert completed equation into the active note">
+      <input id="autoInsertChk" type="checkbox" checked>
+      <span>Auto-insert</span>
+    </label>
+    <button id="insertBtn" class="btn" type="button" disabled>Insert</button>
+  </div>
 </div>
 <div class="ops">
   <button type="button" data-ins="+">+</button>
@@ -327,9 +335,12 @@ const insertBtn = document.getElementById('insertBtn');
 const saveBtn = document.getElementById('saveBtn');
 const tapeEl = document.getElementById('tape');
 
+const autoInsertChk = document.getElementById('autoInsertChk');
 let accentColor = '#2c4a3e';
 let lastFormatted = '';
 let lastExprClean = '';
+let lastInputLen = 0;
+let lastAutoEntry = '';
 let history = [];
 
 function renderTape(){
@@ -376,28 +387,43 @@ function persistTape(){
   parent.postMessage({ type: 'nx:storageSet', key: 'math-tape', value: JSON.stringify(history.slice(0, 30)) }, '*');
 }
 
-function evaluateCurrent(){
+function pushTapeEntry(entry){
+  if(history[0] !== entry){
+    history.unshift(entry);
+    history = history.slice(0, 30);
+    persistTape();
+    renderTape();
+  }
+}
+
+function evaluateCurrent(allowAutoFill){
   const raw = exprInput.value;
-  const hasEq = raw.trim().endsWith('=');
-  if(!raw.trim()){
-    ansLabel.textContent = 'Add = to evaluate automatically';
+  const grewByEq = allowAutoFill && raw.length >= lastInputLen && raw.trimEnd().endsWith('=');
+  lastInputLen = raw.length;
+  const trimmed = raw.trim();
+  if(!trimmed){
+    ansLabel.textContent = 'Type = to auto-insert answer';
     ansLabel.className = 'ans-hint';
     ansVal.textContent = '';
     insertBtn.disabled = true;
     lastFormatted = '';
     lastExprClean = '';
+    lastAutoEntry = '';
     return;
   }
-  if(!hasEq){
-    ansLabel.textContent = 'Type = at the end for instant answer';
+  const eqIdx = trimmed.indexOf('=');
+  if(eqIdx === -1){
+    ansLabel.textContent = 'Type = at the end to auto-insert answer';
     ansLabel.className = 'ans-hint';
     ansVal.textContent = '';
     insertBtn.disabled = true;
     lastFormatted = '';
     lastExprClean = '';
+    lastAutoEntry = '';
     return;
   }
-  const cleanExpr = raw.trim().slice(0, -1).trim();
+  const cleanExpr = trimmed.slice(0, eqIdx).trim();
+  const afterEq = trimmed.slice(eqIdx + 1).trim();
   if(!cleanExpr){
     ansLabel.textContent = 'Enter an expression before =';
     ansLabel.className = 'err';
@@ -405,16 +431,44 @@ function evaluateCurrent(){
     insertBtn.disabled = true;
     return;
   }
+  // If user already has a solved answer after '=', keep it displayed without overwriting edits.
+  if(afterEq && !grewByEq){
+    try{
+      const val = evalMath(cleanExpr);
+      if(val !== null){
+        const formatted = fmt(val);
+        lastExprClean = cleanExpr;
+        lastFormatted = formatted;
+        ansLabel.textContent = cleanExpr + ' =';
+        ansLabel.className = 'ans-hint';
+        ansVal.textContent = formatted;
+        insertBtn.disabled = false;
+      }
+    }catch{}
+    return;
+  }
   try{
     const val = evalMath(cleanExpr);
     if(val === null) return;
     const formatted = fmt(val);
+    const entry = cleanExpr + ' = ' + formatted;
     lastExprClean = cleanExpr;
     lastFormatted = formatted;
     ansLabel.textContent = cleanExpr + ' =';
     ansLabel.className = 'ans-hint';
     ansVal.textContent = formatted;
     insertBtn.disabled = false;
+
+    if(grewByEq){
+      exprInput.value = entry;
+      lastInputLen = entry.length;
+      try { exprInput.setSelectionRange(entry.length, entry.length); } catch {}
+      pushTapeEntry(entry);
+      if(autoInsertChk.checked && lastAutoEntry !== entry){
+        lastAutoEntry = entry;
+        parent.postMessage({ type: 'nx:insertText', text: entry }, '*');
+      }
+    }
   }catch(err){
     lastFormatted = '';
     lastExprClean = '';
@@ -428,21 +482,17 @@ function evaluateCurrent(){
 function commitToTape(){
   let raw = exprInput.value.trim();
   if(!raw) return;
-  if(!raw.endsWith('=')){
+  if(!raw.includes('=')){
     exprInput.value = raw + ' =';
+    lastInputLen = raw.length;
   }
-  evaluateCurrent();
+  evaluateCurrent(true);
   if(!lastFormatted || !lastExprClean) return;
   const entry = lastExprClean + ' = ' + lastFormatted;
-  if(history[0] !== entry){
-    history.unshift(entry);
-    history = history.slice(0, 30);
-    persistTape();
-    renderTape();
-  }
+  pushTapeEntry(entry);
 }
 
-exprInput.addEventListener('input', evaluateCurrent);
+exprInput.addEventListener('input', () => evaluateCurrent(true));
 exprInput.addEventListener('keydown', (e) => {
   if(e.key === 'Enter'){
     e.preventDefault();
@@ -464,8 +514,8 @@ document.querySelectorAll('[data-ins]').forEach((btn) => {
     exprInput.value = cur.slice(0, start) + ins + cur.slice(end);
     const nextPos = start + ins.length;
     exprInput.focus();
-    exprInput.setSelectionRange(nextPos, nextPos);
-    evaluateCurrent();
+    try { exprInput.setSelectionRange(nextPos, nextPos); } catch {}
+    evaluateCurrent(ins.trim() === '=');
   });
 });
 
@@ -473,13 +523,15 @@ document.getElementById('bkspBtn').addEventListener('click', () => {
   const cur = exprInput.value;
   exprInput.value = cur.slice(0, -1);
   exprInput.focus();
-  evaluateCurrent();
+  evaluateCurrent(false);
 });
 
 document.getElementById('clearExprBtn').addEventListener('click', () => {
   exprInput.value = '';
+  lastAutoEntry = '';
+  lastInputLen = 0;
   exprInput.focus();
-  evaluateCurrent();
+  evaluateCurrent(false);
 });
 
 window.addEventListener('message', (e) => {
@@ -490,6 +542,7 @@ window.addEventListener('message', (e) => {
       accentColor = d.accent;
       saveBtn.style.background = accentColor;
       saveBtn.style.borderColor = accentColor;
+      autoInsertChk.style.accentColor = accentColor;
     }
   }
   if(d.type === 'nx:storageValue' && d.key === 'math-tape' && typeof d.value === 'string'){

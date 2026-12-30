@@ -5,6 +5,7 @@ import {
   spansToPlainText,
   tryConvertColorSyntaxAtCaret,
 } from '../core/colorSyntax';
+import { tryAutoEvalMathAtCaret } from '../core/mathEval';
 
 interface TextBlockEditorProps {
   spans: TextSpan[];
@@ -19,13 +20,14 @@ interface TextBlockEditorProps {
 /**
  * Overlay text editor backed strictly by JSON TextSpan[] — never stores or parses raw HTML.
  * Typing colorname(text) or #hex(text) converts the text inside into a styled span on ')'.
+ * Typing an arithmetic expression ending in '=' (e.g. 107 × 89 =) auto-inserts the answer.
  */
 export const TextBlockEditor: React.FC<TextBlockEditorProps> = ({
   spans,
   colorMap,
   fontFamily,
   fontSize,
-  placeholder = 'Write something… Try red(highlight) or #2c4a3e(accent).',
+  placeholder = 'Write something… Try red(highlight) or 107 × 89 =',
   autoFocus = false,
   onChange,
 }) => {
@@ -61,6 +63,14 @@ export const TextBlockEditor: React.FC<TextBlockEditorProps> = ({
       onChange(converted.spans, false);
       return;
     }
+
+    const mathResult = tryAutoEvalMathAtCaret(updatedSpans, plain, caret);
+    if (mathResult.inserted) {
+      pendingCaretRef.current = mathResult.caretOffset;
+      onChange(mathResult.spans, false);
+      return;
+    }
+
     onChange(updatedSpans, true);
   };
 

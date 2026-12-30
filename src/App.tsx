@@ -460,6 +460,51 @@ export default function App() {
     [reloadAll],
   );
 
+  const handleSavePosterTemplate = useCallback(
+    async (
+      template: PosterTemplate,
+      includeImage: boolean,
+      sourceImageBlobId?: string,
+    ) => {
+      let defaultImageBlobId: string | undefined;
+      if (includeImage && sourceImageBlobId) {
+        const src = await db.mediaBlobs.get(sourceImageBlobId);
+        if (src) {
+          const cloneId = createId('tplimg');
+          await db.mediaBlobs.put({
+            id: cloneId,
+            mimeType: src.mimeType,
+            blob: src.blob,
+            width: src.width,
+            height: src.height,
+            createdAt: Date.now(),
+          });
+          defaultImageBlobId = cloneId;
+        }
+      }
+      await db.posterTemplates.put({
+        ...template,
+        builtIn: false,
+        defaultImageBlobId,
+      });
+      await reloadAll();
+    },
+    [reloadAll],
+  );
+
+  const handleDeletePosterTemplate = useCallback(
+    async (templateId: string) => {
+      const target = await db.posterTemplates.get(templateId);
+      if (!target || target.builtIn) return;
+      await db.posterTemplates.delete(templateId);
+      if (target.defaultImageBlobId?.startsWith('tplimg-')) {
+        await db.mediaBlobs.delete(target.defaultImageBlobId).catch(() => {});
+      }
+      await reloadAll();
+    },
+    [reloadAll],
+  );
+
   const handleDailyOrderChange = useCallback(
     async (order: 'newest' | 'oldest') => {
       await handleUpdateSettings({ dailyBoxOrder: order });
@@ -558,6 +603,8 @@ export default function App() {
                 onSaveTags={handleSaveTags}
                 onTogglePin={handleTogglePin}
                 onToggleAddon={handleToggleAddon}
+                onSavePosterTemplate={handleSavePosterTemplate}
+                onDeletePosterTemplate={handleDeletePosterTemplate}
               />
             ) : (
               <div className="mx-auto max-w-md px-6 py-20 text-center">
