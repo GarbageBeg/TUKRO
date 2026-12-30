@@ -1,0 +1,176 @@
+import Dexie, { type Table } from 'dexie';
+import type { NoteDocument } from '../types/document';
+import type {
+  AddonRecord,
+  AppSettings,
+  CustomFontRecord,
+  MediaBlobRecord,
+  PosterTemplate,
+  QuoteItem,
+  ThemeDefinition,
+  ToolbarLayoutAddon,
+} from '../types/settings';
+import {
+  createStarterNotes,
+  createStarterQuotes,
+  DEFAULT_POSTER_TEMPLATES,
+  DEFAULT_SETTINGS,
+  DEFAULT_THEMES,
+} from './defaults';
+
+export class NotesxFastDB extends Dexie {
+  notes!: Table<NoteDocument, string>;
+  settings!: Table<AppSettings, string>;
+  themes!: Table<ThemeDefinition, string>;
+  quotes!: Table<QuoteItem, string>;
+  posterTemplates!: Table<PosterTemplate, string>;
+  addons!: Table<AddonRecord, string>;
+  toolbarLayouts!: Table<ToolbarLayoutAddon, string>;
+  mediaBlobs!: Table<MediaBlobRecord, string>;
+  fontBlobs!: Table<CustomFontRecord, string>;
+
+  constructor() {
+    super('notesxfast-db');
+    this.version(1).stores({
+      notes: 'id, updatedAt, createdAt, dailyDate, isDailyLog',
+      settings: 'id',
+      themes: 'id, addonId',
+      quotes: 'id, createdAt, addonId',
+      posterTemplates: 'id, addonId',
+      addons: 'id, enabled, installedAt',
+      toolbarLayouts: 'id, addonId, target',
+      mediaBlobs: 'id, addonId, createdAt',
+      fontBlobs: 'id, addonId, createdAt',
+    });
+  }
+}
+
+export const db = new NotesxFastDB();
+
+let initPromise: Promise<AppSettings> | null = null;
+
+/** Initializes IndexedDB once per session, seeds defaults on first run, and bumps appOpenCount. */
+export async function ensureDbReady(): Promise<AppSettings> {
+  if (initPromise) return initPromise;
+  initPromise = (async () => {
+    await db.open();
+
+    const existingSettings = await db.settings.get('app-settings');
+    const now = Date.now();
+
+    if (!existingSettings) {
+      await db.transaction(
+        'rw',
+        [db.settings, db.themes, db.posterTemplates, db.quotes, db.notes],
+        async () => {
+          const settings: AppSettings = {
+            ...DEFAULT_SETTINGS,
+            appOpenCount: 1,
+            lastOpenedAt: now,
+          };
+          await db.settings.put(settings);
+          await db.themes.bulkPut(DEFAULT_THEMES);
+          await db.posterTemplates.bulkPut(DEFAULT_POSTER_TEMPLATES);
+          await db.quotes.bulkPut(createStarterQuotes(now));
+          await db.notes.bulkPut(createStarterNotes(now));
+        },
+      );
+      return { ...DEFAULT_SETTINGS, appOpenCount: 1, lastOpenedAt: now };
+    }
+
+    // Ensure built-in defaults exist without overwriting user edits.
+    const existingThemeCount = await db.themes.count();
+    if (existingThemeCount === 0) {
+      await db.themes.bulkPut(DEFAULT_THEMES);
+    }
+    const existingPosterCount = await db.posterTemplates.count();
+    if (existingPosterCount === 0) {
+      await db.posterTemplates.bulkPut(DEFAULT_POSTER_TEMPLATES);
+    }
+
+    const updated: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      ...existingSettings,
+      cards: { ...DEFAULT_SETTINGS.cards, ...existingSettings.cards },
+      list: { ...DEFAULT_SETTINGS.list, ...existingSettings.list },
+      titleBar: { ...DEFAULT_SETTINGS.titleBar, ...existingSettings.titleBar },
+      toolbarHome: {
+        ...DEFAULT_SETTINGS.toolbarHome,
+        ...existingSettings.toolbarHome,
+      },
+      toolbarEditor: {
+        ...DEFAULT_SETTINGS.toolbarEditor,
+        ...existingSettings.toolbarEditor,
+      },
+      quotes: { ...DEFAULT_SETTINGS.quotes, ...existingSettings.quotes },
+      animation: { ...DEFAULT_SETTINGS.animation, ...existingSettings.animation },
+      appOpenCount: (existingSettings.appOpenCount || 0) + 1,
+      lastOpenedAt: now,
+    };
+    await db.settings.put(updated);
+    return updated;
+  })();
+
+  return initPromise;
+}
+
+export async function saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+  const current = (await db.settings.get('app-settings')) ?? DEFAULT_SETTINGS;
+  const next: AppSettings = {
+    ...current,
+    ...patch,
+    id: 'app-settings',
+  };
+  await db.settings.put(next);
+  return next;
+}
+
+/** Loads a FontFace binary blob stored in IndexedDB into document.fonts. */
+const loadedFontIds = new Set<string>();
+
+export async function registerCustomFont(font: CustomFontRecord): Promise<void> {
+  if (typeof FontFace === 'undefined' || typeof document === 'undefined') return;
+  if (loadedFontIds.has(font.id)) return;
+  const buffer = await font.blob.arrayBuffer();
+  const face = new FontFace(font.id, buffer);
+  const loaded = await face.load();
+  document.fonts.add(loaded);
+  loadedFontIds.add(font.id);
+}
+
+export async function loadAllCustomFonts(enabledAddonIds: Set<string>): Promise<CustomFontRecord[]> {
+  const all = await db.fontBlobs.toArray();
+  const visible = all.filter((f) => !f.addonId || enabledAddonIds.has(f.addonId));
+  await Promise.all(
+    visible.map((font) =>
+      registerCustomFont(font).catch(() => {
+        // Ignore corrupt font binaries so startup stays resilient
+      }),
+    ),
+  );
+  return visible;
+}
+
+export function extractNotePreview(note: NoteDocument, maxLen = 140): string {
+  for (const block of note.blocks) {
+    if (block.type === 'text') {
+      const txt = block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim();
+      if (txt) return txt.length > maxLen ? `${txt.slice(0, maxLen).trim()}…` : txt;
+    } else if (block.type === 'box') {
+      const txt = [block.title, block.text].filter(Boolean).join(': ').replace(/\s+/g, ' ').trim();
+      if (txt) return txt.length > maxLen ? `${txt.slice(0, maxLen).trim()}…` : txt;
+    } else if (block.type === 'poster') {
+      const txt = block.text.replace(/\s+/g, ' ').trim();
+      if (txt) return txt.length > maxLen ? `${txt.slice(0, maxLen).trim()}…` : txt;
+    }
+  }
+  return '';
+}
+
+export function extractFirstImageBlobId(note: NoteDocument): string | undefined {
+  for (const block of note.blocks) {
+    if (block.type === 'image' && block.blobId) return block.blobId;
+    if (block.type === 'poster' && block.imageBlobId) return block.imageBlobId;
+  }
+  return note.wallpaper;
+}

@@ -1,0 +1,92 @@
+import type { EditorToolbarItemId, HomeToolbarItemId } from '../types/settings';
+
+export const SYSTEM_FONTS: { id: string; label: string; stack: string }[] = [
+  {
+    id: 'system-sans',
+    label: 'Humanist Sans (Local)',
+    stack: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  },
+  {
+    id: 'editorial-serif',
+    label: 'Editorial Serif (Local)',
+    stack: 'Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif',
+  },
+  {
+    id: 'system-mono',
+    label: 'Monospace (Local)',
+    stack: 'ui-monospace, "Cascadia Code", "Liberation Mono", Menlo, Consolas, monospace',
+  },
+];
+
+export const BUILTIN_COLOR_NAMES: Record<string, string> = {
+  red: '#c0392b',
+  crimson: '#b91c1c',
+  orange: '#d97706',
+  amber: '#b45309',
+  yellow: '#a16207',
+  gold: '#9a6b16',
+  green: '#15803d',
+  emerald: '#047857',
+  forest: '#2c4a3e',
+  teal: '#0f766e',
+  cyan: '#0e7490',
+  blue: '#1d4ed8',
+  navy: '#1e3a8a',
+  indigo: '#4338ca',
+  purple: '#6d28d9',
+  violet: '#7e22ce',
+  pink: '#be185d',
+  rose: '#be123c',
+  brown: '#7c4a2d',
+  gray: '#57534e',
+  grey: '#57534e',
+  slate: '#475569',
+  black: '#111827',
+  white: '#ffffff',
+};
+
+export const HOME_TOOLBAR_META: Record<HomeToolbarItemId, { label: string }> = {
+  newNote: { label: 'New note' },
+  daily: { label: 'Daily' },
+  viewToggle: { label: 'Cards / List' },
+  search: { label: 'Search' },
+  settings: { label: 'Settings' },
+};
+
+export const EDITOR_TOOLBAR_META: Record<EditorToolbarItemId, { label: string }> = {
+  undo: { label: 'Undo' },
+  redo: { label: 'Redo' },
+  addText: { label: 'Text' },
+  addBox: { label: 'Box' },
+  addImage: { label: 'Image' },
+  addPoster: { label: 'Poster' },
+  wallpaper: { label: 'Wallpaper' },
+  colorHint: { label: 'Color syntax' },
+};
+
+export const ANIMATION_DURATION_MS: Record<'slow' | 'normal' | 'fast' | 'off', number> = {
+  slow: 340,
+  normal: 190,
+  fast: 110,
+  off: 0,
+};
+
+export const ANIMATION_EASING_CSS: Record<'ease-out' | 'smooth' | 'snappy' | 'linear', string> = {
+  'ease-out': 'cubic-bezier(0.16, 1, 0.3, 1)',
+  smooth: 'cubic-bezier(0.4, 0, 0.2, 1)',
+  snappy: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
+  linear: 'linear',
+};
+
+export function resolveFontStack(
+  fontValue: string,
+  customFonts: { id: string; name: string }[] = [],
+): string {
+  const sys = SYSTEM_FONTS.find((f) => f.id === fontValue || f.stack === fontValue);
+  if (sys) return sys.stack;
+  const custom = customFonts.find((f) => f.id === fontValue || f.name === fontValue);
+  if (custom) {
+    return `"${custom.id}", ${SYSTEM_FONTS[0].stack}`;
+  }
+  return fontValue || SYSTEM_FONTS[0].stack;
+}

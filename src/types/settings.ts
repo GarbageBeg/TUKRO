@@ -1,0 +1,228 @@
+export type DailyMode = 'box' | 'note' | null;
+export type DailyBoxOrder = 'newest' | 'oldest';
+export type HomeViewMode = 'cards' | 'list';
+export type AnimationSpeed = 'slow' | 'normal' | 'fast' | 'off';
+export type AnimationEasing = 'ease-out' | 'smooth' | 'snappy' | 'linear';
+export type TitleAlign = 'left' | 'center' | 'right';
+
+export type HomeToolbarItemId =
+  | 'newNote'
+  | 'daily'
+  | 'viewToggle'
+  | 'search'
+  | 'settings';
+
+export type EditorToolbarItemId =
+  | 'undo'
+  | 'redo'
+  | 'addText'
+  | 'addBox'
+  | 'addImage'
+  | 'addPoster'
+  | 'wallpaper'
+  | 'colorHint';
+
+export interface HomeCardOptions {
+  size: 'compact' | 'medium' | 'large';
+  cornerRadius: number;
+  shadow: 'none' | 'soft' | 'lifted';
+  spacing: number;
+  showTitle: boolean;
+  showDate: boolean;
+  showPreview: boolean;
+  showThumbnail: boolean;
+  useWallpaperBackground: boolean;
+}
+
+export interface HomeListOptions {
+  rowDensity: 'compact' | 'comfortable' | 'spacious';
+  cornerRadius: number;
+  shadow: 'none' | 'soft' | 'lifted';
+  spacing: number;
+  showTitle: boolean;
+  showDate: boolean;
+  showPreview: boolean;
+  showThumbnail: boolean;
+  useWallpaperBackground: boolean;
+}
+
+export interface TitleBarSettings {
+  visible: boolean;
+  text: string;
+  font: string;
+  color: string;
+  align: TitleAlign;
+}
+
+export interface QuoteSettings {
+  enabled: boolean;
+  frequency: 'daily' | 'perOpen';
+}
+
+export interface AnimationSettings {
+  speed: AnimationSpeed;
+  easing: AnimationEasing;
+  respectReducedMotion: boolean;
+}
+
+export interface ToolbarConfig<T extends string> {
+  order: T[];
+  hidden: T[];
+}
+
+export interface AppSettings {
+  id: 'app-settings';
+  activeThemeId: string;
+  homeView: HomeViewMode;
+  cards: HomeCardOptions;
+  list: HomeListOptions;
+  titleBar: TitleBarSettings;
+  toolbarHome: ToolbarConfig<HomeToolbarItemId>;
+  toolbarEditor: ToolbarConfig<EditorToolbarItemId>;
+  dailyMode: DailyMode;
+  dailyBoxOrder: DailyBoxOrder;
+  dailyAutoCreate: boolean;
+  quotes: QuoteSettings;
+  animation: AnimationSettings;
+  editorFont: string;
+  editorFontSize: number;
+  immersiveMode: boolean;
+  appOpenCount: number;
+  lastOpenedAt: number;
+}
+
+export interface ThemeColors {
+  background: string;
+  surface: string;
+  surfaceAlt: string;
+  text: string;
+  textMuted: string;
+  accent: string;
+  accentContrast: string;
+  border: string;
+}
+
+export interface ThemeDefinition {
+  id: string;
+  name: string;
+  isDark: boolean;
+  builtIn?: boolean;
+  addonId?: string;
+  colors: ThemeColors;
+  /** Optional custom named colors usable with colorname(text) syntax in the editor. */
+  namedColors: Record<string, string>;
+  fontBody: string;
+  fontDisplay: string;
+  spacingScale: number; // 0.85 to 1.25
+  cornerRadius: number; // px
+  animationSpeed: AnimationSpeed;
+  animationEasing: AnimationEasing;
+}
+
+export interface QuoteItem {
+  id: string;
+  text: string;
+  author?: string;
+  addonId?: string;
+  createdAt: number;
+}
+
+export interface PosterTemplate {
+  id: string;
+  name: string;
+  builtIn?: boolean;
+  addonId?: string;
+  panelSide: 'left' | 'right';
+  panelWidth: number;
+  backgroundColor: string;
+  panelBackgroundColor: string;
+  borderColor: string;
+  textColor: string;
+  font: string;
+  textSize: number;
+  sampleText: string;
+  defaultImageBlobId?: string;
+}
+
+export interface ToolbarLayoutAddon {
+  id: string;
+  name: string;
+  addonId: string;
+  target: 'home' | 'editor';
+  order: string[];
+  hidden: string[];
+}
+
+export interface CustomFontRecord {
+  id: string; // font family id
+  name: string;
+  format: 'woff2' | 'ttf';
+  blob: Blob;
+  addonId?: string;
+  createdAt: number;
+}
+
+export interface MediaBlobRecord {
+  id: string;
+  mimeType: string;
+  blob: Blob;
+  width?: number;
+  height?: number;
+  addonId?: string;
+  createdAt: number;
+}
+
+export interface AddonPackageManifest {
+  format: 'notesxfast-addon';
+  version: number;
+  id: string;
+  name: string;
+  description?: string;
+  author?: string;
+  themes?: Omit<ThemeDefinition, 'builtIn' | 'addonId'>[];
+  posterTemplates?: Omit<PosterTemplate, 'builtIn' | 'addonId'>[];
+  quotes?: { id?: string; text: string; author?: string }[];
+  toolbarLayouts?: {
+    id: string;
+    name: string;
+    target: 'home' | 'editor';
+    order: string[];
+    hidden?: string[];
+  }[];
+  fonts?: {
+    id: string;
+    name: string;
+    format: 'woff2' | 'ttf';
+    file: string; // relative path inside zip
+  }[];
+}
+
+export interface AddonRecord {
+  id: string;
+  name: string;
+  version: number;
+  description: string;
+  author?: string;
+  enabled: boolean;
+  installedAt: number;
+  counts: {
+    themes: number;
+    posterTemplates: number;
+    quotes: number;
+    fonts: number;
+    toolbarLayouts: number;
+  };
+}
+
+export interface BackupPayload {
+  format: 'notesxfast-backup';
+  version: number;
+  exportedAt: string;
+  notes: import('./document').NoteDocument[];
+  settings: AppSettings;
+  themes: ThemeDefinition[];
+  quotes: QuoteItem[];
+  posterTemplates?: PosterTemplate[];
+  addons?: AddonRecord[];
+  toolbarLayouts?: ToolbarLayoutAddon[];
+}
