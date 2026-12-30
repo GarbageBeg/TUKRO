@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { NoteDocument } from '../types/document';
+import type { FolderRecord, NoteDocument } from '../types/document';
 import type {
   AddonRecord,
   AppSettings,
@@ -9,6 +9,7 @@ import type {
   QuoteItem,
   ThemeDefinition,
   ToolbarLayoutAddon,
+  WidgetStorageRecord,
 } from '../types/settings';
 import {
   createStarterNotes,
@@ -20,6 +21,7 @@ import {
 
 export class NotesxFastDB extends Dexie {
   notes!: Table<NoteDocument, string>;
+  folders!: Table<FolderRecord, string>;
   settings!: Table<AppSettings, string>;
   themes!: Table<ThemeDefinition, string>;
   quotes!: Table<QuoteItem, string>;
@@ -28,6 +30,7 @@ export class NotesxFastDB extends Dexie {
   toolbarLayouts!: Table<ToolbarLayoutAddon, string>;
   mediaBlobs!: Table<MediaBlobRecord, string>;
   fontBlobs!: Table<CustomFontRecord, string>;
+  widgetStorage!: Table<WidgetStorageRecord, string>;
 
   constructor() {
     super('notesxfast-db');
@@ -41,6 +44,19 @@ export class NotesxFastDB extends Dexie {
       toolbarLayouts: 'id, addonId, target',
       mediaBlobs: 'id, addonId, createdAt',
       fontBlobs: 'id, addonId, createdAt',
+    });
+    this.version(2).stores({
+      notes: 'id, updatedAt, createdAt, dailyDate, isDailyLog, folderId, pinned',
+      folders: 'id, createdAt, name',
+      settings: 'id',
+      themes: 'id, addonId',
+      quotes: 'id, createdAt, addonId',
+      posterTemplates: 'id, addonId',
+      addons: 'id, enabled, installedAt',
+      toolbarLayouts: 'id, addonId, target',
+      mediaBlobs: 'id, addonId, createdAt',
+      fontBlobs: 'id, addonId, createdAt',
+      widgetStorage: 'key, addonId, updatedAt',
     });
   }
 }
@@ -78,7 +94,6 @@ export async function ensureDbReady(): Promise<AppSettings> {
       return { ...DEFAULT_SETTINGS, appOpenCount: 1, lastOpenedAt: now };
     }
 
-    // Ensure built-in defaults exist without overwriting user edits.
     const existingThemeCount = await db.themes.count();
     if (existingThemeCount === 0) {
       await db.themes.bulkPut(DEFAULT_THEMES);
@@ -93,6 +108,19 @@ export async function ensureDbReady(): Promise<AppSettings> {
       ...existingSettings,
       homeToolbarPosition:
         existingSettings.homeToolbarPosition ?? DEFAULT_SETTINGS.homeToolbarPosition,
+      homeWallpaperScrim:
+        existingSettings.homeWallpaperScrim ?? DEFAULT_SETTINGS.homeWallpaperScrim,
+      homeWallpaperFit:
+        existingSettings.homeWallpaperFit ?? DEFAULT_SETTINGS.homeWallpaperFit,
+      appSurface: existingSettings.appSurface ?? DEFAULT_SETTINGS.appSurface,
+      noteSurface: existingSettings.noteSurface ?? DEFAULT_SETTINGS.noteSurface,
+      blurStyle: existingSettings.blurStyle ?? DEFAULT_SETTINGS.blurStyle,
+      swipeLeftAction:
+        existingSettings.swipeLeftAction ?? DEFAULT_SETTINGS.swipeLeftAction,
+      swipeRightAction:
+        existingSettings.swipeRightAction ?? DEFAULT_SETTINGS.swipeRightAction,
+      defaultNoteMode:
+        existingSettings.defaultNoteMode ?? DEFAULT_SETTINGS.defaultNoteMode,
       cards: { ...DEFAULT_SETTINGS.cards, ...existingSettings.cards },
       list: { ...DEFAULT_SETTINGS.list, ...existingSettings.list },
       gallery: { ...DEFAULT_SETTINGS.gallery, ...existingSettings.gallery },
@@ -157,7 +185,12 @@ export async function loadAllCustomFonts(enabledAddonIds: Set<string>): Promise<
 export function extractNotePreview(note: NoteDocument, maxLen = 140): string {
   for (const block of note.blocks) {
     if (block.type === 'text') {
-      const txt = block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim();
+      const txt = block.spans
+        .map((s) => s.text)
+        .join('')
+        .replace(/[#*_`~>\[\]]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
       if (txt) return txt.length > maxLen ? `${txt.slice(0, maxLen).trim()}…` : txt;
     } else if (block.type === 'box') {
       const txt = [block.title, block.text].filter(Boolean).join(': ').replace(/\s+/g, ' ').trim();
@@ -168,6 +201,33 @@ export function extractNotePreview(note: NoteDocument, maxLen = 140): string {
     }
   }
   return '';
+}
+
+export function extractNotePlainText(note: NoteDocument): string {
+  const parts: string[] = [];
+  for (const block of note.blocks) {
+    if (block.type === 'text') {
+      const t = block.spans.map((s) => s.text).join('').trim();
+      if (t) parts.push(t);
+    } else if (block.type === 'box') {
+      const t = [block.title, block.text].filter(Boolean).join('\n').trim();
+      if (t) parts.push(t);
+    } else if (block.type === 'poster') {
+      if (block.text.trim()) parts.push(block.text.trim());
+    }
+  }
+  return parts.join('\n\n');
+}
+
+export function isNoteEmpty(note: NoteDocument): boolean {
+  if (note.title.trim().length > 0) return false;
+  for (const block of note.blocks) {
+    if (block.type === 'image' && block.blobId) return false;
+    if (block.type === 'poster' && (block.text.trim() || block.imageBlobId)) return false;
+    if (block.type === 'box' && (block.title?.trim() || block.text.trim())) return false;
+    if (block.type === 'text' && block.spans.some((s) => s.text.trim().length > 0)) return false;
+  }
+  return true;
 }
 
 export function extractFirstImageBlobId(note: NoteDocument): string | undefined {

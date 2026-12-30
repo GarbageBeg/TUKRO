@@ -1,9 +1,11 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import type { NoteDocument } from './types/document';
+import type { FolderRecord, NoteDocument } from './types/document';
 import type {
   AddonRecord,
   AppSettings,
   CustomFontRecord,
+  ExtensionPermission,
+  MarkdownTemplateDef,
   PosterTemplate,
   QuoteItem,
   ThemeDefinition,
@@ -19,12 +21,15 @@ import { createId } from './core/dates';
 import { ensureDailyEntry, reorderDailyLogBoxes } from './core/dailyNotes';
 import { db, ensureDbReady, loadAllCustomFonts, saveSettings } from './core/db';
 import { DEFAULT_POSTER_TEMPLATES, DEFAULT_SETTINGS, DEFAULT_THEMES } from './core/defaults';
+import { mergePrebuiltWithInstalled } from './core/extensionHost';
+import { useMediaBlobUrl } from './core/imageUtils';
 import {
   applyImmersiveMode,
   exitNativeApp,
   registerHardwareBackButton,
 } from './core/native';
 import { pickQuote } from './core/quotes';
+import { BLUR_STYLES } from './core/surfaces';
 import { HomeScreen } from './components/HomeScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -34,13 +39,14 @@ const LazySettingsView = React.lazy(() => import('./components/SettingsView'));
 
 type RouteView =
   | { name: 'home' }
-  | { name: 'editor'; noteId: string }
+  | { name: 'editor'; noteId: string; initialMode?: 'read' | 'edit' }
   | { name: 'settings' };
 
 export default function App() {
   const [ready, setReady] = useState(false);
   const [route, setRoute] = useState<RouteView>({ name: 'home' });
   const [notes, setNotes] = useState<NoteDocument[]>([]);
+  const [folders, setFolders] = useState<FolderRecord[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [themes, setThemes] = useState<ThemeDefinition[]>(DEFAULT_THEMES);
   const [quotes, setQuotes] = useState<QuoteItem[]>([]);
@@ -56,14 +62,16 @@ export default function App() {
     const [
       loadedSettings,
       allNotes,
+      allFolders,
       allThemes,
       allQuotes,
       allPosters,
-      allAddons,
+      installedAddons,
       allLayouts,
     ] = await Promise.all([
       overrideSettings ? Promise.resolve(overrideSettings) : db.settings.get('app-settings'),
       db.notes.toArray(),
+      db.folders.orderBy('createdAt').toArray(),
       db.themes.toArray(),
       db.quotes.toArray(),
       db.posterTemplates.toArray(),
@@ -72,13 +80,15 @@ export default function App() {
     ]);
 
     const effectiveSettings = loadedSettings ?? DEFAULT_SETTINGS;
-    const enabledAddonIds = new Set(allAddons.filter((a) => a.enabled).map((a) => a.id));
+    const mergedAddons = mergePrebuiltWithInstalled(installedAddons);
+    const enabledAddonIds = new Set(mergedAddons.filter((a) => a.enabled).map((a) => a.id));
 
     const visibleFonts = await loadAllCustomFonts(enabledAddonIds);
 
     setSettings(effectiveSettings);
     setNotes(allNotes);
-    setAddons(allAddons);
+    setFolders(allFolders);
+    setAddons(mergedAddons);
     setThemes(allThemes.filter((t) => !t.addonId || enabledAddonIds.has(t.addonId)));
     setQuotes(allQuotes.filter((q) => !q.addonId || enabledAddonIds.has(q.addonId)));
     setPosterTemplates(
@@ -116,9 +126,13 @@ export default function App() {
     [settings.activeThemeId, themes],
   );
 
-  // Sync theme, font, radius, spacing, and animation tokens into CSS variables + <html> dark class
+  const homeWallpaperUrl = useMediaBlobUrl(settings.homeWallpaper);
+
+  // Sync theme, surfaces, blur, font, radius, spacing, and animation tokens into CSS variables + <html> attributes
   useEffect(() => {
     const root = document.documentElement;
+    const blurMeta =
+      BLUR_STYLES.find((b) => b.id === settings.blurStyle) ?? BLUR_STYLES[0];
     root.classList.toggle('dark', activeTheme.isDark);
     root.style.setProperty('--nx-bg', activeTheme.colors.background);
     root.style.setProperty('--nx-surface', activeTheme.colors.surface);
@@ -146,6 +160,11 @@ export default function App() {
       '--nx-anim-easing',
       ANIMATION_EASING_CSS[settings.animation.easing],
     );
+    root.style.setProperty('--nx-blur-filter', blurMeta.filter);
+
+    root.setAttribute('data-app-surface', settings.appSurface || 'solid-paper');
+    root.setAttribute('data-note-surface', settings.noteSurface || 'solid-paper');
+    root.setAttribute('data-has-blur', blurMeta.id === 'none' ? 'false' : 'true');
     root.setAttribute(
       'data-reduce-motion',
       settings.animation.speed === 'off' ? 'true' : 'false',
@@ -163,15 +182,19 @@ export default function App() {
     if (metaTheme) metaTheme.setAttribute('content', activeTheme.colors.background);
 
     void applyImmersiveMode(settings.immersiveMode, activeTheme.isDark);
-  }, [activeTheme, customFonts, settings.animation, settings.immersiveMode]);
+  }, [
+    activeTheme,
+    customFonts,
+    settings.animation,
+    settings.appSurface,
+    settings.blurStyle,
+    settings.immersiveMode,
+    settings.noteSurface,
+  ]);
 
   // Register daily mode chooser modal on back/Escape stack
   useBackHandler(dailyModalOpen, () => setDailyModalOpen(false));
 
-  // Hardware back button (Android) and Escape key (browser):
-  // 1) Close open popup/modal/menu/color picker
-  // 2) Return from note or settings to home screen
-  // 3) Exit app on home screen (native only)
   const routeRef = React.useRef(route);
   routeRef.current = route;
 
@@ -218,29 +241,120 @@ export default function App() {
     [quotes, settings.appOpenCount, settings.quotes],
   );
 
+  const allTags = useMemo(() => {
+    const tagSet = new Set<string>();
+    for (const n of notes) {
+      for (const t of n.tags ?? []) {
+        if (t.trim()) tagSet.add(t.trim());
+      }
+    }
+    return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
+  }, [notes]);
+
+  const markdownTemplates = useMemo<MarkdownTemplateDef[]>(() => {
+    const list: MarkdownTemplateDef[] = [];
+    for (const addon of addons) {
+      if (!addon.enabled || !addon.markdownTemplates?.length) continue;
+      list.push(...addon.markdownTemplates);
+    }
+    return list;
+  }, [addons]);
+
+  const widgetAddons = useMemo(
+    () => addons.filter((a) => a.enabled && Boolean(a.widgetHtml)),
+    [addons],
+  );
+
   const handleUpdateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     const next = await saveSettings(patch);
     setSettings(next);
   }, []);
 
-  const handleCreateNote = useCallback(async () => {
+  const handleCreateNote = useCallback(async (folderId?: string) => {
     const now = Date.now();
     const note: NoteDocument = {
       id: createId('note'),
       title: '',
       createdAt: now,
       updatedAt: now,
+      folderId,
       blocks: [{ id: createId('txt'), type: 'text', spans: [{ text: '' }] }],
     };
     await db.notes.put(note);
     setNotes((prev) => [note, ...prev]);
-    setRoute({ name: 'editor', noteId: note.id });
+    setRoute({ name: 'editor', noteId: note.id, initialMode: 'edit' });
   }, []);
 
   const handleDeleteNote = useCallback(async (noteId: string) => {
     await db.notes.delete(noteId);
     setNotes((prev) => prev.filter((n) => n.id !== noteId));
   }, []);
+
+  const handleRestoreNote = useCallback(async (note: NoteDocument) => {
+    await db.notes.put(note);
+    setNotes((prev) => [note, ...prev.filter((n) => n.id !== note.id)]);
+  }, []);
+
+  const handleCreateFolder = useCallback(async (name: string): Promise<FolderRecord | null> => {
+    const clean = name.trim();
+    if (!clean) return null;
+    const folder: FolderRecord = {
+      id: createId('fld'),
+      name: clean,
+      createdAt: Date.now(),
+    };
+    await db.folders.put(folder);
+    setFolders((prev) => [...prev, folder]);
+    return folder;
+  }, []);
+
+  const handleDeleteFolder = useCallback(async (folderId: string) => {
+    await db.transaction('rw', [db.folders, db.notes], async () => {
+      await db.folders.delete(folderId);
+      const affected = await db.notes.where('folderId').equals(folderId).toArray();
+      if (affected.length) {
+        await db.notes.bulkPut(affected.map((n) => ({ ...n, folderId: undefined })));
+      }
+    });
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    setNotes((prev) =>
+      prev.map((n) => (n.folderId === folderId ? { ...n, folderId: undefined } : n)),
+    );
+  }, []);
+
+  const handleAssignFolder = useCallback(
+    async (noteId: string, folderId: string | undefined) => {
+      const target = notes.find((n) => n.id === noteId);
+      if (!target) return;
+      const updated: NoteDocument = { ...target, folderId, updatedAt: Date.now() };
+      await db.notes.put(updated);
+      setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));
+    },
+    [notes],
+  );
+
+  const handleSaveTags = useCallback(
+    async (noteId: string, tags: string[]) => {
+      const target = notes.find((n) => n.id === noteId);
+      if (!target) return;
+      const cleanTags = Array.from(new Set(tags.map((t) => t.trim()).filter(Boolean)));
+      const updated: NoteDocument = { ...target, tags: cleanTags, updatedAt: Date.now() };
+      await db.notes.put(updated);
+      setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));
+    },
+    [notes],
+  );
+
+  const handleTogglePin = useCallback(
+    async (noteId: string) => {
+      const target = notes.find((n) => n.id === noteId);
+      if (!target) return;
+      const updated: NoteDocument = { ...target, pinned: !target.pinned };
+      await db.notes.put(updated);
+      setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));
+    },
+    [notes],
+  );
 
   const handleChooseDailyMode = useCallback(
     async (mode: 'box' | 'note') => {
@@ -263,7 +377,7 @@ export default function App() {
     const entry = await ensureDailyEntry(settings, activeTheme, true);
     if (entry) {
       setNotes(await db.notes.toArray());
-      setRoute({ name: 'editor', noteId: entry.id });
+      setRoute({ name: 'editor', noteId: entry.id, initialMode: 'edit' });
     }
   }, [activeTheme, settings]);
 
@@ -329,8 +443,18 @@ export default function App() {
   );
 
   const handleToggleAddon = useCallback(
-    async (addonId: string, enabled: boolean) => {
-      await db.addons.update(addonId, { enabled });
+    async (
+      addon: AddonRecord,
+      enabled: boolean,
+      approvedPermissions?: ExtensionPermission[],
+    ) => {
+      const nextRecord: AddonRecord = {
+        ...addon,
+        enabled,
+        approvedPermissions: approvedPermissions ?? addon.approvedPermissions ?? [],
+        installedAt: addon.installedAt || Date.now(),
+      };
+      await db.addons.put(nextRecord);
       await reloadAll();
     },
     [reloadAll],
@@ -357,85 +481,128 @@ export default function App() {
   }
 
   return (
-    <div className="nx-app-shell">
-      {route.name === 'home' && (
-        <HomeScreen
-          notes={notes}
-          settings={settings}
-          activeTheme={activeTheme}
-          customFonts={customFonts}
-          dailyQuote={dailyQuote}
-          onCreateNote={handleCreateNote}
-          onOpenNote={(noteId) => setRoute({ name: 'editor', noteId })}
-          onDeleteNote={handleDeleteNote}
-          onOpenDaily={handleOpenDaily}
-          onChooseDailyMode={handleChooseDailyMode}
-          onToggleView={(homeView) => handleUpdateSettings({ homeView })}
-          onOpenSettings={() => setRoute({ name: 'settings' })}
-        />
+    <div className="nx-app-shell relative">
+      {/* Custom Home Screen Wallpaper Layer */}
+      {route.name === 'home' && homeWallpaperUrl && (
+        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+          <img
+            src={homeWallpaperUrl}
+            alt=""
+            className={`h-full w-full ${
+              settings.homeWallpaperFit === 'contain' ? 'object-contain' : 'object-cover'
+            }`}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              backgroundColor: activeTheme.isDark
+                ? `rgba(12, 13, 16, ${Math.max(0, Math.min(85, settings.homeWallpaperScrim)) / 100})`
+                : `rgba(247, 245, 240, ${Math.max(0, Math.min(85, settings.homeWallpaperScrim)) / 100})`,
+            }}
+          />
+        </div>
       )}
 
-      {route.name === 'editor' && (
-        <Suspense
-          fallback={
-            <div className="flex min-h-[60dvh] items-center justify-center text-sm text-[var(--nx-text-muted)]">
-              Loading editor…
-            </div>
-          }
-        >
-          {activeNote ? (
-            <LazyNoteEditor
-              initialNote={activeNote}
+      <div className="relative z-10">
+        {route.name === 'home' && (
+          <HomeScreen
+            notes={notes}
+            folders={folders}
+            allTags={allTags}
+            settings={settings}
+            activeTheme={activeTheme}
+            customFonts={customFonts}
+            dailyQuote={dailyQuote}
+            onCreateNote={handleCreateNote}
+            onOpenNote={(noteId, initialMode) =>
+              setRoute({ name: 'editor', noteId, initialMode })
+            }
+            onDeleteNote={handleDeleteNote}
+            onRestoreNote={handleRestoreNote}
+            onTogglePin={handleTogglePin}
+            onCreateFolder={handleCreateFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onAssignFolder={handleAssignFolder}
+            onSaveTags={handleSaveTags}
+            onOpenDaily={handleOpenDaily}
+            onChooseDailyMode={handleChooseDailyMode}
+            onToggleView={(homeView) => handleUpdateSettings({ homeView })}
+            onOpenSettings={() => setRoute({ name: 'settings' })}
+          />
+        )}
+
+        {route.name === 'editor' && (
+          <Suspense
+            fallback={
+              <div className="flex min-h-[60dvh] items-center justify-center text-sm text-[var(--nx-text-muted)]">
+                Loading editor…
+              </div>
+            }
+          >
+            {activeNote ? (
+              <LazyNoteEditor
+                initialNote={activeNote}
+                initialMode={route.initialMode}
+                folders={folders}
+                allTags={allTags}
+                markdownTemplates={markdownTemplates}
+                widgetAddons={widgetAddons}
+                settings={settings}
+                activeTheme={activeTheme}
+                posterTemplates={posterTemplates}
+                customFonts={customFonts}
+                onBack={() => setRoute({ name: 'home' })}
+                onNoteSaved={handleNoteSaved}
+                onCreateFolder={handleCreateFolder}
+                onAssignFolder={handleAssignFolder}
+                onSaveTags={handleSaveTags}
+                onTogglePin={handleTogglePin}
+              />
+            ) : (
+              <div className="mx-auto max-w-md px-6 py-20 text-center">
+                <p className="text-sm text-[var(--nx-text-muted)]">Note not found.</p>
+                <button
+                  type="button"
+                  onClick={() => setRoute({ name: 'home' })}
+                  className="mt-4 min-h-[44px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-sm font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
+                >
+                  Back to notes
+                </button>
+              </div>
+            )}
+          </Suspense>
+        )}
+
+        {route.name === 'settings' && (
+          <Suspense
+            fallback={
+              <div className="flex min-h-[60dvh] items-center justify-center text-sm text-[var(--nx-text-muted)]">
+                Loading settings…
+              </div>
+            }
+          >
+            <LazySettingsView
               settings={settings}
               activeTheme={activeTheme}
-              posterTemplates={posterTemplates}
+              themes={themes}
+              quotes={quotes}
               customFonts={customFonts}
+              addons={addons}
+              toolbarLayouts={toolbarLayouts}
               onBack={() => setRoute({ name: 'home' })}
-              onNoteSaved={handleNoteSaved}
+              onUpdateSettings={handleUpdateSettings}
+              onSelectTheme={handleSelectTheme}
+              onSaveTheme={handleSaveTheme}
+              onDeleteTheme={handleDeleteTheme}
+              onSaveQuote={handleSaveQuote}
+              onDeleteQuote={handleDeleteQuote}
+              onToggleAddon={handleToggleAddon}
+              onDataChanged={() => reloadAll().then(() => undefined)}
+              onDailyOrderChange={handleDailyOrderChange}
             />
-          ) : (
-            <div className="mx-auto max-w-md px-6 py-20 text-center">
-              <p className="text-sm text-[var(--nx-text-muted)]">Note not found.</p>
-              <button
-                type="button"
-                onClick={() => setRoute({ name: 'home' })}
-                className="mt-4 min-h-[44px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-sm font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
-              >
-                Back to notes
-              </button>
-            </div>
-          )}
-        </Suspense>
-      )}
-
-      {route.name === 'settings' && (
-        <Suspense
-          fallback={
-            <div className="flex min-h-[60dvh] items-center justify-center text-sm text-[var(--nx-text-muted)]">
-              Loading settings…
-            </div>
-          }
-        >
-          <LazySettingsView
-            settings={settings}
-            themes={themes}
-            quotes={quotes}
-            customFonts={customFonts}
-            addons={addons}
-            toolbarLayouts={toolbarLayouts}
-            onBack={() => setRoute({ name: 'home' })}
-            onUpdateSettings={handleUpdateSettings}
-            onSelectTheme={handleSelectTheme}
-            onSaveTheme={handleSaveTheme}
-            onDeleteTheme={handleDeleteTheme}
-            onSaveQuote={handleSaveQuote}
-            onDeleteQuote={handleDeleteQuote}
-            onToggleAddon={handleToggleAddon}
-            onDataChanged={() => reloadAll().then(() => undefined)}
-            onDailyOrderChange={handleDailyOrderChange}
-          />
-        </Suspense>
-      )}
+          </Suspense>
+        )}
+      </div>
 
       {/* Daily mode chooser modal when user taps Daily before picking a mode */}
       {dailyModalOpen && (
@@ -447,7 +614,7 @@ export default function App() {
           onClick={() => setDailyModalOpen(false)}
         >
           <div
-            className="nx-popover-enter w-full max-w-md rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-6 shadow-xl"
+            className="nx-popover-enter nx-surface-card w-full max-w-md rounded-[var(--nx-radius)] p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="text-base font-semibold text-[var(--nx-text)]">
@@ -468,7 +635,7 @@ export default function App() {
                   );
                   if (entry) {
                     setNotes(await db.notes.toArray());
-                    setRoute({ name: 'editor', noteId: entry.id });
+                    setRoute({ name: 'editor', noteId: entry.id, initialMode: 'edit' });
                   }
                 }}
                 className="w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] p-3.5 text-left hover:border-[var(--nx-accent)] cursor-pointer"
@@ -490,7 +657,7 @@ export default function App() {
                   );
                   if (entry) {
                     setNotes(await db.notes.toArray());
-                    setRoute({ name: 'editor', noteId: entry.id });
+                    setRoute({ name: 'editor', noteId: entry.id, initialMode: 'edit' });
                   }
                 }}
                 className="w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] p-3.5 text-left hover:border-[var(--nx-accent)] cursor-pointer"

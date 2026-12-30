@@ -5,6 +5,51 @@ export type HomeToolbarPosition = 'top' | 'bottom' | 'left' | 'right';
 export type AnimationSpeed = 'slow' | 'normal' | 'fast' | 'off';
 export type AnimationEasing = 'ease-out' | 'smooth' | 'snappy' | 'linear';
 export type TitleAlign = 'left' | 'center' | 'right';
+export type NoteOpenMode = 'read-non-empty' | 'always-edit';
+
+export type SwipeActionId =
+  | 'none'
+  | 'delete'
+  | 'pin'
+  | 'folder'
+  | 'tags'
+  | 'edit'
+  | 'read';
+
+export type SurfaceStyleId =
+  | 'solid-paper'
+  | 'soft-tinted'
+  | 'frosted-glass'
+  | 'crystal-clear'
+  | 'smoked-glass'
+  | 'satin-matte'
+  | 'hairline-minimal'
+  | 'outlined-brutal'
+  | 'neumorphic'
+  | 'paper-grain'
+  | 'dot-grid'
+  | 'lined-ledger'
+  | 'graph-paper'
+  | 'warm-sepia'
+  | 'high-contrast'
+  | 'elevated-floating';
+
+export type BlurStyleId =
+  | 'none'
+  | 'micro'
+  | 'soft'
+  | 'frost'
+  | 'deep'
+  | 'ultra'
+  | 'saturated'
+  | 'dimmed'
+  | 'vibrant'
+  | 'haze';
+
+export type ExtensionPermission =
+  | 'note:read'
+  | 'note:insert'
+  | 'storage:widget';
 
 export type HomeToolbarItemId =
   | 'newNote'
@@ -89,6 +134,15 @@ export interface AppSettings {
   activeThemeId: string;
   homeView: HomeViewMode;
   homeToolbarPosition: HomeToolbarPosition;
+  homeWallpaper?: string; // optional mediaBlobs id
+  homeWallpaperScrim: number; // 0 to 85 (%)
+  homeWallpaperFit: 'cover' | 'contain';
+  appSurface: SurfaceStyleId;
+  noteSurface: SurfaceStyleId;
+  blurStyle: BlurStyleId;
+  swipeLeftAction: SwipeActionId;
+  swipeRightAction: SwipeActionId;
+  defaultNoteMode: NoteOpenMode;
   cards: HomeCardOptions;
   list: HomeListOptions;
   gallery: HomeGalleryOptions;
@@ -160,6 +214,13 @@ export interface PosterTemplate {
   defaultImageBlobId?: string;
 }
 
+export interface MarkdownTemplateDef {
+  id: string;
+  name: string;
+  description?: string;
+  content: string;
+}
+
 export interface ToolbarLayoutAddon {
   id: string;
   name: string;
@@ -188,6 +249,13 @@ export interface MediaBlobRecord {
   createdAt: number;
 }
 
+export interface WidgetStorageRecord {
+  key: string; // `${addonId}::${localKey}`
+  addonId: string;
+  value: string;
+  updatedAt: number;
+}
+
 export interface AddonPackageManifest {
   format: 'notesxfast-addon';
   version: number;
@@ -195,6 +263,14 @@ export interface AddonPackageManifest {
   name: string;
   description?: string;
   author?: string;
+  kind?: 'data' | 'widget' | 'hybrid';
+  permissions?: ExtensionPermission[];
+  widget?: {
+    title: string;
+    height?: number;
+    html: string;
+  };
+  markdownTemplates?: MarkdownTemplateDef[];
   themes?: Omit<ThemeDefinition, 'builtIn' | 'addonId'>[];
   posterTemplates?: Omit<PosterTemplate, 'builtIn' | 'addonId'>[];
   quotes?: { id?: string; text: string; author?: string }[];
@@ -219,14 +295,24 @@ export interface AddonRecord {
   version: number;
   description: string;
   author?: string;
+  builtIn?: boolean;
+  kind?: 'data' | 'widget' | 'hybrid';
   enabled: boolean;
   installedAt: number;
+  requestedPermissions?: ExtensionPermission[];
+  approvedPermissions?: ExtensionPermission[];
+  widgetTitle?: string;
+  widgetHeight?: number;
+  widgetHtml?: string;
+  markdownTemplates?: MarkdownTemplateDef[];
   counts: {
     themes: number;
     posterTemplates: number;
     quotes: number;
     fonts: number;
     toolbarLayouts: number;
+    markdownTemplates?: number;
+    widgets?: number;
   };
 }
 
@@ -235,6 +321,7 @@ export interface BackupPayload {
   version: number;
   exportedAt: string;
   notes: import('./document').NoteDocument[];
+  folders?: import('./document').FolderRecord[];
   settings: AppSettings;
   themes: ThemeDefinition[];
   quotes: QuoteItem[];

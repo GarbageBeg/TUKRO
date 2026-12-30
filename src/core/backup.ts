@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { NoteDocument } from '../types/document';
+import type { FolderRecord, NoteDocument } from '../types/document';
 import type {
   AddonRecord,
   AppSettings,
@@ -24,6 +24,7 @@ export interface BackupPreview {
   replaceSettings: boolean;
   raw: {
     notes: NoteDocument[];
+    folders: FolderRecord[];
     settings: AppSettings | null;
     themes: ThemeDefinition[];
     quotes: QuoteItem[];
@@ -55,9 +56,10 @@ function mimeFromExt(name: string): string {
 /** Exports notes.json, settings.json, themes.json, quotes.json, images/, and fonts/ into a single .zip. */
 export async function exportBackupZip(): Promise<Blob> {
   const zip = new JSZip();
-  const [notes, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, mediaBlobs, fontBlobs] =
+  const [notes, folders, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, mediaBlobs, fontBlobs] =
     await Promise.all([
       db.notes.toArray(),
+      db.folders.toArray(),
       db.settings.get('app-settings'),
       db.themes.toArray(),
       db.quotes.toArray(),
@@ -69,6 +71,7 @@ export async function exportBackupZip(): Promise<Blob> {
     ]);
 
   zip.file('notes.json', JSON.stringify(notes, null, 2));
+  zip.file('folders.json', JSON.stringify(folders, null, 2));
   zip.file('settings.json', JSON.stringify(settings ?? {}, null, 2));
   zip.file('themes.json', JSON.stringify(themes, null, 2));
   zip.file('quotes.json', JSON.stringify(quotes, null, 2));
@@ -119,6 +122,7 @@ export async function previewBackupZip(file: File): Promise<BackupPreview> {
   };
 
   const notes = await readJson<NoteDocument[]>('notes.json', []);
+  const folders = await readJson<FolderRecord[]>('folders.json', []);
   const settings = await readJson<AppSettings | null>('settings.json', null);
   const themes = await readJson<ThemeDefinition[]>('themes.json', []);
   const quotes = await readJson<QuoteItem[]>('quotes.json', []);
@@ -188,25 +192,34 @@ export async function previewBackupZip(file: File): Promise<BackupPreview> {
     imagesCount: images.length,
     fontsCount: fonts.length,
     replaceSettings: Boolean(settings && typeof settings === 'object' && 'activeThemeId' in settings),
-    raw: { notes, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, images, fonts },
+    raw: { notes, folders, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, images, fonts },
   };
 }
 
 /** Applies a previously previewed backup into IndexedDB. */
 export async function applyBackupPreview(preview: BackupPreview): Promise<void> {
-  const { notes, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, images, fonts } =
+  const { notes, folders, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, images, fonts } =
     preview.raw;
   const now = Date.now();
 
   await db.transaction(
     'rw',
-    [db.notes, db.settings, db.themes, db.quotes, db.posterTemplates, db.addons, db.toolbarLayouts, db.mediaBlobs, db.fontBlobs],
+    [db.notes, db.folders, db.settings, db.themes, db.quotes, db.posterTemplates, db.addons, db.toolbarLayouts, db.mediaBlobs, db.fontBlobs],
     async () => {
       if (notes.length) await db.notes.bulkPut(notes);
+      if (folders.length) await db.folders.bulkPut(folders);
       if (themes.length) await db.themes.bulkPut(themes);
       if (quotes.length) await db.quotes.bulkPut(quotes);
       if (posterTemplates.length) await db.posterTemplates.bulkPut(posterTemplates);
-      if (addons.length) await db.addons.bulkPut(addons);
+      if (addons.length) {
+        // Security safeguard: require explicit user re-approval for widget permissions after restore
+        const safeAddons = addons.map((a) =>
+          a.requestedPermissions?.length
+            ? { ...a, enabled: false, approvedPermissions: [] }
+            : a,
+        );
+        await db.addons.bulkPut(safeAddons);
+      }
       if (toolbarLayouts.length) await db.toolbarLayouts.bulkPut(toolbarLayouts);
       if (preview.replaceSettings && settings) {
         await db.settings.put({ ...settings, id: 'app-settings' });

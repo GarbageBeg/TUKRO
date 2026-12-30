@@ -1,10 +1,15 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Blocks,
   CalendarDays,
   Database,
   FilePenLine,
   Home,
+  Image as ImageIcon,
+  Images,
+  LayoutGrid,
+  List,
   Palette,
   Quote,
   Sparkles,
@@ -12,15 +17,22 @@ import {
   Type,
   Upload,
   Wrench,
+  X,
 } from 'lucide-react';
 import type {
   AddonRecord,
   AnimationEasing,
   AnimationSpeed,
   AppSettings,
+  BlurStyleId,
   CustomFontRecord,
+  ExtensionPermission,
   HomeToolbarPosition,
+  HomeViewMode,
+  NoteOpenMode,
   QuoteItem,
+  SurfaceStyleId,
+  SwipeActionId,
   ThemeDefinition,
   TitleAlign,
   ToolbarLayoutAddon,
@@ -28,6 +40,8 @@ import type {
 import { SYSTEM_FONTS } from '../core/constants';
 import { createId } from '../core/dates';
 import { db, registerCustomFont } from '../core/db';
+import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
+import { BLUR_STYLES, SURFACE_STYLES, SWIPE_ACTION_META } from '../core/surfaces';
 import { AddonsPanel } from './AddonsPanel';
 import { BackupPanel } from './BackupPanel';
 import { PWAInstallCard } from './PWAInstallButton';
@@ -44,6 +58,7 @@ type SettingsSection =
   | 'quotes'
   | 'animations'
   | 'fonts'
+  | 'extensions'
   | 'data';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -55,11 +70,13 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<
   { id: 'quotes', label: 'Quotes', icon: Quote },
   { id: 'animations', label: 'Animations', icon: Sparkles },
   { id: 'fonts', label: 'Fonts', icon: Type },
+  { id: 'extensions', label: 'Extensions', icon: Blocks },
   { id: 'data', label: 'Data', icon: Database },
 ];
 
 interface SettingsViewProps {
   settings: AppSettings;
+  activeTheme: ThemeDefinition;
   themes: ThemeDefinition[];
   quotes: QuoteItem[];
   customFonts: CustomFontRecord[];
@@ -72,13 +89,18 @@ interface SettingsViewProps {
   onDeleteTheme: (themeId: string) => Promise<void>;
   onSaveQuote: (quote: QuoteItem) => Promise<void>;
   onDeleteQuote: (id: string) => Promise<void>;
-  onToggleAddon: (addonId: string, enabled: boolean) => Promise<void>;
+  onToggleAddon: (
+    addon: AddonRecord,
+    enabled: boolean,
+    approvedPermissions?: ExtensionPermission[],
+  ) => Promise<void>;
   onDataChanged: () => Promise<void>;
   onDailyOrderChange: (order: 'newest' | 'oldest') => Promise<void>;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
+  activeTheme,
   themes,
   quotes,
   customFonts,
@@ -98,7 +120,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [section, setSection] = useState<SettingsSection>('appearance');
   const [fontError, setFontError] = useState('');
   const [fontMessage, setFontMessage] = useState('');
+  const [wallError, setWallError] = useState('');
   const fontInputRef = useRef<HTMLInputElement>(null);
+  const homeWallpaperInputRef = useRef<HTMLInputElement>(null);
+  const homeWallpaperUrl = useMediaBlobUrl(settings.homeWallpaper);
+
+  const handleHomeWallpaperUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setWallError('');
+    try {
+      const record = await compressAndStoreImage(file, {
+        maxWidth: 1920,
+        maxHeight: 1920,
+        quality: 0.82,
+      });
+      await onUpdateSettings({ homeWallpaper: record.id });
+    } catch (err) {
+      setWallError(err instanceof Error ? err.message : 'Could not load wallpaper image.');
+    }
+  };
 
   const handleFontUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -135,7 +177,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     await onDataChanged();
   };
 
-  const cardBg = 'rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4';
+  const cardBg = 'nx-surface-card rounded-[var(--nx-radius)] p-4';
 
   return (
     <div className="nx-view-enter mx-auto w-full max-w-6xl px-4 pb-20 pt-3 sm:px-6 lg:px-8">
@@ -191,8 +233,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Active Section Body */}
         <main className="min-w-0 flex-1 space-y-6">
           {section === 'appearance' && (
-            <section className="space-y-4">
-              <h2 className="text-base font-semibold text-[var(--nx-text)]">Appearance & Themes</h2>
+            <section className="space-y-5">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Appearance &amp; Themes</h2>
+
+              {/* Immersive mode */}
               <div className={cardBg}>
                 <label className="flex min-h-[44px] items-center justify-between gap-4 cursor-pointer">
                   <div>
@@ -209,6 +253,227 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </label>
               </div>
+
+              {/* Custom Home Wallpaper */}
+              <div className={`${cardBg} space-y-4`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--nx-text)]">Home screen wallpaper</h3>
+                    <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                      Stored locally on your device. Pairs smoothly with frosted or crystal note surfaces and blur modes.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => homeWallpaperInputRef.current?.click()}
+                      className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
+                    >
+                      <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                      {homeWallpaperUrl ? 'Change wallpaper' : 'Choose wallpaper'}
+                    </button>
+                    {settings.homeWallpaper && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ homeWallpaper: undefined })}
+                        className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                        Remove
+                      </button>
+                    )}
+                    <input
+                      ref={homeWallpaperInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleHomeWallpaperUpload}
+                    />
+                  </div>
+                </div>
+
+                {wallError && (
+                  <p className="text-xs text-red-600" role="alert">{wallError}</p>
+                )}
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Wallpaper scrim / tint ({settings.homeWallpaperScrim}%)
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={85}
+                      value={settings.homeWallpaperScrim}
+                      onChange={(e) =>
+                        onUpdateSettings({ homeWallpaperScrim: Number(e.target.value) })
+                      }
+                      className="mt-2.5 w-full accent-[var(--nx-accent)]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">Image fit</span>
+                    <select
+                      value={settings.homeWallpaperFit}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          homeWallpaperFit: e.target.value as 'cover' | 'contain',
+                        })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      <option value="cover">Fill screen (cover)</option>
+                      <option value="contain">Fit whole image</option>
+                    </select>
+                  </label>
+                </div>
+
+                {/* Live Surface & Blur Preview */}
+                <div className="relative overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-5">
+                  {homeWallpaperUrl ? (
+                    <>
+                      <img
+                        src={homeWallpaperUrl}
+                        alt=""
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute inset-0 h-full w-full ${
+                          settings.homeWallpaperFit === 'contain' ? 'object-contain' : 'object-cover'
+                        }`}
+                      />
+                      <div
+                        className="pointer-events-none absolute inset-0"
+                        style={{
+                          backgroundColor: activeTheme.isDark
+                            ? `rgba(12, 13, 16, ${settings.homeWallpaperScrim / 100})`
+                            : `rgba(247, 245, 240, ${settings.homeWallpaperScrim / 100})`,
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <div
+                      className="pointer-events-none absolute inset-0 opacity-60"
+                      style={{
+                        background: activeTheme.isDark
+                          ? 'linear-gradient(135deg, #1f2937 0%, #374151 50%, #0f172a 100%)'
+                          : 'linear-gradient(135deg, #f3e8d8 0%, #d8e2dc 55%, #e5e5e5 100%)',
+                      }}
+                    />
+                  )}
+                  <div className="nx-surface-card relative z-10 mx-auto max-w-sm rounded-[var(--nx-radius)] p-4">
+                    <div className="text-sm font-semibold text-[var(--nx-text)]">
+                      Surface &amp; Blur Preview
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--nx-text-muted)]">
+                      Note surface: {settings.noteSurface} · Blur: {settings.blurStyle}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Surfaces & Blur Selectors */}
+              <div className={`${cardBg} space-y-5`}>
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                    App surface ({SURFACE_STYLES.length} styles)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Controls the overall background finish of NOTESxFAST.
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                    {SURFACE_STYLES.map((style) => {
+                      const active = settings.appSurface === style.id;
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            onUpdateSettings({ appSurface: style.id as SurfaceStyleId })
+                          }
+                          className={`nx-press min-h-[52px] rounded-[var(--nx-radius)] border px-3 py-2 text-left cursor-pointer ${
+                            active
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold">{style.label}</div>
+                          <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--nx-text-muted)]">
+                            {style.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                    Note &amp; card surface ({SURFACE_STYLES.length} styles)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Applies to note cards, list rows, gallery tiles, popups, and settings cards.
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                    {SURFACE_STYLES.map((style) => {
+                      const active = settings.noteSurface === style.id;
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            onUpdateSettings({ noteSurface: style.id as SurfaceStyleId })
+                          }
+                          className={`nx-press min-h-[52px] rounded-[var(--nx-radius)] border px-3 py-2 text-left cursor-pointer ${
+                            active
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold">{style.label}</div>
+                          <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--nx-text-muted)]">
+                            {style.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                    Blur style ({BLUR_STYLES.length} modes)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Adds backdrop glass blur to translucent surfaces, toolbars, and floating panels.
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                    {BLUR_STYLES.map((b) => {
+                      const active = settings.blurStyle === b.id;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onUpdateSettings({ blurStyle: b.id as BlurStyleId })}
+                          className={`nx-press min-h-[50px] rounded-[var(--nx-radius)] border px-3 py-2 text-left cursor-pointer ${
+                            active
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold">{b.label}</div>
+                          <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--nx-text-muted)]">
+                            {b.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               <ThemeEditor
                 themes={themes}
                 activeThemeId={settings.activeThemeId}
@@ -223,6 +488,110 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {section === 'home' && (
             <section className="space-y-6">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Home screen</h2>
+
+              {/* Default View Mode (Cards / List / Gallery) */}
+              <div className={`${cardBg} space-y-3`}>
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">Default home view</h3>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Switch between Cards, List, and customizable Gallery view anytime.
+                  </p>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { mode: 'cards', label: 'Cards', Icon: LayoutGrid },
+                      { mode: 'list', label: 'List', Icon: List },
+                      { mode: 'gallery', label: 'Gallery', Icon: Images },
+                    ] as { mode: HomeViewMode; label: string; Icon: React.ComponentType<{ className?: string }> }[]
+                  ).map(({ mode, label, Icon }) => {
+                    const active = settings.homeView === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onUpdateSettings({ homeView: mode })}
+                        className={`nx-press inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--nx-radius)] border px-3 py-2 text-sm font-medium cursor-pointer ${
+                          active
+                            ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                            : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Note Opening Mode & Swipe Gestures */}
+              <div className={`${cardBg} space-y-4`}>
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                    Gestures &amp; opening behavior
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Customize left and right card swipes and whether notes open in Reading or Edit mode first.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Open existing note in
+                    </span>
+                    <select
+                      value={settings.defaultNoteMode}
+                      onChange={(e) =>
+                        onUpdateSettings({ defaultNoteMode: e.target.value as NoteOpenMode })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      <option value="read-non-empty">Reading mode when non-empty</option>
+                      <option value="always-edit">Always Edit mode</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Swipe left action
+                    </span>
+                    <select
+                      value={settings.swipeLeftAction}
+                      onChange={(e) =>
+                        onUpdateSettings({ swipeLeftAction: e.target.value as SwipeActionId })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      {(Object.keys(SWIPE_ACTION_META) as SwipeActionId[]).map((id) => (
+                        <option key={id} value={id}>
+                          {SWIPE_ACTION_META[id].label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Swipe right action
+                    </span>
+                    <select
+                      value={settings.swipeRightAction}
+                      onChange={(e) =>
+                        onUpdateSettings({ swipeRightAction: e.target.value as SwipeActionId })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      {(Object.keys(SWIPE_ACTION_META) as SwipeActionId[]).map((id) => (
+                        <option key={id} value={id}>
+                          {SWIPE_ACTION_META[id].label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
 
               {/* Home Buttons Position */}
               <div className={`${cardBg} space-y-3`}>
@@ -1010,21 +1379,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
+          {section === 'extensions' && (
+            <section className="space-y-4">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Extensions</h2>
+              <div className={cardBg}>
+                <AddonsPanel
+                  addons={addons}
+                  activeTheme={activeTheme}
+                  onToggleAddon={onToggleAddon}
+                  onAddonsChanged={onDataChanged}
+                />
+              </div>
+            </section>
+          )}
+
           {section === 'data' && (
             <section className="space-y-6">
-              <h2 className="text-base font-semibold text-[var(--nx-text)]">Data, install, addons & backups</h2>
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Data, install &amp; backups</h2>
               <div className={cardBg}>
                 <PWAInstallCard />
               </div>
               <div className={cardBg}>
                 <BackupPanel onRestored={onDataChanged} />
-              </div>
-              <div className={cardBg}>
-                <AddonsPanel
-                  addons={addons}
-                  onToggleAddon={onToggleAddon}
-                  onAddonsChanged={onDataChanged}
-                />
               </div>
             </section>
           )}

@@ -3,6 +3,8 @@ import type {
   AddonPackageManifest,
   AddonRecord,
   CustomFontRecord,
+  ExtensionPermission,
+  MarkdownTemplateDef,
   PosterTemplate,
   QuoteItem,
   ThemeDefinition,
@@ -10,20 +12,22 @@ import type {
 } from '../types/settings';
 import { createId } from './dates';
 import { db, registerCustomFont } from './db';
+import { PREBUILT_EXTENSIONS } from './prebuiltExtensions';
 
 /**
- * Extension Host seam (version 1: data addons only).
- * Future sandboxed code plugins can register against ExtensionHost without changing storage schemas.
+ * Extension Host (version 2: data packs + permission-gated sandboxed widgets).
+ * Widget HTML runs strictly inside an origin-less <iframe sandbox="allow-scripts">
+ * with a strict offline CSP and explicit user-approved postMessage capabilities.
  */
 export interface ExtensionHostApi {
-  readonly version: 1;
-  readonly mode: 'data-only';
+  readonly version: 2;
+  readonly mode: 'sandboxed-widgets';
   listInstalledAddons: () => Promise<AddonRecord[]>;
 }
 
 export const extensionHost: ExtensionHostApi = {
-  version: 1,
-  mode: 'data-only',
+  version: 2,
+  mode: 'sandboxed-widgets',
   listInstalledAddons: () => db.addons.toArray(),
 };
 
@@ -38,6 +42,14 @@ export interface ValidationError {
 
 const VALID_SPEEDS = new Set(['slow', 'normal', 'fast', 'off']);
 const VALID_EASINGS = new Set(['ease-out', 'smooth', 'snappy', 'linear']);
+export const ALLOWED_EXTENSION_PERMISSIONS = new Set<ExtensionPermission>([
+  'note:read',
+  'note:insert',
+  'storage:widget',
+]);
+const MAX_WIDGET_HTML_BYTES = 250_000;
+const MAX_STORAGE_KEY_LEN = 120;
+const MAX_STORAGE_VALUE_LEN = 50_000;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -51,23 +63,112 @@ function isSafeColor(v: unknown): v is string {
   return typeof v === 'string' && /^(#[0-9a-fA-F]{3,8}|rgba?\([^)]{1,40}\))$/.test(v.trim());
 }
 
-/** Rejects any addon manifest containing executable scripts or invalid fields. */
-export function validateAddonManifest(raw: unknown): ValidationResult<AddonPackageManifest> | ValidationError {
-  if (!isRecord(raw)) return { ok: false, error: 'Addon manifest must be a JSON object.' };
+/** Merges built-in extensions with user state persisted in IndexedDB. */
+export function mergePrebuiltWithInstalled(installed: AddonRecord[]): AddonRecord[] {
+  const byId = new Map(installed.map((item) => [item.id, item]));
+  const merged: AddonRecord[] = PREBUILT_EXTENSIONS.map((builtin) => {
+    const saved = byId.get(builtin.id);
+    if (!saved) return builtin;
+    byId.delete(builtin.id);
+    return {
+      ...builtin,
+      enabled: saved.enabled,
+      approvedPermissions: (saved.approvedPermissions ?? []).filter((p) =>
+        ALLOWED_EXTENSION_PERMISSIONS.has(p),
+      ),
+      installedAt: saved.installedAt || 0,
+    };
+  });
+  for (const custom of byId.values()) {
+    if (!custom.builtIn) {
+      merged.push({
+        ...custom,
+        requestedPermissions: (custom.requestedPermissions ?? []).filter((p) =>
+          ALLOWED_EXTENSION_PERMISSIONS.has(p),
+        ),
+        approvedPermissions: (custom.approvedPermissions ?? []).filter((p) =>
+          ALLOWED_EXTENSION_PERMISSIONS.has(p),
+        ),
+      });
+    }
+  }
+  return merged;
+}
+
+/** Validates an addon/extension manifest strictly before storing in IndexedDB. */
+export function validateAddonManifest(
+  raw: unknown,
+): ValidationResult<AddonPackageManifest> | ValidationError {
+  if (!isRecord(raw)) return { ok: false, error: 'Extension manifest must be a JSON object.' };
   if ('scripts' in raw || 'code' in raw || 'main' in raw || 'js' in raw) {
-    return { ok: false, error: 'Executable code fields are not allowed. Version 1 supports data-only addons.' };
+    return {
+      ok: false,
+      error:
+        'Host script fields (scripts/code/main/js) are not allowed. Use kind: "widget" with widget.html for sandboxed UI widgets.',
+    };
   }
   if (raw.format !== 'notesxfast-addon') {
     return { ok: false, error: 'Invalid format field. Expected "notesxfast-addon".' };
   }
   if (typeof raw.version !== 'number' || raw.version < 1) {
-    return { ok: false, error: 'Addon version must be a positive number.' };
+    return { ok: false, error: 'Extension version must be a positive number.' };
   }
   if (!isString(raw.id) || !/^[a-zA-Z0-9._-]+$/.test(raw.id)) {
-    return { ok: false, error: 'Addon id must contain only letters, numbers, dots, underscores, or hyphens.' };
+    return {
+      ok: false,
+      error: 'Extension id must contain only letters, numbers, dots, underscores, or hyphens.',
+    };
+  }
+  if (PREBUILT_EXTENSIONS.some((b) => b.id === raw.id)) {
+    return { ok: false, error: `Extension id "${raw.id}" is reserved by a built-in extension.` };
   }
   if (!isString(raw.name)) {
-    return { ok: false, error: 'Addon name is required.' };
+    return { ok: false, error: 'Extension name is required.' };
+  }
+
+  if (raw.kind !== undefined && raw.kind !== 'data' && raw.kind !== 'widget' && raw.kind !== 'hybrid') {
+    return { ok: false, error: 'kind must be "data", "widget", or "hybrid".' };
+  }
+
+  if (raw.permissions !== undefined) {
+    if (!Array.isArray(raw.permissions)) {
+      return { ok: false, error: 'permissions must be an array.' };
+    }
+    for (const p of raw.permissions) {
+      if (typeof p !== 'string' || !ALLOWED_EXTENSION_PERMISSIONS.has(p as ExtensionPermission)) {
+        return { ok: false, error: `Unknown permission "${String(p)}".` };
+      }
+    }
+  }
+
+  if (raw.widget !== undefined) {
+    if (!isRecord(raw.widget)) return { ok: false, error: 'widget must be an object.' };
+    if (!isString(raw.widget.title)) {
+      return { ok: false, error: 'widget.title must be a non-empty string.' };
+    }
+    if (typeof raw.widget.html !== 'string' || raw.widget.html.trim().length === 0) {
+      return { ok: false, error: 'widget.html must be a non-empty HTML string.' };
+    }
+    if (raw.widget.html.length > MAX_WIDGET_HTML_BYTES) {
+      return { ok: false, error: 'widget.html exceeds the 250 KB size limit.' };
+    }
+    if (raw.widget.height !== undefined) {
+      if (typeof raw.widget.height !== 'number' || Number.isNaN(raw.widget.height)) {
+        return { ok: false, error: 'widget.height must be a number.' };
+      }
+    }
+  }
+
+  if (raw.markdownTemplates !== undefined) {
+    if (!Array.isArray(raw.markdownTemplates)) {
+      return { ok: false, error: 'markdownTemplates must be an array.' };
+    }
+    for (let i = 0; i < raw.markdownTemplates.length; i++) {
+      const tpl = raw.markdownTemplates[i];
+      if (!isRecord(tpl) || !isString(tpl.id) || !isString(tpl.name) || typeof tpl.content !== 'string') {
+        return { ok: false, error: `markdownTemplates[${i}] requires id, name, and content.` };
+      }
+    }
   }
 
   if (raw.themes !== undefined) {
@@ -79,7 +180,9 @@ export function validateAddonManifest(raw: unknown): ValidationResult<AddonPacka
   }
 
   if (raw.posterTemplates !== undefined) {
-    if (!Array.isArray(raw.posterTemplates)) return { ok: false, error: 'posterTemplates must be an array.' };
+    if (!Array.isArray(raw.posterTemplates)) {
+      return { ok: false, error: 'posterTemplates must be an array.' };
+    }
     for (let i = 0; i < raw.posterTemplates.length; i++) {
       const p = raw.posterTemplates[i];
       if (!isRecord(p) || !isString(p.id) || !isString(p.name)) {
@@ -88,7 +191,11 @@ export function validateAddonManifest(raw: unknown): ValidationResult<AddonPacka
       if (p.panelSide !== 'left' && p.panelSide !== 'right') {
         return { ok: false, error: `posterTemplates[${i}].panelSide must be "left" or "right".` };
       }
-      if (!isSafeColor(p.backgroundColor) || !isSafeColor(p.panelBackgroundColor) || !isSafeColor(p.textColor)) {
+      if (
+        !isSafeColor(p.backgroundColor) ||
+        !isSafeColor(p.panelBackgroundColor) ||
+        !isSafeColor(p.textColor)
+      ) {
         return { ok: false, error: `posterTemplates[${i}] has invalid color values.` };
       }
     }
@@ -105,10 +212,18 @@ export function validateAddonManifest(raw: unknown): ValidationResult<AddonPacka
   }
 
   if (raw.toolbarLayouts !== undefined) {
-    if (!Array.isArray(raw.toolbarLayouts)) return { ok: false, error: 'toolbarLayouts must be an array.' };
+    if (!Array.isArray(raw.toolbarLayouts)) {
+      return { ok: false, error: 'toolbarLayouts must be an array.' };
+    }
     for (let i = 0; i < raw.toolbarLayouts.length; i++) {
       const t = raw.toolbarLayouts[i];
-      if (!isRecord(t) || !isString(t.id) || !isString(t.name) || (t.target !== 'home' && t.target !== 'editor') || !Array.isArray(t.order)) {
+      if (
+        !isRecord(t) ||
+        !isString(t.id) ||
+        !isString(t.name) ||
+        (t.target !== 'home' && t.target !== 'editor') ||
+        !Array.isArray(t.order)
+      ) {
         return { ok: false, error: `toolbarLayouts[${i}] is invalid.` };
       }
     }
@@ -118,8 +233,17 @@ export function validateAddonManifest(raw: unknown): ValidationResult<AddonPacka
     if (!Array.isArray(raw.fonts)) return { ok: false, error: 'fonts must be an array.' };
     for (let i = 0; i < raw.fonts.length; i++) {
       const f = raw.fonts[i];
-      if (!isRecord(f) || !isString(f.id) || !isString(f.name) || !isString(f.file) || (f.format !== 'woff2' && f.format !== 'ttf')) {
-        return { ok: false, error: `fonts[${i}] requires id, name, format ("woff2" | "ttf"), and file.` };
+      if (
+        !isRecord(f) ||
+        !isString(f.id) ||
+        !isString(f.name) ||
+        !isString(f.file) ||
+        (f.format !== 'woff2' && f.format !== 'ttf')
+      ) {
+        return {
+          ok: false,
+          error: `fonts[${i}] requires id, name, format ("woff2" | "ttf"), and file.`,
+        };
       }
       if (f.file.includes('..') || f.file.startsWith('/')) {
         return { ok: false, error: `fonts[${i}].file must be a safe relative path.` };
@@ -130,7 +254,9 @@ export function validateAddonManifest(raw: unknown): ValidationResult<AddonPacka
   return { ok: true, data: raw as unknown as AddonPackageManifest };
 }
 
-export function validateThemeJson(raw: unknown): ValidationResult<ThemeDefinition> | ValidationError {
+export function validateThemeJson(
+  raw: unknown,
+): ValidationResult<ThemeDefinition> | ValidationError {
   if (!isRecord(raw)) return { ok: false, error: 'Theme must be a JSON object.' };
   if (!isString(raw.id) || !isString(raw.name)) {
     return { ok: false, error: 'Theme requires non-empty id and name.' };
@@ -172,25 +298,27 @@ export function validateThemeJson(raw: unknown): ValidationResult<ThemeDefinitio
       border: String(raw.colors.border),
     },
     namedColors: isRecord(raw.namedColors)
-      ? Object.fromEntries(
-          Object.entries(raw.namedColors).filter(([, v]) => isSafeColor(v)) as [string, string][],
-        )
+      ? (Object.fromEntries(
+          Object.entries(raw.namedColors).filter(([, v]) => isSafeColor(v)),
+        ) as Record<string, string>)
       : {},
     fontBody: typeof raw.fontBody === 'string' ? raw.fontBody : 'system-sans',
     fontDisplay: typeof raw.fontDisplay === 'string' ? raw.fontDisplay : 'editorial-serif',
-    spacingScale: typeof raw.spacingScale === 'number' ? Math.min(1.3, Math.max(0.8, raw.spacingScale)) : 1,
-    cornerRadius: typeof raw.cornerRadius === 'number' ? Math.min(28, Math.max(0, raw.cornerRadius)) : 12,
+    spacingScale:
+      typeof raw.spacingScale === 'number' ? Math.min(1.3, Math.max(0.8, raw.spacingScale)) : 1,
+    cornerRadius:
+      typeof raw.cornerRadius === 'number' ? Math.min(28, Math.max(0, raw.cornerRadius)) : 12,
     animationSpeed: (raw.animationSpeed as ThemeDefinition['animationSpeed']) || 'normal',
     animationEasing: (raw.animationEasing as ThemeDefinition['animationEasing']) || 'ease-out',
   };
   return { ok: true, data: normalized };
 }
 
-/** Installs a validated data-only addon package from a .json or .zip file. */
+/** Installs a validated data pack or sandboxed widget extension from a .json or .zip file. */
 export async function installAddonFile(file: File): Promise<AddonRecord> {
   const lower = file.name.toLowerCase();
   if (!lower.endsWith('.json') && !lower.endsWith('.zip')) {
-    throw new Error('Only .json and .zip addon files are supported.');
+    throw new Error('Only .json and .zip extension files are supported.');
   }
 
   let manifestRaw: unknown;
@@ -201,24 +329,28 @@ export async function installAddonFile(file: File): Promise<AddonRecord> {
     try {
       manifestRaw = JSON.parse(text);
     } catch {
-      throw new Error('Invalid JSON file. Could not parse addon manifest.');
+      throw new Error('Invalid JSON file. Could not parse extension manifest.');
     }
   } else {
     zip = await JSZip.loadAsync(file);
-    // Security check: reject any executable JS/HTML files bundled inside addon ZIPs
     for (const path of Object.keys(zip.files)) {
-      if (/\.(js|mjs|cjs|ts|html|htm|exe|sh)$/i.test(path)) {
-        throw new Error(`Rejected addon ZIP: forbidden file "${path}". Addons must contain data only.`);
+      if (path.includes('..') || path.startsWith('/')) {
+        throw new Error(`Rejected extension ZIP: unsafe path "${path}".`);
+      }
+      if (/\.(js|mjs|cjs|ts|exe|sh|bat|ps1|cmd|dll|msi)$/i.test(path)) {
+        throw new Error(
+          `Rejected extension ZIP: forbidden file "${path}". Bundle sandboxed widget HTML inside manifest.json.`,
+        );
       }
     }
     const manifestEntry = zip.file('manifest.json') ?? zip.file('addon.json');
     if (!manifestEntry) {
-      throw new Error('ZIP addon must contain a manifest.json or addon.json file at its root.');
+      throw new Error('ZIP extension must contain a manifest.json or addon.json file at its root.');
     }
     try {
       manifestRaw = JSON.parse(await manifestEntry.async('text'));
     } catch {
-      throw new Error('Invalid JSON inside addon manifest.');
+      throw new Error('Invalid JSON inside extension manifest.');
     }
   }
 
@@ -284,20 +416,34 @@ export async function installAddonFile(file: File): Promise<AddonRecord> {
     for (const f of manifest.fonts) {
       const fontEntry = zip.file(f.file);
       if (!fontEntry) {
-        throw new Error(`Missing font file "${f.file}" inside addon ZIP.`);
+        throw new Error(`Missing font file "${f.file}" inside extension ZIP.`);
       }
       const blob = await fontEntry.async('blob');
-      const fontRecord: CustomFontRecord = {
+      fonts.push({
         id: `${addonId}:${f.id}`,
         name: f.name,
         format: f.format,
         blob,
         addonId,
         createdAt: now,
-      };
-      fonts.push(fontRecord);
+      });
     }
   }
+
+  const markdownTemplates: MarkdownTemplateDef[] = (manifest.markdownTemplates ?? []).map((tpl) => ({
+    id: `${addonId}:tpl:${tpl.id}`,
+    name: tpl.name.trim(),
+    description: tpl.description?.trim(),
+    content: tpl.content,
+  }));
+
+  const requestedPermissions = Array.from(new Set(manifest.permissions ?? []));
+  const hasWidget = Boolean(manifest.widget?.html);
+  const kind =
+    manifest.kind ?? (hasWidget ? (themes.length || quotes.length || markdownTemplates.length ? 'hybrid' : 'widget') : 'data');
+
+  // Force explicit user permission approval before enabling any widget requesting permissions.
+  const startEnabled = requestedPermissions.length === 0 && !hasWidget;
 
   const record: AddonRecord = {
     id: addonId,
@@ -305,14 +451,28 @@ export async function installAddonFile(file: File): Promise<AddonRecord> {
     version: manifest.version,
     description: manifest.description || '',
     author: manifest.author,
-    enabled: true,
+    builtIn: false,
+    kind,
+    enabled: startEnabled,
     installedAt: now,
+    requestedPermissions,
+    approvedPermissions: [],
+    widgetTitle: manifest.widget?.title.trim(),
+    widgetHeight: manifest.widget?.height
+      ? Math.min(560, Math.max(96, Math.round(manifest.widget.height)))
+      : hasWidget
+        ? 180
+        : undefined,
+    widgetHtml: manifest.widget?.html,
+    markdownTemplates,
     counts: {
       themes: themes.length,
       posterTemplates: posterTemplates.length,
       quotes: quotes.length,
       fonts: fonts.length,
       toolbarLayouts: toolbarLayouts.length,
+      markdownTemplates: markdownTemplates.length,
+      widgets: hasWidget ? 1 : 0,
     },
   };
 
@@ -320,7 +480,6 @@ export async function installAddonFile(file: File): Promise<AddonRecord> {
     'rw',
     [db.addons, db.themes, db.posterTemplates, db.quotes, db.toolbarLayouts, db.fontBlobs],
     async () => {
-      // Remove previous items from same addonId on upgrade, preserve toggle if re-installing? Set enabled=true
       await db.themes.where('addonId').equals(addonId).delete();
       await db.posterTemplates.where('addonId').equals(addonId).delete();
       await db.quotes.where('addonId').equals(addonId).delete();
@@ -346,7 +505,16 @@ export async function installAddonFile(file: File): Promise<AddonRecord> {
 export async function removeAddon(addonId: string): Promise<void> {
   await db.transaction(
     'rw',
-    [db.addons, db.themes, db.posterTemplates, db.quotes, db.toolbarLayouts, db.fontBlobs, db.mediaBlobs],
+    [
+      db.addons,
+      db.themes,
+      db.posterTemplates,
+      db.quotes,
+      db.toolbarLayouts,
+      db.fontBlobs,
+      db.mediaBlobs,
+      db.widgetStorage,
+    ],
     async () => {
       await db.addons.delete(addonId);
       await db.themes.where('addonId').equals(addonId).delete();
@@ -355,6 +523,38 @@ export async function removeAddon(addonId: string): Promise<void> {
       await db.toolbarLayouts.where('addonId').equals(addonId).delete();
       await db.fontBlobs.where('addonId').equals(addonId).delete();
       await db.mediaBlobs.where('addonId').equals(addonId).delete();
+      await db.widgetStorage.where('addonId').equals(addonId).delete();
     },
   );
+}
+
+/** Persists a widget's private key/value entry inside IndexedDB. */
+export async function setWidgetStorage(
+  addonId: string,
+  localKey: string,
+  value: string,
+): Promise<boolean> {
+  if (
+    !localKey ||
+    localKey.length > MAX_STORAGE_KEY_LEN ||
+    value.length > MAX_STORAGE_VALUE_LEN
+  ) {
+    return false;
+  }
+  await db.widgetStorage.put({
+    key: `${addonId}::${localKey}`,
+    addonId,
+    value,
+    updatedAt: Date.now(),
+  });
+  return true;
+}
+
+export async function getWidgetStorage(
+  addonId: string,
+  localKey: string,
+): Promise<string | null> {
+  if (!localKey || localKey.length > MAX_STORAGE_KEY_LEN) return null;
+  const row = await db.widgetStorage.get(`${addonId}::${localKey}`);
+  return row ? row.value : null;
 }

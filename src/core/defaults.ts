@@ -172,6 +172,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   activeThemeId: 'editorial-paper',
   homeView: 'cards',
   homeToolbarPosition: 'top',
+  homeWallpaper: undefined,
+  homeWallpaperScrim: 45,
+  homeWallpaperFit: 'cover',
+  appSurface: 'solid-paper',
+  noteSurface: 'solid-paper',
+  blurStyle: 'none',
+  swipeLeftAction: 'delete',
+  swipeRightAction: 'pin',
+  defaultNoteMode: 'read-non-empty',
   cards: {
     size: 'medium',
     cornerRadius: 12,
@@ -230,7 +239,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     ],
     hidden: [],
   },
-  dailyMode: null, // User explicitly chose "let the user choose" on first launch
+  dailyMode: null,
   dailyBoxOrder: 'newest',
   dailyAutoCreate: true,
   quotes: {
@@ -279,16 +288,18 @@ export function createStarterNotes(now = Date.now()): NoteDocument[] {
       title: 'Welcome to NOTESxFAST',
       createdAt: now,
       updatedAt: now,
+      tags: ['guide', 'welcome'],
+      pinned: true,
       blocks: [
         {
           id: 'welcome-text-1',
           type: 'text',
           spans: [
-            { text: 'Everything in NOTESxFAST stays privately on this device inside IndexedDB — zero network calls, zero accounts, and instant offline access. Try typing ' },
+            { text: '## Everything stays privately on your device\n\nNOTESxFAST runs **100% offline** in IndexedDB—zero network calls, zero accounts. Try switching between **Reading** and **Edit** mode at the top, or tap these interactive tasks right in Reading mode:\n\n- [x] Offline storage and instant startup\n- [ ] Try swiping this card left or right on Home\n- [ ] Pick a custom wallpaper, surface style, and blur in Settings\n\n> You can also type ' },
             { text: 'colored text', color: '#2c4a3e' },
             { text: ' or ' },
             { text: 'hex colors', color: '#a34a28' },
-            { text: ' using syntax like blue(hello) or #1d4ed8(world). The syntax vanishes as soon as you type the closing bracket.' },
+            { text: ' using syntax like blue(hello) or #1d4ed8(world) in Edit mode.\n\n```text\nMarkdown works: # headings, **bold**, *italic*, ~~strike~~, `code`, lists, quotes, tables\n```' },
           ],
         },
         {
@@ -298,7 +309,7 @@ export function createStarterNotes(now = Date.now()): NoteDocument[] {
           backgroundColor: '#efece4',
           borderColor: '#d4cfc3',
           borderRadius: 10,
-          text: 'Use Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) to undo and redo. Your notes autosave about half a second after you stop typing. Visit Settings to customize themes, fonts, toolbars, daily journaling, quotes, addons, and full ZIP backups.',
+          text: 'Swipe notes left or right to trigger customizable actions. Open Settings → Extensions to try prebuilt sandboxed widgets or download a starter template to build your own.',
         },
         {
           id: 'welcome-poster-1',

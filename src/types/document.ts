@@ -47,6 +47,13 @@ export interface PosterBlock {
 
 export type NoteBlock = TextBlock | BoxBlock | ImageBlock | PosterBlock;
 
+export interface FolderRecord {
+  id: string;
+  name: string;
+  color?: string;
+  createdAt: number;
+}
+
 export interface NoteDocument {
   id: string;
   title: string;
@@ -55,5 +62,8 @@ export interface NoteDocument {
   wallpaper?: string; // optional mediaBlobs id
   dailyDate?: string; // YYYY-MM-DD when in daily note mode
   isDailyLog?: boolean; // true for the single Daily Log note in daily box mode
+  folderId?: string;
+  tags?: string[];
+  pinned?: boolean;
   blocks: NoteBlock[];
 }

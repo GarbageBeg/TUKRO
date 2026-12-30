@@ -3,12 +3,27 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Blocks,
+  Bold,
+  BookOpen,
   Box,
   Check,
+  CheckSquare,
+  Code,
+  FilePlus2,
+  Folder,
+  Heading2,
   Image as ImageIcon,
+  Italic,
   LayoutTemplate,
+  Link as LinkIcon,
+  List,
   Palette,
+  Pencil,
+  Pin,
+  Quote,
   Redo2,
+  Tag,
   Trash2,
   Type,
   Undo2,
@@ -17,15 +32,18 @@ import {
 } from 'lucide-react';
 import type {
   BoxBlock,
+  FolderRecord,
   ImageBlock,
   NoteBlock,
   NoteDocument,
   PosterBlock as PosterBlockData,
 } from '../types/document';
 import type {
+  AddonRecord,
   AppSettings,
   CustomFontRecord,
   EditorToolbarItemId,
+  MarkdownTemplateDef,
   PosterTemplate,
   ThemeDefinition,
 } from '../types/settings';
@@ -33,7 +51,7 @@ import { useBackHandler } from '../core/backStack';
 import { buildColorMap } from '../core/colorSyntax';
 import { resolveFontStack } from '../core/constants';
 import { createId, formatShortDate } from '../core/dates';
-import { db } from '../core/db';
+import { db, extractNotePlainText, isNoteEmpty } from '../core/db';
 import {
   createHistory,
   pushHistory,
@@ -42,73 +60,117 @@ import {
   type HistoryState,
 } from '../core/history';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
+import { useKeyboardOffset } from '../core/keyboard';
 import { BoxPopup } from './BoxPopup';
+import { FolderPickerModal, TagEditorModal } from './FolderTagModals';
+import { MarkdownView, toggleTaskCheckboxInSpans } from './MarkdownView';
+import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
 import { TextBlockEditor } from './TextBlockEditor';
 
 const LazyPosterBlock = React.lazy(() => import('./PosterBlock'));
 
 interface NoteEditorProps {
   initialNote: NoteDocument;
+  initialMode?: 'read' | 'edit';
+  folders: FolderRecord[];
+  allTags: string[];
+  markdownTemplates: MarkdownTemplateDef[];
+  widgetAddons: AddonRecord[];
   settings: AppSettings;
   activeTheme: ThemeDefinition;
   posterTemplates: PosterTemplate[];
   customFonts: CustomFontRecord[];
   onBack: () => void;
   onNoteSaved: (note: NoteDocument) => void;
+  onCreateFolder: (name: string) => Promise<FolderRecord | null>;
+  onAssignFolder: (noteId: string, folderId: string | undefined) => Promise<void>;
+  onSaveTags: (noteId: string, tags: string[]) => Promise<void>;
+  onTogglePin: (noteId: string) => Promise<void>;
 }
 
 const ImageBlockView: React.FC<{
   block: ImageBlock;
+  readOnly: boolean;
   onChange: (updated: ImageBlock) => void;
-}> = ({ block, onChange }) => {
+}> = ({ block, readOnly, onChange }) => {
   const url = useMediaBlobUrl(block.blobId);
   return (
-    <figure className="nx-item-enter overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+    <figure className="nx-item-enter nx-surface-card overflow-hidden rounded-[var(--nx-radius)]">
       {url ? (
         <img
           src={url}
           alt={block.alt || 'Inserted image'}
-          className="max-h-[560px] w-full object-contain bg-[var(--nx-surface-alt)]"
+          className="max-h-[560px] w-full object-contain bg-[var(--nx-surface-alt)]/50"
         />
       ) : (
-        <div className="flex h-40 items-center justify-center bg-[var(--nx-surface-alt)] text-sm text-[var(--nx-text-muted)]">
+        <div className="flex h-40 items-center justify-center bg-[var(--nx-surface-alt)]/50 text-sm text-[var(--nx-text-muted)]">
           Image missing from local storage
         </div>
       )}
-      <figcaption className="border-t border-[var(--nx-border)] px-3 py-2">
-        <input
-          type="text"
-          value={block.caption ?? ''}
-          onChange={(e) => onChange({ ...block, caption: e.target.value })}
-          placeholder="Add a caption (optional)…"
-          className="w-full border-0 bg-transparent text-xs text-[var(--nx-text-muted)] placeholder:text-[var(--nx-text-muted)]/70 outline-none"
-        />
-      </figcaption>
+      {(block.caption || !readOnly) && (
+        <figcaption className="border-t border-[var(--nx-border)] px-3 py-2">
+          {readOnly ? (
+            <p className="text-xs text-[var(--nx-text-muted)]">{block.caption}</p>
+          ) : (
+            <input
+              type="text"
+              value={block.caption ?? ''}
+              onChange={(e) => onChange({ ...block, caption: e.target.value })}
+              placeholder="Add a caption (optional)…"
+              className="w-full border-0 bg-transparent text-xs text-[var(--nx-text-muted)] placeholder:text-[var(--nx-text-muted)]/70 outline-none"
+            />
+          )}
+        </figcaption>
+      )}
     </figure>
   );
 };
 
 export const NoteEditor: React.FC<NoteEditorProps> = ({
   initialNote,
+  initialMode,
+  folders,
+  allTags,
+  markdownTemplates,
+  widgetAddons,
   settings,
   activeTheme,
   posterTemplates,
   customFonts,
   onBack,
   onNoteSaved,
+  onCreateFolder,
+  onAssignFolder,
+  onSaveTags,
+  onTogglePin,
 }) => {
+  const computeInitialMode = (n: NoteDocument): 'read' | 'edit' => {
+    if (initialMode) return initialMode;
+    if (settings.defaultNoteMode === 'read-non-empty' && !isNoteEmpty(n)) return 'read';
+    return 'edit';
+  };
+
   const [history, setHistory] = useState<HistoryState<NoteDocument>>(() =>
     createHistory(initialNote),
   );
+  const [mode, setMode] = useState<'read' | 'edit'>(() => computeInitialMode(initialNote));
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [boxPopup, setBoxPopup] = useState<{ mode: 'create' | 'edit'; block?: BoxBlock } | null>(
     null,
   );
   const [colorHintOpen, setColorHintOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [widgetsOpen, setWidgetsOpen] = useState(false);
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [tagModalOpen, setTagModalOpen] = useState(false);
   const [uploadError, setUploadError] = useState('');
+
+  const { bottomOffset, keyboardOpen } = useKeyboardOffset();
 
   useBackHandler(Boolean(boxPopup), () => setBoxPopup(null));
   useBackHandler(colorHintOpen, () => setColorHintOpen(false));
+  useBackHandler(templatesOpen, () => setTemplatesOpen(false));
+  useBackHandler(widgetsOpen, () => setWidgetsOpen(false));
 
   const lastEditTimeRef = useRef<number>(0);
   const saveTimerRef = useRef<number | null>(null);
@@ -127,12 +189,19 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     () => resolveFontStack(settings.editorFont, customFonts),
     [customFonts, settings.editorFont],
   );
+  const folderName = useMemo(
+    () => (note.folderId ? folders.find((f) => f.id === note.folderId)?.name : undefined),
+    [folders, note.folderId],
+  );
+  const plainTextForWidgets = useMemo(() => extractNotePlainText(note), [note]);
 
   // Sync when switching to another note id
   useEffect(() => {
     setHistory(createHistory(initialNote));
+    setMode(computeInitialMode(initialNote));
     isInitialMountRef.current = true;
     setSaveState('saved');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialNote.id]);
 
   // Autosave ~500 ms after last change
@@ -158,7 +227,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     };
   }, [note, onNoteSaved]);
 
-  // Flush pending autosave immediately when the user switches apps or locks their phone.
+  // Flush pending autosave when app goes background
   const latestNoteRef = useRef(note);
   latestNoteRef.current = note;
   useEffect(() => {
@@ -207,7 +276,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       if (!mod) return;
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) {
-        // When typing inside a plain input/textarea, allow editor history for block edits
         e.preventDefault();
         handleUndo();
       } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
@@ -252,6 +320,36 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       return { ...cur, blocks: next };
     });
   };
+
+  const insertMarkdownSnippet = useCallback(
+    (snippet: string) => {
+      commitNote((cur) => {
+        const idx = [...cur.blocks].map((b) => b.type).lastIndexOf('text');
+        if (idx === -1) {
+          return {
+            ...cur,
+            blocks: [
+              ...cur.blocks,
+              { id: createId('txt'), type: 'text', spans: [{ text: snippet }] },
+            ],
+          };
+        }
+        const blk = cur.blocks[idx];
+        if (blk.type !== 'text') return cur;
+        const lastSpan = blk.spans[blk.spans.length - 1];
+        const needsNewline =
+          lastSpan && lastSpan.text.length > 0 && !lastSpan.text.endsWith('\n');
+        const nextSpans = [
+          ...blk.spans,
+          { text: `${needsNewline ? '\n' : ''}${snippet}` },
+        ];
+        const nextBlocks = [...cur.blocks];
+        nextBlocks[idx] = { ...blk, spans: nextSpans };
+        return { ...cur, blocks: nextBlocks };
+      });
+    },
+    [commitNote],
+  );
 
   const handleAddText = () => {
     commitNote((cur) => ({
@@ -306,7 +404,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     if (!file) return;
     setUploadError('');
     try {
-      const record = await compressAndStoreImage(file, { maxWidth: 1920, maxHeight: 1920, quality: 0.8 });
+      const record = await compressAndStoreImage(file, {
+        maxWidth: 1920,
+        maxHeight: 1920,
+        quality: 0.8,
+      });
       commitNote((cur) => ({ ...cur, wallpaper: record.id }));
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Could not set wallpaper.');
@@ -314,7 +416,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   };
 
   const handleBack = async () => {
-    // Flush pending autosave immediately before leaving editor
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -325,6 +426,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     onBack();
   };
 
+  const handleToolbarWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.currentTarget.scrollLeft += e.deltaY;
+    }
+  };
+
   const visibleToolbar = useMemo(
     () =>
       settings.toolbarEditor.order.filter(
@@ -333,10 +440,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     [settings.toolbarEditor],
   );
 
-  const renderToolbarBtn = (id: EditorToolbarItemId) => {
-    const baseCls =
-      'nx-transition inline-flex min-h-[44px] items-center gap-1.5 rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap shrink-0 cursor-pointer select-none disabled:opacity-40 disabled:cursor-not-allowed';
+  const dockBtnCls =
+    'nx-press inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[calc(var(--nx-radius)-3px)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/90 px-2.5 text-xs font-medium text-[var(--nx-text)] whitespace-nowrap cursor-pointer select-none disabled:opacity-35';
 
+  const renderBlockToolBtn = (id: EditorToolbarItemId) => {
     switch (id) {
       case 'undo':
         return (
@@ -345,12 +452,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             type="button"
             onClick={handleUndo}
             disabled={history.past.length === 0}
-            title="Undo (Ctrl+Z)"
             aria-label="Undo"
-            className={baseCls}
+            className={dockBtnCls}
           >
             <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Undo</span>
           </button>
         );
       case 'redo':
@@ -360,17 +465,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             type="button"
             onClick={handleRedo}
             disabled={history.future.length === 0}
-            title="Redo (Ctrl+Y)"
             aria-label="Redo"
-            className={baseCls}
+            className={dockBtnCls}
           >
             <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Redo</span>
           </button>
         );
       case 'addText':
         return (
-          <button key={id} type="button" onClick={handleAddText} className={baseCls}>
+          <button key={id} type="button" onClick={handleAddText} className={dockBtnCls}>
             <Type className="h-3.5 w-3.5" aria-hidden="true" />
             Text
           </button>
@@ -381,7 +484,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             key={id}
             type="button"
             onClick={() => setBoxPopup({ mode: 'create' })}
-            className={baseCls}
+            className={dockBtnCls}
           >
             <Box className="h-3.5 w-3.5" aria-hidden="true" />
             Box
@@ -393,7 +496,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             key={id}
             type="button"
             onClick={() => imageInputRef.current?.click()}
-            className={baseCls}
+            className={dockBtnCls}
           >
             <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
             Image
@@ -401,7 +504,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         );
       case 'addPoster':
         return (
-          <button key={id} type="button" onClick={handleAddPoster} className={baseCls}>
+          <button key={id} type="button" onClick={handleAddPoster} className={dockBtnCls}>
             <LayoutTemplate className="h-3.5 w-3.5" aria-hidden="true" />
             Poster
           </button>
@@ -412,7 +515,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             key={id}
             type="button"
             onClick={() => wallpaperInputRef.current?.click()}
-            className={baseCls}
+            className={dockBtnCls}
           >
             <Wallpaper className="h-3.5 w-3.5" aria-hidden="true" />
             Wallpaper
@@ -425,8 +528,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             type="button"
             onClick={() => setColorHintOpen((v) => !v)}
             aria-expanded={colorHintOpen}
-            className={`${baseCls} ${
-              colorHintOpen ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]' : ''
+            className={`${dockBtnCls} ${
+              colorHintOpen ? 'border-[var(--nx-accent)] text-[var(--nx-accent)]' : ''
             }`}
           >
             <Palette className="h-3.5 w-3.5" aria-hidden="true" />
@@ -460,60 +563,152 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         </>
       )}
 
-      <div className="nx-view-enter relative z-10 mx-auto w-full max-w-4xl px-4 pb-24 pt-3 sm:px-6">
-        {/* Sticky compact top bar (respects safe-area top & stays crisp on touch) */}
-        <div className="nx-sticky-bar -mx-4 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] px-4 py-2.5 sm:-mx-6 sm:px-6">
+      <div
+        className={`nx-view-enter relative z-10 mx-auto w-full max-w-4xl px-4 pt-3 sm:px-6 ${
+          mode === 'edit' ? 'pb-36' : 'pb-20'
+        }`}
+      >
+        {/* Sticky compact top bar */}
+        <div className="nx-sticky-bar nx-blur-bar -mx-4 flex items-center justify-between gap-2 border-b border-[var(--nx-border)] px-3 py-2 sm:-mx-6 sm:px-5">
           <button
             type="button"
             onClick={handleBack}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] px-3 py-2 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap shrink-0 cursor-pointer"
+            className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] px-2.5 py-2 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Notes
+            <span className="hidden sm:inline">Notes</span>
           </button>
 
-          <div
-            role="status"
-            aria-live="polite"
-            className="flex items-center gap-1.5 text-xs text-[var(--nx-text-muted)] whitespace-nowrap"
-          >
-            {saveState === 'saving' ? (
-              <span>Saving…</span>
-            ) : saveState === 'error' ? (
-              <span className="text-red-600">Save failed</span>
-            ) : (
-              <>
-                <Check className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
-                <span>Saved</span>
-              </>
+          <div className="flex items-center gap-1">
+            {/* Reading / Edit Mode Toggle */}
+            <button
+              type="button"
+              onClick={() => setMode((m) => (m === 'read' ? 'edit' : 'read'))}
+              aria-label={mode === 'read' ? 'Switch to Edit mode' : 'Switch to Reading mode'}
+              className={`nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                mode === 'read'
+                  ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                  : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]'
+              }`}
+            >
+              {mode === 'read' ? (
+                <>
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  Edit
+                </>
+              ) : (
+                <>
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  Read
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                commitNote((cur) => ({ ...cur, pinned: !cur.pinned }));
+                await onTogglePin(note.id);
+              }}
+              aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
+              className={`nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
+                note.pinned
+                  ? 'text-[var(--nx-accent)] bg-[var(--nx-surface-alt)]'
+                  : 'text-[var(--nx-text-muted)]'
+              }`}
+            >
+              <Pin className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFolderModalOpen(true)}
+              aria-label="Assign folder"
+              className="nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] cursor-pointer"
+            >
+              <Folder className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTagModalOpen(true)}
+              aria-label="Manage tags"
+              className="nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] cursor-pointer"
+            >
+              <Tag className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            {widgetAddons.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setWidgetsOpen((v) => !v)}
+                aria-label="Toggle extensions"
+                aria-expanded={widgetsOpen}
+                className={`nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
+                  widgetsOpen
+                    ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                    : 'text-[var(--nx-text-muted)]'
+                }`}
+              >
+                <Blocks className="h-4 w-4" aria-hidden="true" />
+              </button>
             )}
+
+            <div
+              role="status"
+              aria-live="polite"
+              className="hidden sm:flex items-center gap-1 pl-1 text-xs text-[var(--nx-text-muted)] whitespace-nowrap"
+            >
+              {saveState === 'saving' ? (
+                <span>Saving…</span>
+              ) : saveState === 'error' ? (
+                <span className="text-red-600">Error</span>
+              ) : (
+                <Check className="h-4 w-4 text-[var(--nx-accent)]" aria-label="Saved" />
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Customizable Editor Toolbar */}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {visibleToolbar.map(renderToolbarBtn)}
-          {note.wallpaper && (
-            <button
-              type="button"
-              onClick={() => commitNote((cur) => ({ ...cur, wallpaper: undefined }))}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-              Remove wallpaper
-            </button>
-          )}
-        </div>
-
         {uploadError && (
-          <p className="mt-2 text-xs text-red-600" role="alert">
+          <p className="mt-3 text-xs text-red-600" role="alert">
             {uploadError}
           </p>
         )}
 
+        {/* Active Extensions Drawer */}
+        {widgetsOpen && widgetAddons.length > 0 && (
+          <div className="nx-popover-enter mt-4 space-y-3">
+            {widgetAddons.map((addon) => (
+              <div
+                key={addon.id}
+                className="nx-surface-card overflow-hidden rounded-[var(--nx-radius)]"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--nx-border)] px-3.5 py-2">
+                  <span className="text-xs font-semibold text-[var(--nx-text)]">
+                    {addon.widgetTitle || addon.name}
+                  </span>
+                  <span className="text-[11px] text-[var(--nx-text-muted)]">
+                    Sandboxed widget
+                  </span>
+                </div>
+                <SandboxedWidgetFrame
+                  addon={addon}
+                  theme={activeTheme}
+                  noteTitle={note.title}
+                  noteText={plainTextForWidgets}
+                  onInsertText={(markdown) => {
+                    insertMarkdownSnippet(markdown);
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Color Syntax Quick Reference */}
-        {colorHintOpen && (
-          <div className="nx-popover-enter mt-3 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+        {colorHintOpen && mode === 'edit' && (
+          <div className="nx-popover-enter nx-surface-card mt-3 rounded-[var(--nx-radius)] p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-[var(--nx-text)]">
                 Inline color syntax
@@ -522,7 +717,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 type="button"
                 onClick={() => setColorHintOpen(false)}
                 aria-label="Close color reference"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -530,7 +725,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <p className="mt-1 text-xs text-[var(--nx-text-muted)]">
               Type <code className="font-mono">colorname(text)</code> or{' '}
               <code className="font-mono">#f80(text)</code> /{' '}
-              <code className="font-mono">#ff8800(text)</code> and it converts immediately when you type the closing bracket.
+              <code className="font-mono">#ff8800(text)</code> and it converts immediately when you close the bracket.
             </p>
             <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs">
               {Object.entries(colorMap).map(([name, hex]) => (
@@ -549,67 +744,136 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </div>
         )}
 
-        {/* Note Title */}
+        {/* Markdown Templates Picker */}
+        {templatesOpen && mode === 'edit' && (
+          <div className="nx-popover-enter nx-surface-card mt-3 rounded-[var(--nx-radius)] p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-[var(--nx-text)]">Insert Markdown template</p>
+              <button
+                type="button"
+                onClick={() => setTemplatesOpen(false)}
+                aria-label="Close templates"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {markdownTemplates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    insertMarkdownSnippet(tpl.content);
+                    setTemplatesOpen(false);
+                  }}
+                  className="nx-press min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] p-3 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-[var(--nx-text)]">{tpl.name}</div>
+                  {tpl.description && (
+                    <div className="mt-0.5 text-[11px] text-[var(--nx-text-muted)]">
+                      {tpl.description}
+                    </div>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Note Title & Metadata */}
         <div className="mt-6">
-          <input
-            type="text"
-            value={note.title}
-            onChange={(e) => commitNote((cur) => ({ ...cur, title: e.target.value }), true)}
-            placeholder="Untitled note"
-            aria-label="Note title"
-            className="w-full border-0 bg-transparent text-2xl font-semibold tracking-tight text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)]/60 outline-none sm:text-3xl"
-            style={{ fontFamily: 'var(--nx-font-display)' }}
-          />
+          {mode === 'read' ? (
+            <h1
+              className="text-2xl font-semibold tracking-tight text-[var(--nx-text)] sm:text-3xl"
+              style={{ fontFamily: 'var(--nx-font-display)' }}
+            >
+              {note.title || 'Untitled note'}
+            </h1>
+          ) : (
+            <input
+              type="text"
+              value={note.title}
+              onChange={(e) => commitNote((cur) => ({ ...cur, title: e.target.value }), true)}
+              placeholder="Untitled note"
+              aria-label="Note title"
+              className="w-full border-0 bg-transparent text-2xl font-semibold tracking-tight text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)]/60 outline-none sm:text-3xl"
+              style={{ fontFamily: 'var(--nx-font-display)' }}
+            />
+          )}
           <p className="mt-1.5 text-xs text-[var(--nx-text-muted)] tabular-nums">
-            Created {formatShortDate(note.createdAt)} · Updated {formatShortDate(note.updatedAt)}
+            {[
+              `Updated ${formatShortDate(note.updatedAt)}`,
+              folderName || null,
+              ...(note.tags ?? []).map((t) => `#${t}`),
+              mode === 'read' ? 'Reading mode' : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
         </div>
 
         {/* Blocks Canvas */}
-        <div className="mt-6 space-y-4">
+        <div className="mt-6 space-y-5">
           {note.blocks.map((block, index) => (
             <div key={block.id} className="group relative">
-              {/* Block Controls (always tappable on touch devices) */}
-              <div className="mb-1 flex items-center justify-end gap-1 opacity-80 hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                <button
-                  type="button"
-                  onClick={() => moveBlock(index, -1)}
-                  disabled={index === 0}
-                  aria-label="Move block up"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => moveBlock(index, 1)}
-                  disabled={index === note.blocks.length - 1}
-                  aria-label="Move block down"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
-                >
-                  <ArrowDown className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deleteBlock(block.id)}
-                  aria-label="Delete block"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-
-              {block.type === 'text' && (
-                <TextBlockEditor
-                  spans={block.spans}
-                  colorMap={colorMap}
-                  fontFamily={editorFontStack}
-                  fontSize={settings.editorFontSize}
-                  onChange={(nextSpans, coalesce) =>
-                    updateBlock(block.id, { ...block, spans: nextSpans }, coalesce)
-                  }
-                />
+              {mode === 'edit' && (
+                <div className="mb-1 flex items-center justify-end gap-1 opacity-80">
+                  <button
+                    type="button"
+                    onClick={() => moveBlock(index, -1)}
+                    disabled={index === 0}
+                    aria-label="Move block up"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveBlock(index, 1)}
+                    disabled={index === note.blocks.length - 1}
+                    aria-label="Move block down"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteBlock(block.id)}
+                    aria-label="Delete block"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               )}
+
+              {block.type === 'text' &&
+                (mode === 'read' ? (
+                  <MarkdownView
+                    spans={block.spans}
+                    fontFamily={editorFontStack}
+                    fontSize={settings.editorFontSize}
+                    onToggleTaskLine={(lineIndex, nextChecked) => {
+                      const nextSpans = toggleTaskCheckboxInSpans(
+                        block.spans,
+                        lineIndex,
+                        nextChecked,
+                      );
+                      updateBlock(block.id, { ...block, spans: nextSpans }, false);
+                    }}
+                  />
+                ) : (
+                  <TextBlockEditor
+                    spans={block.spans}
+                    colorMap={colorMap}
+                    fontFamily={editorFontStack}
+                    fontSize={settings.editorFontSize}
+                    onChange={(nextSpans, coalesce) =>
+                      updateBlock(block.id, { ...block, spans: nextSpans }, coalesce)
+                    }
+                  />
+                ))}
 
               {block.type === 'box' && (() => {
                 const hex = block.backgroundColor.replace('#', '');
@@ -622,48 +886,55 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   boxTextColor = luminance < 0.5 ? '#f4f4f5' : '#1f1e1b';
                 }
                 return (
-                <div
-                  className="nx-item-enter p-4"
-                  style={{
-                    backgroundColor: block.backgroundColor,
-                    border: `1px solid ${block.borderColor}`,
-                    borderRadius: block.borderRadius,
-                    color: boxTextColor,
-                  }}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    {block.title && (
-                      <h3 className="text-sm font-semibold">{block.title}</h3>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setBoxPopup({ mode: 'edit', block })}
-                      className="ml-auto shrink-0 min-h-[44px] rounded-md px-3 py-2 text-xs font-medium opacity-85 hover:opacity-100 hover:bg-black/10 cursor-pointer"
-                    >
-                      Edit style
-                    </button>
-                  </div>
-                  <textarea
-                    value={block.text}
-                    onChange={(e) =>
-                      updateBlock(block.id, { ...block, text: e.target.value }, true)
-                    }
-                    rows={Math.max(2, block.text.split('\n').length)}
-                    placeholder="Write inside this box…"
-                    aria-label={block.title || 'Box text'}
-                    className="mt-1.5 w-full resize-none border-0 bg-transparent text-sm leading-relaxed outline-none"
+                  <div
+                    className="nx-item-enter p-4"
                     style={{
-                      fontFamily: editorFontStack,
-                      color: 'inherit',
+                      backgroundColor: block.backgroundColor,
+                      border: `1px solid ${block.borderColor}`,
+                      borderRadius: block.borderRadius,
+                      color: boxTextColor,
                     }}
-                  />
-                </div>
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      {block.title && <h3 className="text-sm font-semibold">{block.title}</h3>}
+                      {mode === 'edit' && (
+                        <button
+                          type="button"
+                          onClick={() => setBoxPopup({ mode: 'edit', block })}
+                          className="ml-auto shrink-0 min-h-[44px] rounded-md px-3 py-2 text-xs font-medium opacity-85 hover:bg-black/10 cursor-pointer"
+                        >
+                          Edit style
+                        </button>
+                      )}
+                    </div>
+                    {mode === 'read' ? (
+                      <div className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">
+                        {block.text}
+                      </div>
+                    ) : (
+                      <textarea
+                        value={block.text}
+                        onChange={(e) =>
+                          updateBlock(block.id, { ...block, text: e.target.value }, true)
+                        }
+                        rows={Math.max(2, block.text.split('\n').length)}
+                        placeholder="Write inside this box…"
+                        aria-label={block.title || 'Box text'}
+                        className="mt-1.5 w-full resize-none border-0 bg-transparent text-sm leading-relaxed outline-none"
+                        style={{
+                          fontFamily: editorFontStack,
+                          color: 'inherit',
+                        }}
+                      />
+                    )}
+                  </div>
                 );
               })()}
 
               {block.type === 'image' && (
                 <ImageBlockView
                   block={block}
+                  readOnly={mode === 'read'}
                   onChange={(updated) => updateBlock(block.id, updated, true)}
                 />
               )}
@@ -671,7 +942,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               {block.type === 'poster' && (
                 <Suspense
                   fallback={
-                    <div className="flex h-40 items-center justify-center rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] text-sm text-[var(--nx-text-muted)]">
+                    <div className="nx-surface-card flex h-40 items-center justify-center rounded-[var(--nx-radius)] text-sm text-[var(--nx-text-muted)]">
                       Loading poster…
                     </div>
                   }
@@ -704,7 +975,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           onChange={handleWallpaperFile}
         />
 
-        {/* Box Create / Edit Popup */}
+        {/* Modals */}
         {boxPopup && (
           <BoxPopup
             initial={boxPopup.block}
@@ -730,7 +1001,143 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             }}
           />
         )}
+
+        {folderModalOpen && (
+          <FolderPickerModal
+            note={note}
+            folders={folders}
+            onClose={() => setFolderModalOpen(false)}
+            onAssignFolder={async (noteId, fid) => {
+              commitNote((cur) => ({ ...cur, folderId: fid }));
+              await onAssignFolder(noteId, fid);
+            }}
+            onCreateFolder={onCreateFolder}
+          />
+        )}
+
+        {tagModalOpen && (
+          <TagEditorModal
+            note={note}
+            allTags={allTags}
+            onClose={() => setTagModalOpen(false)}
+            onSaveTags={async (noteId, nextTags) => {
+              commitNote((cur) => ({ ...cur, tags: nextTags }));
+              await onSaveTags(noteId, nextTags);
+            }}
+          />
+        )}
       </div>
+
+      {/* Keyboard-Docked Editor Toolbar (Edit mode only) */}
+      {mode === 'edit' && (
+        <div
+          aria-label="Editor tools"
+          className="nx-blur-bar fixed inset-x-0 z-30 border-t border-[var(--nx-border)] pt-2 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
+          style={{
+            bottom: bottomOffset,
+            paddingBottom: keyboardOpen ? 8 : 'max(var(--safe-bottom), 10px)',
+          }}
+        >
+          <div className="nx-scroll-x" onWheel={handleToolbarWheel}>
+            <div className="mx-auto flex w-max items-center gap-1.5 px-3">
+              {/* Block tools (Undo, Redo, Text, Box, Image, Poster, Wallpaper, Colors) */}
+              {visibleToolbar.map(renderBlockToolBtn)}
+
+              <span className="mx-1 h-6 w-px bg-[var(--nx-border)]" aria-hidden="true" />
+
+              {/* Markdown quick snippets */}
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('## ')}
+                aria-label="Insert heading"
+                className={dockBtnCls}
+              >
+                <Heading2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('**bold text**')}
+                aria-label="Insert bold"
+                className={dockBtnCls}
+              >
+                <Bold className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('*italic text*')}
+                aria-label="Insert italic"
+                className={dockBtnCls}
+              >
+                <Italic className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('- ')}
+                aria-label="Insert bullet list"
+                className={dockBtnCls}
+              >
+                <List className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('- [ ] ')}
+                aria-label="Insert task checkbox"
+                className={dockBtnCls}
+              >
+                <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('> ')}
+                aria-label="Insert quote"
+                className={dockBtnCls}
+              >
+                <Quote className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('```\ncode\n```')}
+                aria-label="Insert code block"
+                className={dockBtnCls}
+              >
+                <Code className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => insertMarkdownSnippet('[link text](https://example.com)')}
+                aria-label="Insert link"
+                className={dockBtnCls}
+              >
+                <LinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+
+              {markdownTemplates.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTemplatesOpen((v) => !v)}
+                  className={`${dockBtnCls} ${
+                    templatesOpen ? 'border-[var(--nx-accent)] text-[var(--nx-accent)]' : ''
+                  }`}
+                >
+                  <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Templates
+                </button>
+              )}
+
+              {note.wallpaper && (
+                <button
+                  type="button"
+                  onClick={() => commitNote((cur) => ({ ...cur, wallpaper: undefined }))}
+                  className={dockBtnCls}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  Clear wall
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
