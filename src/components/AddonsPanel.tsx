@@ -3,6 +3,7 @@ import {
   Blocks,
   BookOpen,
   Check,
+  ChevronDown,
   Copy,
   Download,
   Eye,
@@ -47,6 +48,7 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
   const [message, setMessage] = useState('');
   const [copied, setCopied] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [permissionModalAddon, setPermissionModalAddon] = useState<AddonRecord | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -175,29 +177,68 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
 
     const perms = addon.requestedPermissions ?? [];
     const isPreviewOpen = previewId === addon.id;
+    const isDetailsOpen = expandedId === addon.id;
+    const descIsLong = (addon.description?.length ?? 0) > 85 || perms.length > 0;
+    const permSummary =
+      perms.length === 0
+        ? 'No permissions'
+        : `${perms.length} permission${perms.length === 1 ? '' : 's'}`;
 
     return (
-      <li key={addon.id} className="p-4 space-y-3">
+      <li key={addon.id} className="p-4 space-y-2.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="text-sm font-semibold text-[var(--nx-text)]">{addon.name}</span>
-              <span className="text-xs text-[var(--nx-text-muted)] tabular-nums">
+              <span className="truncate max-w-full text-sm font-semibold text-[var(--nx-text)]">
+                {addon.name}
+              </span>
+              <span className="shrink-0 text-xs text-[var(--nx-text-muted)] tabular-nums">
                 v{addon.version}
                 {addon.builtIn ? ' · Built-in' : ' · Custom'}
               </span>
             </div>
             {addon.description && (
-              <p className="mt-0.5 text-xs leading-relaxed text-[var(--nx-text-muted)]">
+              <p
+                className={`mt-0.5 break-words text-xs leading-relaxed text-[var(--nx-text-muted)] ${
+                  isDetailsOpen ? '' : 'line-clamp-2'
+                }`}
+              >
                 {addon.description}
               </p>
             )}
-            <p className="mt-1 text-xs text-[var(--nx-text-muted)]">
-              {summaryParts.length > 0 ? summaryParts.join(' · ') : 'Extension package'}
-              {perms.length > 0
-                ? ` · Permissions: ${perms.join(', ')}`
-                : ' · No permissions required'}
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--nx-text-muted)]">
+              <span className="truncate max-w-full">
+                {summaryParts.length > 0 ? summaryParts.join(' · ') : 'Extension package'} · {permSummary}
+              </span>
+              {descIsLong && (
+                <button
+                  type="button"
+                  onClick={() => setExpandedId(isDetailsOpen ? null : addon.id)}
+                  className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[var(--nx-accent)] hover:underline cursor-pointer"
+                >
+                  <span>{isDetailsOpen ? 'Less' : 'Details'}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-150 ${isDetailsOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+            </div>
+            {isDetailsOpen && perms.length > 0 && (
+              <ul className="mt-2 space-y-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2 text-[11px] text-[var(--nx-text-muted)]">
+                {perms.map((perm) => {
+                  const meta = EXTENSION_PERMISSION_META[perm];
+                  return (
+                    <li key={perm} className="leading-snug">
+                      <span className="font-medium text-[var(--nx-text)]">
+                        {meta?.label ?? perm}
+                      </span>
+                      {meta?.detail ? ` — ${meta.detail}` : ''}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -438,63 +479,71 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
           </div>
 
           {/* 1. Making an Extension */}
-          <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2.5">
-            <h4 className="text-sm font-semibold">1. Making an extension</h4>
-            <ol className="list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
-              <li>
-                Create a JSON file with required fields:{' '}
-                <code className="font-mono text-[var(--nx-text)]">format: "notesxfast-addon"</code>,{' '}
-                <code className="font-mono text-[var(--nx-text)]">version: 1</code>, a unique slug{' '}
-                <code className="font-mono text-[var(--nx-text)]">id</code>, and a display{' '}
-                <code className="font-mono text-[var(--nx-text)]">name</code>.
-              </li>
-              <li>
-                Choose <code className="font-mono text-[var(--nx-text)]">kind: "widget"</code> (add{' '}
-                <code className="font-mono text-[var(--nx-text)]">widget: &#123; title, height, html &#125;</code>) or{' '}
-                <code className="font-mono text-[var(--nx-text)]">kind: "data"</code> to ship themes, quotes, poster templates, Markdown templates, or toolbar layouts with no scripts.
-              </li>
-              <li>
-                Keep widget HTML self-contained: use plain DOM helpers (<code className="font-mono">createElement</code> + <code className="font-mono">textContent</code>) and avoid external URLs, CDNs, or <code className="font-mono">eval()</code> — strict offline CSP blocks all network calls.
-              </li>
-              <li>
-                Declare only the permissions you need in <code className="font-mono text-[var(--nx-text)]">permissions: []</code>. Test immediately using the <strong className="font-medium text-[var(--nx-text)]">Preview</strong> button on the extension row.
-              </li>
-            </ol>
+          <details className="group rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-[var(--nx-text)]">
+              <span>1. Making an extension</span>
+              <ChevronDown className="h-4 w-4 text-[var(--nx-text-muted)] transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="mt-3 space-y-2.5">
+              <ol className="list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
+                <li>
+                  Create a JSON file with required fields:{' '}
+                  <code className="font-mono text-[var(--nx-text)]">format: "notesxfast-addon"</code>,{' '}
+                  <code className="font-mono text-[var(--nx-text)]">version: 1</code>, a unique slug{' '}
+                  <code className="font-mono text-[var(--nx-text)]">id</code>, and a display{' '}
+                  <code className="font-mono text-[var(--nx-text)]">name</code>.
+                </li>
+                <li>
+                  Choose <code className="font-mono text-[var(--nx-text)]">kind: "widget"</code> (add{' '}
+                  <code className="font-mono text-[var(--nx-text)]">widget: &#123; title, height, html &#125;</code>) or{' '}
+                  <code className="font-mono text-[var(--nx-text)]">kind: "data"</code> to ship themes, quotes, poster templates, Markdown templates, or toolbar layouts with no scripts.
+                </li>
+                <li>
+                  Keep widget HTML self-contained: use plain DOM helpers (<code className="font-mono">createElement</code> + <code className="font-mono">textContent</code>) and avoid external URLs, CDNs, or <code className="font-mono">eval()</code> — strict offline CSP blocks all network calls.
+                </li>
+                <li>
+                  Declare only the permissions you need in <code className="font-mono text-[var(--nx-text)]">permissions: []</code>. Test immediately using the <strong className="font-medium text-[var(--nx-text)]">Preview</strong> button on the extension row.
+                </li>
+              </ol>
 
-            <div className="overflow-x-auto pt-1">
-              <table className="w-full border-collapse text-left text-[11px]">
-                <thead>
-                  <tr className="border-b border-[var(--nx-border)] text-[var(--nx-text-muted)]">
-                    <th className="py-1.5 pr-3 font-semibold">Message / Permission</th>
-                    <th className="py-1.5 font-semibold">What it does</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--nx-border)]/70 text-[var(--nx-text-muted)]">
-                  <tr>
-                    <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">note:read</td>
-                    <td className="py-1.5">Post <code className="font-mono">nx:requestNote</code> to receive <code className="font-mono">&#123; type: 'nx:note', title, text &#125;</code>.</td>
-                  </tr>
-                  <tr>
-                    <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">note:insert</td>
-                    <td className="py-1.5">Post <code className="font-mono">&#123; type: 'nx:insertText', text &#125;</code> to insert Markdown or colored text into the active note.</td>
-                  </tr>
-                  <tr>
-                    <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">storage:widget</td>
-                    <td className="py-1.5">Save private offline state via <code className="font-mono">nx:storageGet</code> and <code className="font-mono">nx:storageSet</code> (reply arrives as <code className="font-mono">nx:storageValue</code>).</td>
-                  </tr>
-                  <tr>
-                    <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">nx:theme (automatic)</td>
-                    <td className="py-1.5">No permission needed. Sends <code className="font-mono">textColor</code>, <code className="font-mono">accent</code>, and <code className="font-mono">isDark</code> whenever theme changes.</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="overflow-x-auto pt-1">
+                <table className="w-full border-collapse text-left text-[11px]">
+                  <thead>
+                    <tr className="border-b border-[var(--nx-border)] text-[var(--nx-text-muted)]">
+                      <th className="py-1.5 pr-3 font-semibold">Message / Permission</th>
+                      <th className="py-1.5 font-semibold">What it does</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--nx-border)]/70 text-[var(--nx-text-muted)]">
+                    <tr>
+                      <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">note:read</td>
+                      <td className="py-1.5">Post <code className="font-mono">nx:requestNote</code> to receive <code className="font-mono">&#123; type: 'nx:note', title, text &#125;</code>.</td>
+                    </tr>
+                    <tr>
+                      <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">note:insert</td>
+                      <td className="py-1.5">Post <code className="font-mono">&#123; type: 'nx:insertText', text &#125;</code> to insert Markdown or colored text into the active note.</td>
+                    </tr>
+                    <tr>
+                      <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">storage:widget</td>
+                      <td className="py-1.5">Save private offline state via <code className="font-mono">nx:storageGet</code> and <code className="font-mono">nx:storageSet</code> (reply arrives as <code className="font-mono">nx:storageValue</code>).</td>
+                    </tr>
+                    <tr>
+                      <td className="py-1.5 pr-3 font-mono text-[var(--nx-text)]">nx:theme (automatic)</td>
+                      <td className="py-1.5">No permission needed. Sends <code className="font-mono">textColor</code>, <code className="font-mono">accent</code>, and <code className="font-mono">isDark</code> whenever theme changes.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          </details>
 
           {/* 2. Importing an Extension */}
-          <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2">
-            <h4 className="text-sm font-semibold">2. Importing an extension</h4>
-            <ol className="list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
+          <details className="group rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-[var(--nx-text)]">
+              <span>2. Importing an extension</span>
+              <ChevronDown className="h-4 w-4 text-[var(--nx-text-muted)] transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
               <li>
                 Tap <strong className="font-medium text-[var(--nx-text)]">Import extension</strong> at the top and select a <code className="font-mono">.json</code> manifest or a <code className="font-mono">.zip</code> archive containing <code className="font-mono">manifest.json</code> (plus optional local fonts/assets).
               </li>
@@ -508,12 +557,15 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
                 You can toggle any widget globally here in Settings, or override it <strong className="font-medium text-[var(--nx-text)]">Default / On / Off</strong> per note from the Extensions button inside the note header.
               </li>
             </ol>
-          </div>
+          </details>
 
           {/* 3. Exporting & Sharing */}
-          <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2">
-            <h4 className="text-sm font-semibold">3. Exporting &amp; sharing</h4>
-            <ol className="list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
+          <details className="group rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-[var(--nx-text)]">
+              <span>3. Exporting &amp; sharing</span>
+              <ChevronDown className="h-4 w-4 text-[var(--nx-text-muted)] transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-[var(--nx-text-muted)]">
               <li>
                 On any extension row (built-in or custom) in the <strong className="font-medium text-[var(--nx-text)]">Installed</strong> tab, click <strong className="font-medium text-[var(--nx-text)]">.json</strong> for a single portable manifest or <strong className="font-medium text-[var(--nx-text)]">.zip</strong> for a bundle with a <code className="font-mono">README.txt</code>.
               </li>
@@ -524,16 +576,17 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
                 Combine <code className="font-mono">themes</code>, <code className="font-mono">quotes</code>, <code className="font-mono">posterTemplates</code>, <code className="font-mono">markdownTemplates</code>, and <code className="font-mono">widget</code> inside one manifest to share a full offline pack.
               </li>
             </ol>
-          </div>
+          </details>
 
-          <div className="overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)]">
-            <div className="border-b border-[var(--nx-border)] px-3.5 py-2 text-[11px] font-medium text-[var(--nx-text-muted)]">
-              Starter widget example (my-greeting-widget.json)
-            </div>
-            <pre className="max-h-96 overflow-auto p-3.5 text-[11px] leading-relaxed text-[var(--nx-text)]" style={{ fontFamily: 'var(--nx-font-mono)' }}>
+          <details className="group overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)]">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-[11px] font-medium text-[var(--nx-text-muted)]">
+              <span>Starter widget example (my-greeting-widget.json)</span>
+              <ChevronDown className="h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <pre className="max-h-96 overflow-auto border-t border-[var(--nx-border)] p-3.5 text-[11px] leading-relaxed text-[var(--nx-text)]" style={{ fontFamily: 'var(--nx-font-mono)' }}>
               {STARTER_EXTENSION_EXAMPLE_JSON}
             </pre>
-          </div>
+          </details>
         </div>
       )}
 

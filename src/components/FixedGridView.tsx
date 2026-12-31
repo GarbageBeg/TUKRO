@@ -5,6 +5,7 @@ import {
   Box,
   Copy,
   GripVertical,
+  LayoutGrid,
   LayoutTemplate,
   Minus,
   Plus,
@@ -12,7 +13,11 @@ import {
   Type,
 } from 'lucide-react';
 import type { FixedGridConfig, NoteBlock } from '../types/document';
-import { FIXED_GRID_PRESETS, normalizeFixedGridBlocks } from '../core/gridLayout';
+import {
+  autoAlignFixedGridBlocks,
+  FIXED_GRID_PRESETS,
+  normalizeFixedGridBlocks,
+} from '../core/gridLayout';
 import { triggerHaptic } from '../core/haptics';
 
 interface FixedGridViewProps {
@@ -57,6 +62,16 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
     dx: number;
     dy: number;
   } | null>(null);
+  const [alignedNotice, setAlignedNotice] = useState(false);
+
+  const handleAutoAlign = () => {
+    if (normalizedBlocks.length === 0) return;
+    triggerHaptic('snap');
+    const aligned = autoAlignFixedGridBlocks(normalizedBlocks, cols, rows);
+    onBlocksChange(aligned);
+    setAlignedNotice(true);
+    window.setTimeout(() => setAlignedNotice(false), 1600);
+  };
 
   const adjustSpan = (blockId: string, field: 'colSpan' | 'rowSpan', delta: -1 | 1) => {
     triggerHaptic('tap');
@@ -256,6 +271,18 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
                 <Plus className="h-3.5 w-3.5" />
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={handleAutoAlign}
+              disabled={normalizedBlocks.length === 0}
+              aria-label="Auto-align boxes and posters to fill empty grid gaps"
+              title="Balance columns and fill empty gaps"
+              className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[var(--nx-accent)]/45 bg-[var(--nx-surface-alt)] px-2.5 text-xs font-semibold text-[var(--nx-accent)] hover:bg-[var(--nx-accent)] hover:text-[var(--nx-accent-contrast)] disabled:opacity-40 whitespace-nowrap cursor-pointer"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{alignedNotice ? 'Aligned' : 'Auto-align'}</span>
+            </button>
           </div>
         </div>
       )}

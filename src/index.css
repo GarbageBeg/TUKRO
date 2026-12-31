@@ -136,6 +136,12 @@ button:not(:disabled):active,
   border: 1px solid var(--nx-border);
   backdrop-filter: var(--nx-blur-filter);
   -webkit-backdrop-filter: var(--nx-blur-filter);
+  contain: layout style;
+}
+
+.nx-home-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 180px;
 }
 
 [data-note-surface="solid-paper"] .nx-surface-card {
@@ -146,23 +152,23 @@ button:not(:disabled):active,
   border-color: color-mix(in srgb, var(--nx-border) 80%, transparent);
 }
 [data-note-surface="frosted-glass"] .nx-surface-card {
-  background-color: color-mix(in srgb, var(--nx-surface) 64%, transparent);
-  border-color: color-mix(in srgb, #ffffff 34%, var(--nx-border) 66%);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  background-color: color-mix(in srgb, var(--nx-surface) 76%, transparent);
+  border-color: color-mix(in srgb, #ffffff 30%, var(--nx-border) 70%);
+  backdrop-filter: blur(8px) saturate(128%);
+  -webkit-backdrop-filter: blur(8px) saturate(128%);
 }
 [data-note-surface="crystal-clear"] .nx-surface-card {
-  background-color: color-mix(in srgb, var(--nx-surface) 32%, transparent);
-  border-color: color-mix(in srgb, #ffffff 42%, var(--nx-border) 58%);
-  backdrop-filter: blur(6px) brightness(1.03);
-  -webkit-backdrop-filter: blur(6px) brightness(1.03);
+  background-color: color-mix(in srgb, var(--nx-surface) 44%, transparent);
+  border-color: color-mix(in srgb, #ffffff 38%, var(--nx-border) 62%);
+  backdrop-filter: blur(4px) brightness(1.02);
+  -webkit-backdrop-filter: blur(4px) brightness(1.02);
 }
 [data-note-surface="smoked-glass"] .nx-surface-card {
-  background-color: color-mix(in srgb, #141416 56%, var(--nx-surface) 22%);
+  background-color: color-mix(in srgb, #141416 66%, var(--nx-surface) 22%);
   border-color: color-mix(in srgb, #ffffff 18%, transparent);
   color: #f4f4f5;
-  backdrop-filter: blur(16px) saturate(120%);
-  -webkit-backdrop-filter: blur(16px) saturate(120%);
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
 }
 [data-note-surface="satin-matte"] .nx-surface-card {
   background: linear-gradient(
@@ -236,10 +242,13 @@ button:not(:disabled):active,
 }
 
 /* Override blur when user picks an explicit blur preset (except "none") */
-[data-has-blur="true"] .nx-surface-card,
 [data-has-blur="true"] .nx-blur-bar {
   backdrop-filter: var(--nx-blur-filter) !important;
   -webkit-backdrop-filter: var(--nx-blur-filter) !important;
+}
+[data-has-blur="true"] .nx-surface-card {
+  backdrop-filter: var(--nx-blur-card-filter, var(--nx-blur-filter)) !important;
+  -webkit-backdrop-filter: var(--nx-blur-card-filter, var(--nx-blur-filter)) !important;
 }
 
 .nx-blur-bar {
@@ -511,10 +520,12 @@ button:not(:disabled):active,
 }
 
 [data-anim-style="blur-in"] .nx-view-enter,
-[data-anim-style="blur-in"] .nx-item-enter,
-[data-anim-style="blur-in"] .nx-popover-enter,
-[data-anim-style="blur-in"] .nx-tab-enter {
+[data-anim-style="blur-in"] .nx-popover-enter {
   animation-name: nxBlurDissolve;
+}
+[data-anim-style="blur-in"] .nx-item-enter,
+[data-anim-style="blur-in"] .nx-tab-enter {
+  animation-name: nxItemIn;
 }
 
 [data-anim-style="glide-left"] .nx-view-enter,
@@ -525,10 +536,12 @@ button:not(:disabled):active,
 }
 
 [data-anim-style="flip-in"] .nx-view-enter,
-[data-anim-style="flip-in"] .nx-item-enter,
-[data-anim-style="flip-in"] .nx-popover-enter,
-[data-anim-style="flip-in"] .nx-tab-enter {
+[data-anim-style="flip-in"] .nx-popover-enter {
   animation-name: nxEditorialTilt;
+}
+[data-anim-style="flip-in"] .nx-item-enter,
+[data-anim-style="flip-in"] .nx-tab-enter {
+  animation-name: nxFadeLift;
 }
 
 [data-anim-interactive="false"] .nx-press:not(:disabled):active,
@@ -540,6 +553,34 @@ button:not(:disabled):active,
 
 [data-anim-stagger="false"] .nx-item-enter {
   animation-delay: 0ms !important;
+}
+
+/* Performance mode: disables expensive blurs, heavy shadows, and bulk card animations */
+[data-performance-mode="true"] .nx-surface-card,
+[data-performance-mode="true"] .nx-blur-bar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+[data-performance-mode="true"][data-note-surface="frosted-glass"] .nx-surface-card,
+[data-performance-mode="true"][data-note-surface="crystal-clear"] .nx-surface-card {
+  background-color: color-mix(in srgb, var(--nx-surface) 92%, var(--nx-bg) 8%) !important;
+}
+[data-performance-mode="true"][data-note-surface="smoked-glass"] .nx-surface-card {
+  background-color: #1c1e24 !important;
+}
+[data-performance-mode="true"] .nx-item-enter,
+[data-performance-mode="true"] .nx-view-enter,
+[data-performance-mode="true"] .nx-dock-enter,
+[data-performance-mode="true"] .nx-tab-enter {
+  animation-duration: 120ms !important;
+  animation-delay: 0ms !important;
+  animation-name: nxBackdropFade !important;
+}
+[data-performance-mode="true"] .nx-card-lift:hover {
+  transform: none !important;
+}
+[data-performance-mode="true"] .nx-surface-card {
+  box-shadow: none !important;
 }
 
 :focus-visible {

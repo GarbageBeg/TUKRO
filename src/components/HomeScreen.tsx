@@ -31,7 +31,7 @@ import type {
   ThemeDefinition,
 } from '../types/settings';
 import { useBackHandler } from '../core/backStack';
-import { resolveFontStack } from '../core/constants';
+import { HOME_TOOLBAR_META, resolveFontStack } from '../core/constants';
 import { formatMonthHeading, formatShortDate, getMonthKey } from '../core/dates';
 import {
   collectNoteAllTags,
@@ -42,6 +42,7 @@ import {
 } from '../core/db';
 import { useMediaBlobUrl } from '../core/imageUtils';
 import { triggerHaptic } from '../core/haptics';
+import { HomeToolbarButtonIconView } from '../core/toolbarIcons';
 import { FolderPickerModal, ManageFoldersModal, TagEditorModal } from './FolderTagModals';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SwipeableNoteItem } from './SwipeableNoteItem';
@@ -155,7 +156,7 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
       className={viewMode === 'cards' ? 'h-full' : ''}
     >
       <article
-        className={`nx-item-enter nx-press nx-card-lift nx-surface-card group relative overflow-hidden focus-within:border-[var(--nx-accent)] ${
+        className={`nx-home-item nx-item-enter nx-press nx-card-lift nx-surface-card group relative overflow-hidden focus-within:border-[var(--nx-accent)] ${
           viewMode === 'cards' ? 'h-full' : ''
         }`}
         style={{
@@ -375,7 +376,7 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
       onTrigger={(action) => onSwipeAction(note, action)}
     >
       <article
-        className="nx-item-enter nx-press nx-card-lift nx-surface-card relative flex flex-col overflow-hidden focus-within:border-[var(--nx-accent)]"
+        className="nx-home-item nx-item-enter nx-press nx-card-lift nx-surface-card relative flex flex-col overflow-hidden focus-within:border-[var(--nx-accent)]"
         style={{
           borderRadius: g.cornerRadius,
           boxShadow: shadowStyle(g.shadow, isDark),
@@ -731,18 +732,87 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     [settings.toolbarHome],
   );
 
+  const tb = settings.toolbarHome;
+  const tbSize = tb.buttonSize ?? 'medium';
+  const tbShowLabels = tb.showLabels !== false;
+  const tbSurface = tb.surface ?? 'solid';
+  const tbOpacity = Math.min(100, Math.max(40, tb.opacity ?? 96));
+  const tbCompact = Boolean(tb.compactSpacing);
+  const tbRows = Math.min(3, Math.max(1, tb.rows ?? 1));
+  const tbCols = tb.columns ?? 'auto';
+  const tbItems = tb.items ?? {};
+  const tbIconCls = tbSize === 'compact' ? 'h-3.5 w-3.5' : tbSize === 'large' ? 'h-5 w-5' : 'h-4 w-4';
+  const tbGapCls = tbCompact ? 'gap-1' : isBottom ? 'gap-2' : 'gap-2.5';
+
+  const dockSurfaceStyle: React.CSSProperties =
+    tbSurface === 'minimal'
+      ? { backgroundColor: 'transparent', borderColor: 'transparent', boxShadow: 'none' }
+      : tbSurface === 'tinted'
+        ? {
+            backgroundColor: `color-mix(in srgb, var(--nx-surface-alt) ${tbOpacity}%, transparent)`,
+          }
+        : tbSurface === 'frosted'
+          ? {
+              backgroundColor: `color-mix(in srgb, var(--nx-bg) ${Math.min(82, tbOpacity)}%, transparent)`,
+            }
+          : {
+              backgroundColor: `color-mix(in srgb, var(--nx-bg) ${tbOpacity}%, transparent)`,
+            };
+
   const renderToolbarItem = (id: HomeToolbarItemId) => {
+    const custom = tbItems[id];
+    const defaultLabel = HOME_TOOLBAR_META[id]?.label ?? id;
+    const defaultShort = HOME_TOOLBAR_META[id]?.shortLabel ?? defaultLabel;
+
     const compactLabelCls = isSide
       ? 'text-[10px] leading-tight tracking-tight'
       : isBottom
-        ? 'text-[11px] leading-tight sm:text-sm'
-        : 'text-sm';
+        ? tbSize === 'compact'
+          ? 'text-[10px] leading-tight sm:text-xs'
+          : tbSize === 'large'
+            ? 'text-xs leading-tight sm:text-sm'
+            : 'text-[11px] leading-tight sm:text-sm'
+        : tbSize === 'compact'
+          ? 'text-xs'
+          : tbSize === 'large'
+            ? 'text-base'
+            : 'text-sm';
+
+    const sizePadCls = isSide
+      ? tbSize === 'compact'
+        ? 'min-h-[42px] px-1 py-1'
+        : tbSize === 'large'
+          ? 'min-h-[54px] px-1.5 py-2'
+          : 'min-h-[48px] px-1 py-1.5'
+      : isBottom
+        ? tbSize === 'compact'
+          ? 'min-h-[40px] px-2.5 py-1'
+          : tbSize === 'large'
+            ? 'min-h-[54px] px-4 py-2'
+            : 'min-h-[48px] px-3 py-1.5'
+        : tbSize === 'compact'
+          ? 'min-h-[38px] px-2.5 py-1.5'
+          : tbSize === 'large'
+            ? 'min-h-[50px] px-4 py-2.5'
+            : 'min-h-[44px] px-3.5 py-2';
 
     const btnBase = isSide
-      ? 'nx-press flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 rounded-[var(--nx-radius)] px-1 py-1.5 font-medium cursor-pointer select-none'
+      ? `nx-press flex w-full flex-col items-center justify-center gap-0.5 rounded-[var(--nx-radius)] font-medium cursor-pointer select-none ${sizePadCls}`
       : isBottom
-        ? 'nx-press flex min-h-[48px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-[var(--nx-radius)] px-3 py-1.5 font-medium whitespace-nowrap cursor-pointer select-none sm:flex-row sm:gap-2 sm:px-3.5'
-        : 'nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] px-3.5 py-2 font-medium whitespace-nowrap shrink-0 cursor-pointer select-none';
+        ? `nx-press flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-[var(--nx-radius)] font-medium whitespace-nowrap cursor-pointer select-none sm:flex-row sm:gap-2 ${sizePadCls}`
+        : `nx-press inline-flex items-center justify-center gap-2 rounded-[var(--nx-radius)] font-medium whitespace-nowrap shrink-0 cursor-pointer select-none ${sizePadCls}`;
+
+    const customStyle: React.CSSProperties = {
+      backgroundColor: custom?.bgColor || undefined,
+      color: custom?.textColor || undefined,
+      borderColor: custom?.borderColor || undefined,
+    };
+
+    const resolveLabel = (fallbackFull: string, fallbackShort: string) => {
+      if (!tbShowLabels) return '';
+      if (custom?.label !== undefined) return custom.label;
+      return isSide ? fallbackShort : fallbackFull;
+    };
 
     switch (id) {
       case 'newNote': {
@@ -750,40 +820,47 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           activeFolderFilter !== '__all__' && activeFolderFilter !== '__pinned__'
             ? activeFolderFilter
             : undefined;
+        const label = resolveLabel('New note', 'New');
         return (
           <button
             key={id}
             type="button"
             onClick={() => onCreateNote(defaultFolder)}
-            aria-label="New note"
-            className={`${btnBase} bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]`}
+            aria-label={defaultLabel}
+            title={defaultLabel}
+            style={customStyle}
+            className={`${btnBase} border border-transparent bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]`}
           >
-            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className={compactLabelCls}>{isSide ? 'New' : 'New note'}</span>
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && <span className={compactLabelCls}>{label}</span>}
           </button>
         );
       }
-      case 'daily':
+      case 'daily': {
+        const label = resolveLabel('Daily', 'Daily');
         return (
           <button
             key={id}
             type="button"
             onClick={onOpenDaily}
-            aria-label="Daily"
+            aria-label={defaultLabel}
+            title={defaultLabel}
+            style={customStyle}
             className={`${btnBase} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]`}
           >
-            <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className={compactLabelCls}>Daily</span>
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && <span className={compactLabelCls}>{label}</span>}
           </button>
         );
+      }
       case 'viewToggle': {
         const viewMeta: Record<HomeViewMode, { label: string; short: string; Icon: React.ComponentType<{ className?: string }> }> = {
           cards: { label: 'Cards', short: 'Cards', Icon: LayoutGrid },
           list: { label: 'List', short: 'List', Icon: List },
-          gallery: { label: 'Gallery', short: 'Gallery', Icon: Images },
+          gallery: { label: 'Gallery', short: 'Gal', Icon: Images },
         };
         const current = viewMeta[settings.homeView] ?? viewMeta.cards;
-        const CurrentIcon = current.Icon;
+        const label = resolveLabel(current.label, current.short.slice(0, 4));
         return (
           <button
             key={id}
@@ -793,56 +870,164 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             aria-haspopup="menu"
             aria-expanded={viewMenuOpen}
             aria-label={`View mode: ${current.label}. Tap to switch`}
+            title={`View mode: ${current.label}`}
+            style={{
+              ...customStyle,
+              borderColor: viewMenuOpen ? 'var(--nx-accent)' : custom?.borderColor || undefined,
+            }}
             className={`${btnBase} border ${
               viewMenuOpen
                 ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
                 : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]'
             }`}
           >
-            <CurrentIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className={`inline-flex items-center gap-0.5 ${compactLabelCls}`}>
-              {isSide ? current.short.slice(0, 4) : current.label}
-              {!isSide && (
-                <ChevronDown
-                  className={`h-3.5 w-3.5 shrink-0 nx-transition ${viewMenuOpen ? 'rotate-180' : ''}`}
-                  aria-hidden="true"
-                />
-              )}
-            </span>
+            <HomeToolbarButtonIconView
+              itemId={id}
+              custom={custom}
+              iconClass={tbIconCls}
+              fallbackIcon={current.Icon}
+            />
+            {label && (
+              <span className={`inline-flex items-center gap-0.5 ${compactLabelCls}`}>
+                {label}
+                {!isSide && (
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 shrink-0 nx-transition ${viewMenuOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </span>
+            )}
           </button>
         );
       }
-      case 'search':
+      case 'search': {
+        const label = resolveLabel('Search', 'Search');
         return (
           <button
             key={id}
             type="button"
             onClick={() => setSearchOpen((v) => !v)}
             aria-label="Search notes"
+            title="Search notes"
             aria-expanded={searchOpen}
+            style={{
+              ...customStyle,
+              borderColor: searchOpen ? 'var(--nx-accent)' : custom?.borderColor || undefined,
+            }}
             className={`${btnBase} border ${
               searchOpen
                 ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
                 : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]'
             }`}
           >
-            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className={compactLabelCls}>Search</span>
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && <span className={compactLabelCls}>{label}</span>}
           </button>
         );
-      case 'settings':
+      }
+      case 'quickCapture': {
+        if (!onOpenScratchpad) return null;
+        const label = resolveLabel('Quick note', 'Quick');
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              onOpenScratchpad();
+            }}
+            aria-label="Quick scratchpad"
+            title="Quick scratchpad"
+            style={customStyle}
+            className={`${btnBase} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]`}
+          >
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && <span className={compactLabelCls}>{label}</span>}
+          </button>
+        );
+      }
+      case 'templates': {
+        if (!onOpenTemplates) return null;
+        const label = resolveLabel('Templates', 'Tpls');
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              onOpenTemplates();
+            }}
+            aria-label="Note templates"
+            title="Note templates"
+            style={customStyle}
+            className={`${btnBase} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]`}
+          >
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && <span className={compactLabelCls}>{label}</span>}
+          </button>
+        );
+      }
+      case 'trash': {
+        if (!onOpenTrash) return null;
+        const countSuffix = trashedCount > 0 ? ` (${trashedCount})` : '';
+        const label = resolveLabel(`Trash${countSuffix}`, trashedCount > 0 ? `${trashedCount}` : 'Trash');
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              onOpenTrash();
+            }}
+            aria-label={`Trash bin${countSuffix}`}
+            title={`Trash bin${countSuffix}`}
+            style={customStyle}
+            className={`${btnBase} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]`}
+          >
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && <span className={`${compactLabelCls} tabular-nums`}>{label}</span>}
+          </button>
+        );
+      }
+      case 'lockVault': {
+        if (!onLockVault || !hasPinVault || !isVaultUnlocked) return null;
+        const label = resolveLabel('Lock vault', defaultShort);
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              onLockVault();
+            }}
+            aria-label="Lock private vault"
+            title="Lock private vault"
+            style={customStyle}
+            className={`${btnBase} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]`}
+          >
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && <span className={compactLabelCls}>{label}</span>}
+          </button>
+        );
+      }
+      case 'settings': {
+        const label = resolveLabel('Settings', 'Prefs');
         return (
           <button
             key={id}
             type="button"
             onClick={onOpenSettings}
-            aria-label="Settings"
+            aria-label={defaultLabel}
+            title={defaultLabel}
+            style={customStyle}
             className={`${btnBase} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]`}
           >
-            <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className={compactLabelCls}>{isSide ? 'Prefs' : 'Settings'}</span>
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && <span className={compactLabelCls}>{label}</span>}
           </button>
         );
+      }
       default:
         return null;
     }
@@ -1020,9 +1205,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Top Home Toolbar */}
         {dockPos === 'top' && (
-          <div className="nx-dock-enter mt-5 flex flex-wrap items-center gap-2.5">
-            {visibleToolbar.map(renderToolbarItem)}
-            <PWAInstallButton />
+          <div
+            className={`nx-dock-enter mt-5 rounded-[var(--nx-radius)] ${
+              tbSurface === 'minimal' ? 'p-0' : 'border border-[var(--nx-border)] p-2'
+            } ${tbSurface === 'frosted' ? 'nx-blur-bar' : ''}`}
+            style={dockSurfaceStyle}
+          >
+            <div
+              className={
+                typeof tbCols === 'number'
+                  ? `grid items-stretch ${tbGapCls}`
+                  : tbRows > 1
+                    ? `grid w-max grid-flow-col auto-cols-max items-center ${tbGapCls}`
+                    : `flex flex-wrap items-center ${tbGapCls}`
+              }
+              style={
+                typeof tbCols === 'number'
+                  ? { gridTemplateColumns: `repeat(${tbCols}, minmax(0, 1fr))` }
+                  : tbRows > 1
+                    ? { gridTemplateRows: `repeat(${tbRows}, auto)` }
+                    : undefined
+              }
+            >
+              {visibleToolbar.map(renderToolbarItem)}
+              <PWAInstallButton />
+            </div>
           </div>
         )}
 
@@ -1340,8 +1547,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {isBottom && (
         <nav
           aria-label="Home screen actions"
-          className="nx-dock-enter nx-blur-bar fixed inset-x-0 bottom-0 z-30 w-full border-t border-[var(--nx-border)] pt-2 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
-          style={{ paddingBottom: 'max(var(--safe-bottom), 10px)' }}
+          className={`nx-dock-enter fixed inset-x-0 bottom-0 z-30 w-full border-t border-[var(--nx-border)] pt-2 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] ${
+            tbSurface === 'frosted' ? 'nx-blur-bar' : ''
+          }`}
+          style={{ ...dockSurfaceStyle, paddingBottom: 'max(var(--safe-bottom), 10px)' }}
         >
           <div
             className="nx-scroll-x"
@@ -1350,7 +1559,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               if (viewMenuOpen) setViewMenuOpen(false);
             }}
           >
-            <div className="mx-auto flex w-max items-center justify-start gap-2 px-3">
+            <div
+              className={`mx-auto ${
+                typeof tbCols === 'number'
+                  ? `grid max-w-3xl px-3 ${tbGapCls}`
+                  : tbRows > 1
+                    ? `grid w-max grid-flow-col auto-cols-max px-3 ${tbGapCls}`
+                    : `flex w-max items-center justify-start px-3 ${tbGapCls}`
+              }`}
+              style={
+                typeof tbCols === 'number'
+                  ? { gridTemplateColumns: `repeat(${tbCols}, minmax(0, 1fr))` }
+                  : tbRows > 1
+                    ? { gridTemplateRows: `repeat(${tbRows}, auto)` }
+                    : undefined
+              }
+            >
               {visibleToolbar.map(renderToolbarItem)}
               <PWAInstallButton />
             </div>
@@ -1362,10 +1586,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {isSide && (
         <nav
           aria-label="Home screen actions"
-          className={`nx-dock-enter nx-blur-bar fixed top-0 bottom-0 z-30 flex w-[68px] flex-col items-center gap-2 overflow-y-auto border-[var(--nx-border)] px-1.5 sm:w-[84px] sm:px-2 ${
+          className={`nx-dock-enter fixed top-0 bottom-0 z-30 flex w-[68px] flex-col items-center overflow-y-auto border-[var(--nx-border)] px-1.5 sm:w-[84px] sm:px-2 ${tbGapCls} ${
             dockPos === 'left' ? 'left-0 border-r' : 'right-0 border-l'
-          }`}
+          } ${tbSurface === 'frosted' ? 'nx-blur-bar' : ''}`}
           style={{
+            ...dockSurfaceStyle,
             paddingTop: 'max(var(--safe-top), 14px)',
             paddingBottom: 'max(var(--safe-bottom), 14px)',
             paddingLeft: dockPos === 'left' ? 'max(var(--safe-left), 6px)' : undefined,

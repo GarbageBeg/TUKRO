@@ -66,7 +66,13 @@ export type HomeToolbarItemId =
   | 'daily'
   | 'viewToggle'
   | 'search'
+  | 'quickCapture'
+  | 'templates'
+  | 'trash'
+  | 'lockVault'
   | 'settings';
+
+export type HomeToolbarSurface = 'solid' | 'tinted' | 'frosted' | 'minimal';
 
 export type EditorToolbarItemId =
   | 'undo'
@@ -207,6 +213,10 @@ export interface ToolbarConfig<T extends string> {
   columns?: 'auto' | number;
   buttonSize?: ToolbarButtonSize;
   compressed?: boolean;
+  showLabels?: boolean;
+  surface?: HomeToolbarSurface;
+  opacity?: number;
+  compactSpacing?: boolean;
   items?: Partial<Record<T, ToolbarButtonStyle>>;
 }
 
@@ -242,6 +252,8 @@ export interface AppSettings {
   editorFont: string;
   editorFontSize: number;
   immersiveMode: boolean;
+  performanceMode?: boolean;
+  keepKeyboardOpen?: boolean;
   hapticsEnabled?: boolean;
   hapticStrength?: HapticStrength;
   readerTypography?: import('./document').ReaderTypographyConfig;

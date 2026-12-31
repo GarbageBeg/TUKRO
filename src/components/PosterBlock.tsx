@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -93,30 +93,72 @@ function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
 
-function computeAdaptedTextSize(
+function computeAdaptivePanelMetrics(
   baseSize: number,
+  basePanelWidth: number,
   text: string,
+  title: string,
   panelSide: PosterPanelSide,
   inGrid: boolean,
   autoAdapt: boolean,
-): number {
-  if (!autoAdapt) return baseSize;
-  const len = text.trim().length;
-  const lines = text.split('\n').length;
-  let scale = 1;
-
-  if (inGrid) {
-    scale *= 0.9;
+  hasImage: boolean,
+): { fontSize: number; panelSharePct: number; estimatedLines: number } {
+  const safeBaseShare = clamp(basePanelWidth || 40, 22, 72);
+  if (!autoAdapt) {
+    return { fontSize: baseSize, panelSharePct: safeBaseShare, estimatedLines: 4 };
   }
-  if (panelSide === 'top' || panelSide === 'bottom') {
-    if (len > 220 || lines > 6) scale *= 0.82;
-    else if (len > 120 || lines > 3) scale *= 0.9;
+
+  const combined = `${title ? `${title}\n` : ''}${text}`.trim();
+  const len = combined.length;
+  const paragraphs = combined ? combined.split('\n') : [''];
+  const isVertical = panelSide === 'top' || panelSide === 'bottom';
+  // Estimate wrapped lines conservatively for phone/grid widths
+  const charsPerLine = isVertical ? (inGrid ? 28 : 48) : inGrid ? 20 : 30;
+  const estimatedLines = Math.max(
+    1,
+    paragraphs.reduce((sum, p) => sum + Math.max(1, Math.ceil(p.length / charsPerLine)), 0),
+  );
+
+  // Smooth continuous panel share growth: compact for short notes, generous for long copy
+  let targetShare = safeBaseShare;
+  if (!hasImage) {
+    targetShare = isVertical ? clamp(24 + estimatedLines * 6.5, 28, 72) : clamp(38 + estimatedLines * 3.2, 42, 72);
+  } else if (isVertical) {
+    // Vertical top/bottom split: smoothly grow from compact caption to comfortable reading pane
+    const densityFactor = clamp((len - 20) / 260, 0, 1);
+    const lineFactor = clamp((estimatedLines - 1) / 8, 0, 1);
+    const pressure = Math.max(densityFactor, lineFactor);
+    targetShare = Math.round(clamp(22 + pressure * 44, 22, 68));
   } else {
-    if (len > 260 || lines > 8) scale *= 0.84;
-    else if (len > 160 || lines > 5) scale *= 0.92;
+    // Horizontal left/right split: grow from compact sidebar up to 64%
+    const densityFactor = clamp((len - 30) / 300, 0, 1);
+    const lineFactor = clamp((estimatedLines - 2) / 10, 0, 1);
+    const pressure = Math.max(densityFactor, lineFactor);
+    targetShare = Math.round(clamp(Math.min(safeBaseShare, 32) + pressure * 32, 28, 64));
   }
 
-  return clamp(Math.round(baseSize * scale), 12, baseSize);
+  // Smooth continuous font scaling paired with panel growth
+  let scale = inGrid ? 0.92 : 1;
+  if (len > 0 && len <= 26 && estimatedLines <= 2 && !inGrid) {
+    scale *= 1.06;
+  } else if (len > 40 || estimatedLines > 2) {
+    const shrinkPressure = clamp(
+      Math.max((len - 40) / 420, (estimatedLines - 2) / 14),
+      0,
+      1,
+    );
+    scale *= 1 - shrinkPressure * (isVertical ? 0.28 : 0.26);
+  }
+
+  const minReadable = inGrid ? 11 : 12;
+  const maxAllowed = Math.max(baseSize, Math.round(baseSize * 1.08));
+  const fontSize = clamp(Math.round(baseSize * scale), minReadable, maxAllowed);
+
+  return {
+    fontSize,
+    panelSharePct: targetShare,
+    estimatedLines,
+  };
 }
 
 export const PosterBlock: React.FC<PosterBlockProps> = ({
@@ -151,6 +193,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   const fileRef = useRef<HTMLInputElement>(null);
   const textureFileRef = useRef<HTMLInputElement>(null);
   const imageFrameRef = useRef<HTMLDivElement>(null);
+  const inlineTextareaRef = useRef<HTMLTextAreaElement>(null);
   const panRef = useRef<{
     startX: number;
     startY: number;
@@ -180,17 +223,29 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   const posterTags = block.tags ?? [];
   const tagSuggestions = allTags.filter((t) => !posterTags.includes(t)).slice(0, 10);
 
-  const adaptedFontSize = useMemo(
+  const adaptiveMetrics = useMemo(
     () =>
-      computeAdaptedTextSize(
+      computeAdaptivePanelMetrics(
         block.textSize,
-        `${block.title ? `${block.title}\n` : ''}${block.text}`,
+        block.panelWidth,
+        block.text,
+        block.title ?? '',
         block.panelSide,
         inGrid,
         autoAdapt,
+        Boolean(imageUrl),
       ),
-    [autoAdapt, block.panelSide, block.text, block.textSize, block.title, inGrid],
+    [autoAdapt, block.panelSide, block.panelWidth, block.text, block.textSize, block.title, imageUrl, inGrid],
   );
+  const adaptedFontSize = adaptiveMetrics.fontSize;
+  const adaptedPanelShare = adaptiveMetrics.panelSharePct;
+
+  useEffect(() => {
+    const el = inlineTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, 36)}px`;
+  }, [block.text, adaptedFontSize, adaptedPanelShare, block.panelSide, inGrid]);
 
   const longPress = useLongPress({
     enabled: !readOnly && !studioOpen,
@@ -533,13 +588,15 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
     const sidePanel = (
       <div
-        className={`relative flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden ${
-          useAutoVerticalPanel ? 'max-h-[58%]' : ''
+        className={`relative flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden transition-[flex-basis,max-height] duration-150 ease-out ${
+          useAutoVerticalPanel ? (inGrid && !forceStage ? 'max-h-[72%]' : 'max-h-[78%]') : ''
         }`}
         style={{
           backgroundColor: block.panelBackgroundColor,
           color: block.textColor,
-          flexBasis: useAutoVerticalPanel ? 'auto' : `${block.panelWidth}%`,
+          flexBasis: useAutoVerticalPanel
+            ? 'auto'
+            : `${autoAdapt ? adaptedPanelShare : block.panelWidth}%`,
           borderLeft: block.panelSide === 'right' ? `1px solid ${block.borderColor}` : 'none',
           borderRight: block.panelSide === 'left' ? `1px solid ${block.borderColor}` : 'none',
           borderTop: block.panelSide === 'bottom' ? `1px solid ${block.borderColor}` : 'none',
@@ -557,8 +614,8 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
           className={`relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto ${
             useAutoVerticalPanel
               ? inGrid && !forceStage
-                ? 'px-3 py-2.5'
-                : 'px-4 py-3.5 sm:px-5 sm:py-4'
+                ? 'px-3 py-2'
+                : 'px-4 py-3 sm:px-5 sm:py-4'
               : inGrid && !forceStage
                 ? 'p-2.5 sm:p-3.5'
                 : 'p-4 sm:p-5'
@@ -591,12 +648,17 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
               </div>
             ) : (
               <textarea
+                ref={forceStage ? undefined : inlineTextareaRef}
                 value={block.text}
                 onChange={(e) => patchBlock({ text: e.target.value })}
                 placeholder="Write poster text…"
-                rows={useAutoVerticalPanel ? Math.min(5, Math.max(1, block.text.split('\n').length)) : 4}
+                rows={
+                  autoAdapt
+                    ? Math.min(10, Math.max(1, adaptiveMetrics.estimatedLines))
+                    : 4
+                }
                 aria-label="Poster text"
-                className="w-full flex-1 resize-none border-0 bg-transparent outline-none focus:outline-none leading-relaxed"
+                className="w-full flex-1 resize-none overflow-hidden border-0 bg-transparent outline-none focus:outline-none leading-relaxed"
                 style={{
                   fontFamily: fontStack,
                   fontSize: adaptedFontSize,
@@ -622,7 +684,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
     );
 
     const panelFirst = block.panelSide === 'left' || block.panelSide === 'top';
-    const useMinHeight = useAutoVerticalPanel && !inGrid && block.height === undefined && !forceStage;
+    const useMinHeight = autoAdapt && !inGrid && block.height === undefined && !forceStage;
 
     return (
       <div

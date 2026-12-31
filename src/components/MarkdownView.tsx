@@ -718,15 +718,23 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
         const checked = tMatch[2].toLowerCase() === 'x';
         const lineIdx = i;
         items.push(
-          <li key={`task-${lineIdx}`} className="list-none" style={{ paddingLeft: indentPx }}>
-            <label className="flex min-h-[44px] items-center gap-3 rounded-md px-2 py-1 cursor-pointer active:bg-[var(--nx-surface-alt)]/60">
+          <li
+            key={`task-${lineIdx}`}
+            className="min-w-0 list-none"
+            style={{ paddingLeft: indentPx }}
+          >
+            <label className="relative z-10 flex min-h-[44px] w-full min-w-0 items-start gap-3 rounded-md px-2 py-2 cursor-pointer active:bg-[var(--nx-surface-alt)]/60">
               <input
                 type="checkbox"
                 checked={checked}
                 onChange={() => onToggleTaskLine?.(lineIdx, !checked)}
-                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)] cursor-pointer"
+                className="relative z-10 mt-0.5 h-5 w-5 shrink-0 accent-[var(--nx-accent)] cursor-pointer"
               />
-              <span className={checked ? 'line-through opacity-60' : ''}>
+              <span
+                className={`relative z-10 min-w-0 flex-1 whitespace-normal break-words leading-relaxed ${
+                  checked ? 'line-through opacity-60' : ''
+                }`}
+              >
                 {renderColoredLine(lines[lineIdx], `tk-${lineIdx}`, ctx, /^\s*[-*]\s\[([ xX])\]\s/)}
               </span>
             </label>
@@ -735,7 +743,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
         i++;
       }
       elements.push(
-        <ul key={`tasks-${start}`} className="my-2 space-y-0.5 pl-0">
+        <ul key={`tasks-${start}`} className="relative z-10 my-2 min-w-0 space-y-0.5 pl-0">
           {items}
         </ul>,
       );

@@ -11,6 +11,7 @@ import type {
   AppSettings,
   CustomFontRecord,
   EditorToolbarItemId,
+  HomeToolbarItemId,
   MediaBlobRecord,
   PosterTemplate,
   QuoteItem,
@@ -29,7 +30,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_THEMES,
 } from './defaults';
-import { EDITOR_TOOLBAR_META } from './constants';
+import { EDITOR_TOOLBAR_META, HOME_TOOLBAR_META } from './constants';
 import { createId } from './dates';
 import { blurOptionsFromPreset } from './surfaces';
 
@@ -202,10 +203,37 @@ export async function ensureDbReady(): Promise<AppSettings> {
       list: { ...DEFAULT_SETTINGS.list, ...existingSettings.list },
       gallery: { ...DEFAULT_SETTINGS.gallery, ...existingSettings.gallery },
       titleBar: { ...DEFAULT_SETTINGS.titleBar, ...existingSettings.titleBar },
-      toolbarHome: {
-        ...DEFAULT_SETTINGS.toolbarHome,
-        ...existingSettings.toolbarHome,
-      },
+      toolbarHome: (() => {
+        const merged = {
+          ...DEFAULT_SETTINGS.toolbarHome,
+          ...existingSettings.toolbarHome,
+        };
+        const allHomeIds = Object.keys(HOME_TOOLBAR_META) as HomeToolbarItemId[];
+        const validOrder = merged.order.filter((id) => allHomeIds.includes(id));
+        const missing = allHomeIds.filter((id) => !validOrder.includes(id));
+        const mergedHidden = Array.from(
+          new Set([
+            ...merged.hidden.filter((id) => allHomeIds.includes(id)),
+            // Keep newly introduced optional shortcuts hidden until enabled in Home Bar Studio
+            ...missing.filter((id) =>
+              ['quickCapture', 'templates', 'trash', 'lockVault'].includes(id),
+            ),
+          ]),
+        );
+        return {
+          ...merged,
+          order: [...validOrder, ...missing],
+          hidden: mergedHidden,
+          rows: merged.rows ?? 1,
+          columns: merged.columns ?? 'auto',
+          buttonSize: merged.buttonSize ?? 'medium',
+          showLabels: merged.showLabels ?? true,
+          surface: merged.surface ?? 'solid',
+          opacity: merged.opacity ?? 96,
+          compactSpacing: merged.compactSpacing ?? false,
+          items: merged.items ?? {},
+        };
+      })(),
       toolbarEditor: (() => {
         const merged = {
           ...DEFAULT_SETTINGS.toolbarEditor,
@@ -229,6 +257,8 @@ export async function ensureDbReady(): Promise<AppSettings> {
         : DEFAULT_SETTINGS.wallpaperEffects,
       quotes: { ...DEFAULT_SETTINGS.quotes, ...existingSettings.quotes },
       animation: { ...DEFAULT_SETTINGS.animation, ...existingSettings.animation },
+      performanceMode: existingSettings.performanceMode ?? DEFAULT_SETTINGS.performanceMode,
+      keepKeyboardOpen: existingSettings.keepKeyboardOpen ?? DEFAULT_SETTINGS.keepKeyboardOpen,
       hapticsEnabled: existingSettings.hapticsEnabled ?? DEFAULT_SETTINGS.hapticsEnabled,
       hapticStrength: existingSettings.hapticStrength ?? DEFAULT_SETTINGS.hapticStrength,
       readerTypography: existingSettings.readerTypography

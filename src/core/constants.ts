@@ -45,12 +45,16 @@ export const BUILTIN_COLOR_NAMES: Record<string, string> = {
   white: '#ffffff',
 };
 
-export const HOME_TOOLBAR_META: Record<HomeToolbarItemId, { label: string }> = {
-  newNote: { label: 'New note' },
-  daily: { label: 'Daily' },
-  viewToggle: { label: 'Cards / List / Gallery' },
-  search: { label: 'Search' },
-  settings: { label: 'Settings' },
+export const HOME_TOOLBAR_META: Record<HomeToolbarItemId, { label: string; shortLabel: string }> = {
+  newNote: { label: 'New note', shortLabel: 'New' },
+  daily: { label: 'Daily', shortLabel: 'Daily' },
+  viewToggle: { label: 'View mode', shortLabel: 'View' },
+  search: { label: 'Search', shortLabel: 'Search' },
+  quickCapture: { label: 'Quick note', shortLabel: 'Quick' },
+  templates: { label: 'Templates', shortLabel: 'Tpls' },
+  trash: { label: 'Trash bin', shortLabel: 'Trash' },
+  lockVault: { label: 'Lock vault', shortLabel: 'Lock' },
+  settings: { label: 'Settings', shortLabel: 'Prefs' },
 };
 
 export const EDITOR_TOOLBAR_META: Record<EditorToolbarItemId, { label: string }> = {

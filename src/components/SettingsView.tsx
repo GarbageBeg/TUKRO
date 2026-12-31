@@ -1903,6 +1903,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </label>
               </div>
+              <div className={`${cardBg} flex items-center justify-between gap-4`}>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[var(--nx-text)]">
+                    Keep keyboard always visible
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Prevents toolbar formatting buttons from dismissing your on-screen keyboard while typing in Edit mode.
+                  </p>
+                </div>
+                <label className="inline-flex min-h-[44px] shrink-0 items-center gap-2 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.keepKeyboardOpen)}
+                    onChange={(e) => onUpdateSettings({ keepKeyboardOpen: e.target.checked })}
+                    className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                  />
+                  <span>{settings.keepKeyboardOpen ? 'On' : 'Off'}</span>
+                </label>
+              </div>
               <p className="text-xs text-[var(--nx-text-muted)] leading-relaxed">
                 Notes autosave to IndexedDB ~500 ms after your last edit. Use Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) for grouped undo and redo.
               </p>
@@ -1994,6 +2013,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 homeConfig={settings.toolbarHome}
                 editorConfig={settings.toolbarEditor}
                 addonLayouts={toolbarLayouts}
+                homePosition={settings.homeToolbarPosition ?? 'top'}
+                onChangeHomePosition={(homeToolbarPosition) =>
+                  onUpdateSettings({ homeToolbarPosition })
+                }
                 onChangeHome={(toolbarHome) => onUpdateSettings({ toolbarHome })}
                 onChangeEditor={(toolbarEditor) => onUpdateSettings({ toolbarEditor })}
               />
@@ -2020,6 +2043,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
                   Applies across page transitions, note cards, popovers, accordions, and buttons.
                 </p>
+              </div>
+
+              <div className={`${cardBg} flex items-center justify-between gap-4`}>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[var(--nx-text)]">
+                    Performance mode
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Flattens card glass blurs, pauses ambient wallpaper animations, and simplifies card reveals for smoother scrolling on any device.
+                  </p>
+                </div>
+                <label className="inline-flex min-h-[44px] shrink-0 items-center gap-2 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.performanceMode)}
+                    onChange={(e) => onUpdateSettings({ performanceMode: e.target.checked })}
+                    className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                  />
+                  <span>{settings.performanceMode ? 'On' : 'Off'}</span>
+                </label>
               </div>
 
               <div className={`${cardBg} space-y-5`}>

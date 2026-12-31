@@ -7,6 +7,7 @@ import {
   Bookmark,
   Box,
   Calendar,
+  CalendarDays,
   Camera,
   CheckSquare,
   Code,
@@ -22,10 +23,12 @@ import {
   Image as ImageIcon,
   Italic,
   Layers,
+  LayoutGrid,
   LayoutTemplate,
   Lightbulb,
   Link as LinkIcon,
   List,
+  Lock,
   MessageSquareWarning,
   Moon,
   Music,
@@ -33,10 +36,13 @@ import {
   Paperclip,
   PenTool,
   Pin,
+  Plus,
   Quote,
   Redo2,
   Rocket,
   Scissors,
+  Search,
+  Settings,
   Sigma,
   Sparkles,
   SquareSigma,
@@ -44,13 +50,18 @@ import {
   Sun,
   Tag,
   Terminal,
+  Trash2,
   Type,
   Undo2,
   Wallpaper,
   Wand2,
   Zap,
 } from 'lucide-react';
-import type { EditorToolbarItemId, ToolbarButtonStyle } from '../types/settings';
+import type {
+  EditorToolbarItemId,
+  HomeToolbarItemId,
+  ToolbarButtonStyle,
+} from '../types/settings';
 import { useMediaBlobUrl } from './imageUtils';
 
 export const PRESET_TOOLBAR_ICONS: {
@@ -176,5 +187,63 @@ export const ToolbarButtonIconView: React.FC<{
   }
 
   const DefaultIcon = DEFAULT_EDITOR_ICONS[itemId] ?? Type;
+  return <DefaultIcon className={`${iconClass} shrink-0`} aria-hidden="true" />;
+};
+
+const DEFAULT_HOME_ICONS: Record<
+  HomeToolbarItemId,
+  React.ComponentType<{ className?: string }>
+> = {
+  newNote: Plus,
+  daily: CalendarDays,
+  viewToggle: LayoutGrid,
+  search: Search,
+  quickCapture: Zap,
+  templates: LayoutTemplate,
+  trash: Trash2,
+  lockVault: Lock,
+  settings: Settings,
+};
+
+export const HomeToolbarButtonIconView: React.FC<{
+  itemId: HomeToolbarItemId;
+  custom?: ToolbarButtonStyle;
+  iconClass?: string;
+  fallbackIcon?: React.ComponentType<{ className?: string }>;
+}> = ({ itemId, custom, iconClass = 'h-4 w-4', fallbackIcon }) => {
+  const imageBlobId = custom?.iconType === 'image' ? custom.iconValue : undefined;
+  const imageUrl = useMediaBlobUrl(imageBlobId);
+
+  if (custom?.iconType === 'image' && imageUrl) {
+    return (
+      <img
+        src={imageUrl}
+        alt=""
+        aria-hidden="true"
+        className={`${iconClass} shrink-0 rounded-sm object-contain`}
+      />
+    );
+  }
+
+  if (custom?.iconType === 'emoji' && custom.iconValue?.trim()) {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex shrink-0 items-center justify-center leading-none"
+        style={{ fontSize: '1.05em' }}
+      >
+        {custom.iconValue.trim().slice(0, 4)}
+      </span>
+    );
+  }
+
+  if (custom?.iconType === 'preset' && custom.iconValue) {
+    const PresetIcon = PRESET_ICON_MAP.get(custom.iconValue);
+    if (PresetIcon) {
+      return <PresetIcon className={`${iconClass} shrink-0`} aria-hidden="true" />;
+    }
+  }
+
+  const DefaultIcon = fallbackIcon ?? DEFAULT_HOME_ICONS[itemId] ?? Plus;
   return <DefaultIcon className={`${iconClass} shrink-0`} aria-hidden="true" />;
 };

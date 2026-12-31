@@ -16,6 +16,8 @@ interface WallpaperBackdropProps {
   contained?: boolean;
   /** Disable animation if global reduced-motion preference asks for it. */
   respectReducedMotion?: boolean;
+  /** Disable ambient canvas loop, full-screen grain, and heavy CSS image blurs for max framerate. */
+  performanceMode?: boolean;
 }
 
 const GRAIN_SVG_URI = `url("data:image/svg+xml,${encodeURIComponent(
@@ -67,7 +69,8 @@ const WallpaperAnimationCanvas: React.FC<{
 
     let width = canvas.clientWidth || 640;
     let height = canvas.clientHeight || 480;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap DPR at 1.25 to cut pixel fill rate ~2.6× on retina mobile devices
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
 
     const resize = () => {
       width = Math.max(120, canvas.clientWidth || window.innerWidth);
@@ -154,19 +157,46 @@ const WallpaperAnimationCanvas: React.FC<{
       };
     });
 
+    // Pre-render radial glow sprite once for bokeh & fireflies (avoids per-frame gradient allocations)
+    const glowSprite = document.createElement('canvas');
+    glowSprite.width = 64;
+    glowSprite.height = 64;
+    const gCtx = glowSprite.getContext('2d');
+    if (gCtx) {
+      const spriteGrad = gCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      const midStop = fx.animation === 'fireflies' ? 0.35 : 0.6;
+      const coreAlpha = fx.animation === 'fireflies' ? 0.9 : 0.58;
+      const midAlpha = fx.animation === 'fireflies' ? 0.34 : 0.22;
+      spriteGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${coreAlpha})`);
+      spriteGrad.addColorStop(midStop, `rgba(${cr}, ${cg}, ${cb}, ${midAlpha})`);
+      spriteGrad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+      gCtx.fillStyle = spriteGrad;
+      gCtx.fillRect(0, 0, 64, 64);
+    }
+
+    // Pause heavy redraws momentarily while user is actively scrolling
+    let scrollPauseUntil = 0;
+    const onScroll = () => {
+      scrollPauseUntil = performance.now() + 140;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+
     let rafId = 0;
     let lastTs = performance.now();
+    let lastDrawTs = 0;
     let elapsed = 0;
+    const minFrameIntervalMs = 32; // Smooth ~30fps for ambient background effects
 
     const draw = (now: number) => {
-      if (document.hidden) {
-        lastTs = now;
+      if (document.hidden || now < scrollPauseUntil || now - lastDrawTs < minFrameIntervalMs) {
+        if (document.hidden || now < scrollPauseUntil) lastTs = now;
         rafId = requestAnimationFrame(draw);
         return;
       }
 
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      const dt = Math.min(0.06, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
+      lastDrawTs = now;
       elapsed += dt * speed;
 
       ctx.clearRect(0, 0, width, height);
@@ -180,15 +210,11 @@ const WallpaperAnimationCanvas: React.FC<{
           if (p.x > width + p.r * 2) p.x = -p.r * 2;
 
           const pulse = 0.72 + 0.28 * Math.sin(elapsed * 0.9 + p.phase);
-          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-          grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${(p.alpha * 0.55 * pulse).toFixed(3)})`);
-          grad.addColorStop(0.6, `rgba(${cr}, ${cg}, ${cb}, ${(p.alpha * 0.22 * pulse).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha = Math.min(1, p.alpha * pulse);
+          const size = p.r * 2;
+          ctx.drawImage(glowSprite, p.x - p.r, p.y - p.r, size, size);
         }
+        ctx.globalAlpha = 1;
       } else if (fx.animation === 'rain') {
         ctx.lineCap = 'round';
         for (const p of particles) {
@@ -224,7 +250,7 @@ const WallpaperAnimationCanvas: React.FC<{
           ctx.fill();
         }
       } else if (fx.animation === 'grid') {
-        const cell = Math.max(26, Math.round(64 / Math.max(0.5, density * 0.9)));
+        const cell = Math.max(44, Math.round(72 / Math.max(0.5, density * 0.85)));
         const shiftX = (elapsed * 18) % cell;
         const shiftY = (elapsed * 18) % cell;
         ctx.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, 0.24)`;
@@ -241,16 +267,16 @@ const WallpaperAnimationCanvas: React.FC<{
         }
         ctx.stroke();
 
-        // Subtle animated intersection nodes
+        // Batched subtle intersection dots (single fill pass)
+        ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, 0.28)`;
+        ctx.beginPath();
         for (let gx = shiftX - cell; gx <= width + cell; gx += cell) {
           for (let gy = shiftY - cell; gy <= height + cell; gy += cell) {
-            const wave = 0.25 + 0.75 * Math.max(0, Math.sin(elapsed * 1.4 + gx * 0.015 + gy * 0.015));
-            ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${(0.35 * wave).toFixed(3)})`;
-            ctx.beginPath();
+            ctx.moveTo(gx + 1.8, gy);
             ctx.arc(gx, gy, 1.8, 0, Math.PI * 2);
-            ctx.fill();
           }
         }
+        ctx.fill();
       } else if (fx.animation === 'aurora') {
         const bands = Math.max(2, Math.min(5, Math.round(3 * density)));
         for (let b = 0; b < bands; b++) {
@@ -289,15 +315,10 @@ const WallpaperAnimationCanvas: React.FC<{
 
           const glow = Math.pow(0.5 + 0.5 * Math.sin(elapsed * 1.9 + p.phase * 2), 1.6);
           const haloR = p.r * 5.2;
-          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, haloR);
-          grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${(0.85 * glow).toFixed(3)})`);
-          grad.addColorStop(0.35, `rgba(${cr}, ${cg}, ${cb}, ${(0.34 * glow).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha = Math.min(1, glow);
+          ctx.drawImage(glowSprite, p.x - haloR, p.y - haloR, haloR * 2, haloR * 2);
         }
+        ctx.globalAlpha = 1;
       } else if (fx.animation === 'starfield') {
         for (const p of particles) {
           p.x += p.vx * dt * speed;
@@ -362,11 +383,15 @@ const WallpaperAnimationCanvas: React.FC<{
     rafId = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
       ro?.disconnect();
     };
   }, [accentColor, fx.animColor, fx.animDensity, fx.animSpeed, fx.animation, isDark, respectReducedMotion]);
 
   if (fx.animation === 'none') return null;
+
+  // Keep canvas GPU-composited without expensive full-screen multi-pass blur filters
+  const safeCanvasBlur = Math.min(3, Math.round(fx.animBlur * 0.25));
 
   return (
     <canvas
@@ -375,7 +400,8 @@ const WallpaperAnimationCanvas: React.FC<{
       className="pointer-events-none absolute inset-0 h-full w-full"
       style={{
         opacity: fx.animOpacity / 100,
-        filter: fx.animBlur > 0 ? `blur(${fx.animBlur}px)` : undefined,
+        filter: safeCanvasBlur > 0 ? `blur(${safeCanvasBlur}px)` : undefined,
+        transform: 'translate3d(0, 0, 0)',
       }}
     />
   );
@@ -390,17 +416,20 @@ export const WallpaperBackdrop: React.FC<WallpaperBackdropProps> = ({
   effects,
   contained = false,
   respectReducedMotion = true,
+  performanceMode = false,
 }) => {
   const fx = normalizeWallpaperEffects(effects);
   const hasImage = Boolean(imageUrl);
   const shouldRenderAnimation =
-    fx.animation !== 'none' && (hasImage || fx.showAnimWithoutWallpaper !== false);
+    !performanceMode &&
+    fx.animation !== 'none' &&
+    (hasImage || fx.showAnimWithoutWallpaper !== false);
 
   if (!hasImage && !shouldRenderAnimation && !contained) {
     return null;
   }
 
-  const imageFilter = computeWallpaperImageFilter(fx);
+  const imageFilter = performanceMode ? 'none' : computeWallpaperImageFilter(fx);
   const clampedScrim = Math.max(0, Math.min(85, scrimPct)) / 100;
 
   return (
@@ -409,6 +438,7 @@ export const WallpaperBackdrop: React.FC<WallpaperBackdropProps> = ({
       className={`pointer-events-none inset-0 z-0 overflow-hidden ${
         contained ? 'absolute' : 'fixed'
       }`}
+      style={{ contain: 'strict' }}
     >
       {/* Wallpaper Image + Blur / Color Filters */}
       {hasImage && imageUrl ? (
@@ -418,7 +448,7 @@ export const WallpaperBackdrop: React.FC<WallpaperBackdropProps> = ({
           className={`h-full w-full ${fit === 'contain' ? 'object-contain' : 'object-cover'}`}
           style={{
             filter: imageFilter === 'none' ? undefined : imageFilter,
-            transform: fx.blur > 0 ? `scale(${1 + fx.blur * 0.004})` : undefined,
+            transform: !performanceMode && fx.blur > 0 ? `scale(${1 + fx.blur * 0.004})` : undefined,
           }}
         />
       ) : contained ? (
@@ -451,7 +481,7 @@ export const WallpaperBackdrop: React.FC<WallpaperBackdropProps> = ({
           style={{
             backgroundColor: fx.tintColor,
             opacity: fx.tintOpacity / 100,
-            mixBlendMode: 'soft-light',
+            mixBlendMode: performanceMode ? undefined : 'soft-light',
           }}
         />
       )}
@@ -466,8 +496,8 @@ export const WallpaperBackdrop: React.FC<WallpaperBackdropProps> = ({
         />
       )}
 
-      {/* Film Grain Overlay */}
-      {fx.grain > 0 && (
+      {/* Film Grain Overlay (disabled in Performance Mode to avoid full-screen overlay blending) */}
+      {!performanceMode && fx.grain > 0 && (
         <div
           className="absolute inset-0"
           style={{

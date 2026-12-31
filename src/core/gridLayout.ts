@@ -39,6 +39,118 @@ export function normalizeFixedGridBlocks(
   });
 }
 
+/**
+ * Balances columns and fills empty gaps across a Fixed Grid in reading order.
+ * - Groups blocks into rows fitting within `cols`.
+ * - Distributes leftover column units across blocks in each row so no row has orphan gaps.
+ * - Distributes extra row height across rows when fewer rows are used than `rows`.
+ */
+export function autoAlignFixedGridBlocks(
+  blocks: NoteBlock[],
+  cols: number,
+  rows: number,
+): NoteBlock[] {
+  const safeCols = Math.max(1, Math.min(8, cols || 2));
+  const safeRows = Math.max(1, Math.min(12, rows || 2));
+  if (blocks.length === 0) return blocks;
+
+  if (blocks.length === 1) {
+    const b = blocks[0];
+    return [
+      {
+        ...b,
+        grid: {
+          col: 1,
+          row: 1,
+          cellRow: 1,
+          cellCol: 1,
+          colSpan: safeCols,
+          rowSpan: safeRows,
+        },
+      },
+    ];
+  }
+
+  // Decide balanced row partitioning in reading order
+  const rowGroups: NoteBlock[][] = [];
+  const rowCountEstimate = Math.max(1, Math.ceil(blocks.length / safeCols));
+  const targetRows = Math.min(safeRows > 0 ? Math.max(rowCountEstimate, 1) : rowCountEstimate, blocks.length);
+
+  if (blocks.length <= safeCols) {
+    rowGroups.push([...blocks]);
+  } else {
+    // Distribute blocks as evenly as possible across `targetRows` rows
+    const basePerRow = Math.floor(blocks.length / targetRows);
+    const remainder = blocks.length % targetRows;
+    let cursor = 0;
+    for (let r = 0; r < targetRows; r++) {
+      // Place slightly fuller rows first for a stable bottom-anchored aesthetic
+      const count = basePerRow + (r < remainder ? 1 : 0);
+      rowGroups.push(blocks.slice(cursor, cursor + count));
+      cursor += count;
+    }
+  }
+
+  // Compute balanced rowSpans if fewer rows exist than grid capacity
+  const rowSpans: number[] = rowGroups.map(() => 1);
+  if (rowGroups.length < safeRows) {
+    let extraRows = safeRows - rowGroups.length;
+    let idx = 0;
+    while (extraRows > 0) {
+      rowSpans[idx % rowSpans.length] += 1;
+      extraRows -= 1;
+      idx += 1;
+    }
+  }
+
+  const nextBlocks: NoteBlock[] = [];
+  let currentRowStart = 1;
+
+  for (let r = 0; r < rowGroups.length; r++) {
+    const group = rowGroups[r];
+    const rSpan = rowSpans[r] ?? 1;
+    const count = group.length;
+    const baseColSpan = Math.floor(safeCols / count);
+    const extraCols = safeCols % count;
+
+    // Prefer giving extra width to posters first, then boxes, then images, then text
+    const priorityIndices = group
+      .map((b, i) => ({
+        i,
+        score: b.type === 'poster' ? 0 : b.type === 'box' ? 1 : b.type === 'image' ? 2 : 3,
+      }))
+      .sort((a, b) => a.score - b.score || a.i - b.i)
+      .map((item) => item.i);
+
+    const colSpans = group.map(() => Math.max(1, baseColSpan));
+    for (let k = 0; k < extraCols; k++) {
+      colSpans[priorityIndices[k % priorityIndices.length]] += 1;
+    }
+
+    let currentColStart = 1;
+    for (let i = 0; i < group.length; i++) {
+      const b = group[i];
+      const cSpan = Math.min(safeCols, colSpans[i]);
+      nextBlocks.push({
+        ...b,
+        grid: {
+          col: currentColStart,
+          row: currentRowStart,
+          cellCol: currentColStart,
+          cellRow: currentRowStart,
+          colSpan: cSpan,
+          rowSpan: rSpan,
+        },
+      });
+      currentColStart += cSpan;
+    }
+
+    currentRowStart += rSpan;
+  }
+
+  return nextBlocks;
+}
+
 function getBlockSortLabel(block: NoteBlock): string {
   if (block.type === 'poster') {
     return (block.title?.trim() || block.text.trim() || 'Poster').toLowerCase();

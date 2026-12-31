@@ -190,6 +190,8 @@ export default function App() {
     const root = document.documentElement;
     const blurOpts = settings.blurOptions ?? blurOptionsFromPreset(settings.blurStyle);
     const { filter: blurFilter, active: hasBlur } = computeBlurFilter(blurOpts);
+    const cardBlurOpts = { ...blurOpts, radius: Math.min(10, blurOpts.radius) };
+    const { filter: cardBlurFilter } = computeBlurFilter(cardBlurOpts);
 
     const anim = settings.animation;
     const animStyle = anim.style ?? 'fade-lift';
@@ -225,10 +227,15 @@ export default function App() {
     root.style.setProperty('--nx-anim-distance', `${distancePx}px`);
     root.style.setProperty('--nx-anim-scale', scaleStart);
     root.style.setProperty('--nx-blur-filter', blurFilter);
+    root.style.setProperty('--nx-blur-card-filter', cardBlurFilter);
 
     root.setAttribute('data-app-surface', settings.appSurface || 'solid-paper');
     root.setAttribute('data-note-surface', settings.noteSurface || 'solid-paper');
     root.setAttribute('data-has-blur', hasBlur ? 'true' : 'false');
+    root.setAttribute(
+      'data-performance-mode',
+      settings.performanceMode ? 'true' : 'false',
+    );
     root.setAttribute('data-anim-style', animStyle);
     root.setAttribute(
       'data-anim-interactive',
@@ -261,6 +268,7 @@ export default function App() {
     settings.blurStyle,
     settings.immersiveMode,
     settings.noteSurface,
+    settings.performanceMode,
   ]);
 
   // Register daily mode chooser modal on back/Escape stack
@@ -769,6 +777,7 @@ export default function App() {
           accentColor={activeTheme.colors.accent}
           effects={settings.wallpaperEffects}
           respectReducedMotion={settings.animation.respectReducedMotion}
+          performanceMode={Boolean(settings.performanceMode)}
         />
       )}
 

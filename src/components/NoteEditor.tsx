@@ -24,6 +24,7 @@ import {
   Folder,
   Grid3x3,
   History,
+  Keyboard,
   Lock,
   Maximize2,
   Minimize2,
@@ -452,6 +453,34 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     end: number;
     text: string;
   } | null>(null);
+  const lastFocusedEditableRef = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
+  const keepKeyboardOpen = Boolean(settings.keepKeyboardOpen);
+
+  const refocusLastEditable = useCallback(() => {
+    if (!keepKeyboardOpen || mode !== 'edit') return;
+    window.requestAnimationFrame(() => {
+      const target = lastFocusedEditableRef.current;
+      if (target && target.isConnected && !target.disabled) {
+        target.focus({ preventScroll: true });
+      }
+    });
+  }, [keepKeyboardOpen, mode]);
+
+  const toggleKeepKeyboard = () => {
+    if (!onUpdateSettings) return;
+    triggerHaptic('tap');
+    const next = !keepKeyboardOpen;
+    void onUpdateSettings({ keepKeyboardOpen: next });
+    flashStatus(next ? 'Keyboard stays visible in Edit mode' : 'Keyboard auto-hide restored');
+    if (next) {
+      window.requestAnimationFrame(() => {
+        const target = lastFocusedEditableRef.current;
+        if (target && target.isConnected && !target.disabled) {
+          target.focus({ preventScroll: true });
+        }
+      });
+    }
+  };
 
   const note = history.present;
   const wallpaperUrl = useMediaBlobUrl(note.wallpaper);
@@ -1170,11 +1199,33 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
       : 'border-[var(--nx-border)] bg-[var(--nx-surface)]/90 text-[var(--nx-text)]';
 
+    const opensOverlay =
+      id === 'addBox' ||
+      id === 'addImage' ||
+      id === 'wallpaper' ||
+      id === 'colorHint' ||
+      id === 'templates';
+
+    const handleToolClick = () => {
+      onClick?.();
+      if (!opensOverlay) {
+        refocusLastEditable();
+      }
+    };
+
+    const preventBlurIfPinned = (e: React.SyntheticEvent) => {
+      if (keepKeyboardOpen && !opensOverlay) {
+        e.preventDefault();
+      }
+    };
+
     return (
       <button
         key={id}
         type="button"
-        onClick={onClick}
+        onMouseDown={preventBlurIfPinned}
+        onPointerDown={preventBlurIfPinned}
+        onClick={handleToolClick}
         disabled={disabled}
         aria-label={defaultLabel}
         title={defaultLabel}
@@ -1202,7 +1253,18 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   };
 
   return (
-    <div className="relative min-h-[100dvh]">
+    <div
+      className="relative min-h-[100dvh]"
+      onFocusCapture={(e) => {
+        const el = e.target;
+        if (
+          el instanceof HTMLTextAreaElement ||
+          (el instanceof HTMLInputElement && (el.type === 'text' || el.type === 'search' || !el.type))
+        ) {
+          lastFocusedEditableRef.current = el;
+        }
+      }}
+    >
       {/* Per-note Wallpaper, Visual Effects & Top-Layer Animation */}
       {(wallpaperUrl || note.wallpaperEffects?.animation) && (
         <WallpaperBackdrop
@@ -1213,6 +1275,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           accentColor={activeTheme.colors.accent}
           effects={activeWallFx}
           respectReducedMotion={settings.animation.respectReducedMotion}
+          performanceMode={Boolean(settings.performanceMode)}
         />
       )}
 
@@ -1522,6 +1585,27 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
                 <span>{focusMode ? 'Exit focus' : 'Focus mode'}</span>
               </button>
+              {mode === 'edit' && onUpdateSettings && (
+                <button
+                  type="button"
+                  aria-pressed={keepKeyboardOpen}
+                  onMouseDown={(e) => {
+                    if (keepKeyboardOpen) e.preventDefault();
+                  }}
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    toggleKeepKeyboard();
+                  }}
+                  className={`nx-press flex min-h-[44px] items-center gap-2 rounded-md border px-3 text-xs font-medium cursor-pointer ${
+                    keepKeyboardOpen
+                      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                      : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                  }`}
+                >
+                  <Keyboard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{keepKeyboardOpen ? 'Keyboard pinned' : 'Pin keyboard'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1747,11 +1831,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                         key={addon.id}
                         className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="truncate text-xs font-semibold text-[var(--nx-text)]">
                             {addon.widgetTitle || addon.name}
                           </div>
-                          <div className="text-[11px] text-[var(--nx-text-muted)]">
+                          <div className="truncate text-[11px] text-[var(--nx-text-muted)]">
                             {statusLabel}
                           </div>
                         </div>
@@ -2741,8 +2825,30 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                         <span>Clear wall</span>
                       </button>
                     )}
+                    {onUpdateSettings && (
+                      <button
+                        type="button"
+                        aria-pressed={keepKeyboardOpen}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={toggleKeepKeyboard}
+                        title={keepKeyboardOpen ? 'Keep keyboard visible: On' : 'Keep keyboard visible: Off'}
+                        aria-label="Keep keyboard visible in Edit mode"
+                        className={`nx-press inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                          keepKeyboardOpen
+                            ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                            : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        <Keyboard className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{keepKeyboardOpen ? 'Pinned' : 'Pin KB'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
+                      onMouseDown={(e) => {
+                        if (keepKeyboardOpen) e.preventDefault();
+                      }}
                       onClick={toggleToolbarCompressed}
                       aria-expanded={true}
                       aria-label="Compress toolbar to compact quick row"
