@@ -1,5 +1,6 @@
 import {
   DEFAULT_MUSIC_BUTTON_ORDER,
+  DEFAULT_MUSIC_GESTURES,
   DEFAULT_MUSIC_SETTINGS,
   MUSIC_ADDON_ID,
   type MusicControlButtonId,
@@ -12,6 +13,7 @@ import { db } from './db';
 const SETTINGS_KEY = 'notesxfast.music.settings.v1';
 const PLAYLIST_KEY = 'notesxfast.music.playlist.v1';
 const PLAYBACK_KEY = 'notesxfast.music.playback.v1';
+export const MUSIC_SETTINGS_EVENT = 'nx:music-settings-changed';
 
 /** Loads customization settings from localStorage and merges cleanly with defaults. */
 export function loadMusicSettings(): MusicPlayerSettings {
@@ -25,6 +27,9 @@ export function loadMusicSettings(): MusicPlayerSettings {
       ? parsed.buttonOrder.filter((id): id is MusicControlButtonId => validIds.has(id))
       : [];
     const missing = DEFAULT_MUSIC_BUTTON_ORDER.filter((id) => !savedOrder.includes(id));
+    const hiddenButtons = Array.isArray(parsed.hiddenButtons)
+      ? parsed.hiddenButtons.filter((id): id is MusicControlButtonId => validIds.has(id))
+      : [];
 
     return {
       ...DEFAULT_MUSIC_SETTINGS,
@@ -33,7 +38,13 @@ export function loadMusicSettings(): MusicPlayerSettings {
         ...DEFAULT_MUSIC_SETTINGS.customColors,
         ...(parsed.customColors ?? {}),
       },
+      gestures: {
+        ...DEFAULT_MUSIC_GESTURES,
+        ...(parsed.gestures ?? {}),
+      },
+      customPresets: Array.isArray(parsed.customPresets) ? parsed.customPresets : [],
       buttonOrder: [...savedOrder, ...missing],
+      hiddenButtons,
       opacity: clamp(parsed.opacity, 40, 100, DEFAULT_MUSIC_SETTINGS.opacity),
       cornerRadius: clamp(parsed.cornerRadius, 0, 28, DEFAULT_MUSIC_SETTINGS.cornerRadius),
       lyricFontSize: clamp(parsed.lyricFontSize, 12, 22, DEFAULT_MUSIC_SETTINGS.lyricFontSize),
@@ -44,10 +55,13 @@ export function loadMusicSettings(): MusicPlayerSettings {
   }
 }
 
-export function saveMusicSettings(settings: MusicPlayerSettings): void {
+export function saveMusicSettings(settings: MusicPlayerSettings, broadcast = true): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    if (broadcast) {
+      window.dispatchEvent(new CustomEvent(MUSIC_SETTINGS_EVENT, { detail: settings }));
+    }
   } catch {
     // Ignore storage quota errors
   }

@@ -14,14 +14,19 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_MUSIC_SETTINGS,
+  MUSIC_GESTURE_ACTION_META,
   type MusicControlButtonId,
+  type MusicGestureActionId,
   type MusicPlayerSettings,
   type MusicPositionMode,
   type MusicTrack,
 } from '../../types/music';
 import { createId } from '../../core/dates';
+import { extractEmbeddedLyrics } from '../../core/embeddedLyrics';
+import { getExternalMediaBridge, type ExternalMediaSnapshot } from '../../core/externalMediaBridge';
 import { formatAudioTime } from '../../core/lrcParser';
 import {
+  MUSIC_SETTINGS_EVENT,
   clearAllMusicMediaBlobs,
   deleteMusicMediaBlob,
   getMusicMediaBlob,
@@ -41,8 +46,10 @@ import { MusicSettingsPanel } from './MusicSettingsPanel';
 interface MusicPlayerBarProps {
   /** True when the user is currently viewing/editing a note. */
   isInNote?: boolean;
-  /** When true, renders embedded inline (for Settings -> Extensions Preview button). */
-  preview?: boolean;
+  /** True when the user is on the Home screen (stacks above bottom Home dock). */
+  isOnHome?: boolean;
+  /** Optional shortcut to jump to Settings -> Music. */
+  onOpenMusicSettings?: () => void;
 }
 
 const POSITION_CYCLE: MusicPositionMode[] = ['auto', 'top-of-keyboard', 'bottom'];
@@ -61,9 +68,15 @@ function cleanFileTitle(name: string): { title: string; artist: string } {
   return { title: base || 'Untitled Track', artist: 'Local File' };
 }
 
+function isAudioLikeFile(file: File): boolean {
+  if (file.type.startsWith('audio/')) return true;
+  return /\.(mp3|wav|flac|m4a|aac|ogg|opus|webm|wma|aiff|aif|alac|amr|mid|midi)$/i.test(file.name);
+}
+
 export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   isInNote = true,
-  preview = false,
+  isOnHome = false,
+  onOpenMusicSettings,
 }) => {
   const [settings, setSettings] = useState<MusicPlayerSettings>(() => loadMusicSettings());
   const [tracks, setTracks] = useState<MusicTrack[]>(() => loadMusicPlaylist());
@@ -77,6 +90,8 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState('');
+  const [extSnapshot, setExtSnapshot] = useState<ExternalMediaSnapshot | null>(null);
+  const [homeDockHeight, setHomeDockHeight] = useState(0);
 
   const barRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -85,6 +100,12 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   const activeAudioUrlRef = useRef<string | null>(null);
   const activeCoverUrlRef = useRef<string | null>(null);
   const pendingResumeTimeRef = useRef<number | null>(loadMusicPlayback().lastTimeSec || null);
+  const gestureStartRef = useRef<{ x: number; y: number; active: boolean; isFullBar: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+    isFullBar: false,
+  });
 
   const { isKeyboardOpen, keyboardHeightPx } = useKeyboardViewport();
 
@@ -93,7 +114,60 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     [activeTrackId, tracks],
   );
 
-  // Sync activeTrackId if first track is added or current track deleted
+  // Sync settings updated from Settings -> Music tab in real time
+  useEffect(() => {
+    const onExternalSettings = (ev: Event) => {
+      const detail = (ev as CustomEvent<MusicPlayerSettings>).detail;
+      if (detail) setSettings(detail);
+    };
+    window.addEventListener(MUSIC_SETTINGS_EVENT, onExternalSettings);
+    return () => window.removeEventListener(MUSIC_SETTINGS_EVENT, onExternalSettings);
+  }, []);
+
+  // Track Home bottom settings tray height so the music bar stacks cleanly above it
+  useEffect(() => {
+    if (!isOnHome) {
+      setHomeDockHeight(0);
+      return;
+    }
+    const readDock = () => {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue('--nx-home-bottom-dock');
+      const parsed = parseFloat(raw);
+      setHomeDockHeight(Number.isFinite(parsed) && parsed > 0 ? parsed : 0);
+    };
+    readDock();
+    const timer = window.setInterval(readDock, 350);
+    window.addEventListener('resize', readDock, { passive: true });
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('resize', readDock);
+    };
+  }, [isOnHome]);
+
+  // Subscribe to optional native Android external media bridge when selected
+  useEffect(() => {
+    if (settings.mediaSource !== 'external-android') {
+      setExtSnapshot(null);
+      return;
+    }
+    const bridge = getExternalMediaBridge();
+    if (!bridge) {
+      setExtSnapshot(null);
+      return;
+    }
+    let mounted = true;
+    void bridge.getState().then((snap) => {
+      if (mounted) setExtSnapshot(snap);
+    });
+    const unsub = bridge.subscribe?.((snap) => {
+      if (mounted) setExtSnapshot(snap);
+    });
+    return () => {
+      mounted = false;
+      unsub?.();
+    };
+  }, [settings.mediaSource]);
+
   useEffect(() => {
     if (tracks.length === 0) {
       if (activeTrackId !== null) setActiveTrackId(null);
@@ -104,21 +178,14 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     }
   }, [activeTrackId, tracks]);
 
-  // Persist settings, playlist, and playback state locally
-  useEffect(() => {
-    saveMusicSettings(settings);
-  }, [settings]);
-
   useEffect(() => {
     saveMusicPlaylist(tracks);
   }, [tracks]);
 
   useEffect(() => {
-    const id = activeTrack?.id ?? null;
-    saveMusicPlayback({ lastTrackId: id, lastTimeSec: currentTimeSec });
+    saveMusicPlayback({ lastTrackId: activeTrack?.id ?? null, lastTimeSec: currentTimeSec });
   }, [activeTrack?.id, currentTimeSec]);
 
-  // Keep audio element volume / mute synchronized
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
@@ -126,33 +193,36 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     el.muted = settings.muted;
   }, [settings.muted, settings.volume]);
 
-  // Brief inline feedback message
+  const updateSettings = useCallback((patch: Partial<MusicPlayerSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveMusicSettings(next, true);
+      return next;
+    });
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? '' : cur));
-    }, 3200);
+    }, 2600);
   }, []);
 
-  // Load audio source URL for active track (from session File, IndexedDB blob, or optional stream URL)
+  // Resolve active audio source URL
   useEffect(() => {
     let cancelled = false;
-
     const cleanupAudioUrl = () => {
-      if (activeAudioUrlRef.current?.startsWith('blob:')) {
-        URL.revokeObjectURL(activeAudioUrlRef.current);
-      }
+      if (activeAudioUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(activeAudioUrlRef.current);
       activeAudioUrlRef.current = null;
     };
 
     const resolveAudio = async () => {
-      if (!activeTrack) {
+      if (!activeTrack || settings.mediaSource === 'external-android') {
         cleanupAudioUrl();
         setAudioSrc(null);
-        setIsPlaying(false);
+        if (!activeTrack) setIsPlaying(false);
         return;
       }
-
       if (activeTrack.sourceType === 'stream') {
         if (!settings.onlineEnabled || !activeTrack.streamUrl) {
           cleanupAudioUrl();
@@ -164,7 +234,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         setAudioSrc(activeTrack.streamUrl);
         return;
       }
-
       const memFile = sessionAudioFilesRef.current.get(activeTrack.id);
       if (memFile) {
         const url = URL.createObjectURL(memFile);
@@ -177,7 +246,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         setAudioSrc(url);
         return;
       }
-
       if (activeTrack.audioBlobId) {
         const blob = await getMusicMediaBlob(activeTrack.audioBlobId).catch(() => null);
         if (cancelled) return;
@@ -189,7 +257,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
           return;
         }
       }
-
       cleanupAudioUrl();
       setAudioSrc(null);
     };
@@ -198,19 +265,15 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeTrack, settings.onlineEnabled]);
+  }, [activeTrack, settings.mediaSource, settings.onlineEnabled]);
 
-  // Load cover art URL for active track
+  // Resolve cover art URL
   useEffect(() => {
     let cancelled = false;
-
     const cleanupCover = () => {
-      if (activeCoverUrlRef.current?.startsWith('blob:')) {
-        URL.revokeObjectURL(activeCoverUrlRef.current);
-      }
+      if (activeCoverUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(activeCoverUrlRef.current);
       activeCoverUrlRef.current = null;
     };
-
     const resolveCover = async () => {
       if (!activeTrack) {
         cleanupCover();
@@ -248,14 +311,12 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
       cleanupCover();
       setCoverUrl(null);
     };
-
     void resolveCover();
     return () => {
       cancelled = true;
     };
   }, [activeTrack, settings.onlineEnabled]);
 
-  // Cleanup all object URLs on unmount
   useEffect(() => {
     return () => {
       if (activeAudioUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(activeAudioUrlRef.current);
@@ -264,74 +325,104 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     };
   }, []);
 
-  const isVisible = preview || settings.visibilityScope === 'always' || isInNote;
+  const isVisible = settings.enabled && (settings.visibilityScope === 'always' || isInNote);
 
-  // Measure docked bar height & publish CSS var so editors/notes reserve bottom scroll space
+  const dockAboveKeyboard =
+    settings.position === 'top-of-keyboard' || (settings.position === 'auto' && isKeyboardOpen);
+  const effectiveLiftPx =
+    dockAboveKeyboard && keyboardHeightPx > 0
+      ? keyboardHeightPx + 6
+      : homeDockHeight > 0
+        ? homeDockHeight + 8
+        : 0;
+
+  // Measure docked bar + lift and publish --nx-music-offset so content never sits underneath
   useEffect(() => {
-    if (preview) return;
     if (!isVisible) {
       document.documentElement.style.setProperty('--nx-music-offset', '0px');
       return;
     }
     const el = barRef.current;
     if (!el) return;
-
-    const updateOffset = () => {
+    const sync = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
-      const lift =
-        settings.position === 'top-of-keyboard' || (settings.position === 'auto' && isKeyboardOpen)
-          ? keyboardHeightPx
-          : 0;
-      document.documentElement.style.setProperty('--nx-music-offset', `${h + lift + 12}px`);
+      document.documentElement.style.setProperty('--nx-music-offset', `${h + effectiveLiftPx + 14}px`);
     };
-
-    updateOffset();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateOffset) : null;
+    sync();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
     ro?.observe(el);
     return () => {
       ro?.disconnect();
     };
-  }, [isKeyboardOpen, isVisible, keyboardHeightPx, openDrawer, preview, settings.position, settings.size]);
+  }, [effectiveLiftPx, isVisible, openDrawer, settings.size]);
 
-  const handleTogglePlay = useCallback(async () => {
+  const isExternalMode = settings.mediaSource === 'external-android';
+  const extBridge = isExternalMode ? getExternalMediaBridge() : null;
+  const displayedPlaying = isExternalMode ? Boolean(extSnapshot?.isPlaying) : isPlaying;
+  const displayedTime = isExternalMode ? (extSnapshot?.positionSec ?? 0) : currentTimeSec;
+  const displayedDuration = isExternalMode ? (extSnapshot?.durationSec ?? 0) : durationSec;
+  const progressPct = displayedDuration > 0 ? Math.min(100, (displayedTime / displayedDuration) * 100) : 0;
+
+  const handlePlay = useCallback(async () => {
+    if (isExternalMode) {
+      if (extBridge) await extBridge.play();
+      else showToast('Android external media bridge is not available in this browser.');
+      return;
+    }
     const el = audioRef.current;
     if (!el || !audioSrc) {
       if (!activeTrack) setOpenDrawer('playlist');
-      else showToast('Audio file not loaded. Open Playlist to re-select or add a track.');
+      else showToast('Audio file unavailable. Open Playlist to re-add it.');
       return;
     }
-    if (el.paused) {
-      try {
-        await el.play();
-      } catch {
-        showToast('Could not start playback. Tap Play again or check the audio source.');
-      }
-    } else {
-      el.pause();
+    try {
+      await el.play();
+    } catch {
+      showToast('Playback failed or codec unsupported in this browser.');
     }
-  }, [activeTrack, audioSrc, showToast]);
+  }, [activeTrack, audioSrc, extBridge, isExternalMode, showToast]);
+
+  const handlePause = useCallback(async () => {
+    if (isExternalMode) {
+      if (extBridge) await extBridge.pause();
+      return;
+    }
+    audioRef.current?.pause();
+  }, [extBridge, isExternalMode]);
+
+  const handleTogglePlay = useCallback(() => {
+    if (displayedPlaying) void handlePause();
+    else void handlePlay();
+  }, [displayedPlaying, handlePause, handlePlay]);
 
   const handleSeek = useCallback((timeSec: number) => {
+    if (isExternalMode) {
+      void extBridge?.seekTo?.(timeSec);
+      return;
+    }
     const el = audioRef.current;
     const clamped = Math.max(0, Math.min(durationSec || timeSec, timeSec));
     setCurrentTimeSec(clamped);
-    if (el && Number.isFinite(clamped)) {
-      el.currentTime = clamped;
-    }
-  }, [durationSec]);
+    if (el && Number.isFinite(clamped)) el.currentTime = clamped;
+  }, [durationSec, extBridge, isExternalMode]);
 
   const handleStepTrack = useCallback((delta: -1 | 1) => {
+    if (isExternalMode) {
+      if (delta > 0) void extBridge?.next();
+      else void extBridge?.previous();
+      return;
+    }
     if (tracks.length === 0) return;
     const idx = Math.max(0, tracks.findIndex((t) => t.id === activeTrack?.id));
     const nextIdx = (idx + delta + tracks.length) % tracks.length;
     pendingResumeTimeRef.current = 0;
     setCurrentTimeSec(0);
     setActiveTrackId(tracks[nextIdx].id);
-  }, [activeTrack?.id, tracks]);
+  }, [activeTrack?.id, extBridge, isExternalMode, tracks]);
 
-  // Media Session API integration (lock screen & notification shade controls)
+  // Media Session API for in-app playback
   useEffect(() => {
-    if (preview || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (isExternalMode || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
       navigator.mediaSession.metadata = activeTrack
         ? new MediaMetadata({
@@ -341,24 +432,33 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
             artwork: coverUrl ? [{ src: coverUrl, sizes: '256x256' }] : [],
           })
         : null;
-      navigator.mediaSession.setActionHandler('play', () => void handleTogglePlay());
-      navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
+      navigator.mediaSession.setActionHandler('play', () => void handlePlay());
+      navigator.mediaSession.setActionHandler('pause', () => void handlePause());
       navigator.mediaSession.setActionHandler('previoustrack', () => handleStepTrack(-1));
       navigator.mediaSession.setActionHandler('nexttrack', () => handleStepTrack(1));
-      navigator.mediaSession.setActionHandler('seekto', (details) => {
-        if (typeof details.seekTime === 'number') handleSeek(details.seekTime);
+      navigator.mediaSession.setActionHandler('seekto', (d) => {
+        if (typeof d.seekTime === 'number') handleSeek(d.seekTime);
       });
     } catch {
-      // Ignore browsers with partial Media Session support
+      // Ignore partial Media Session support
     }
-  }, [activeTrack, coverUrl, handleSeek, handleStepTrack, handleTogglePlay, preview]);
+  }, [activeTrack, coverUrl, handlePause, handlePlay, handleSeek, handleStepTrack, isExternalMode]);
 
-  const handleAddLocalFiles = async (files: FileList) => {
+  const handleAddLocalFiles = async (files: FileList, fromFolder = false) => {
+    const audioFiles = Array.from(files).filter(isAudioLikeFile);
+    if (audioFiles.length === 0) {
+      showToast('No supported audio files found in that selection.');
+      return;
+    }
     const added: MusicTrack[] = [];
-    for (const file of Array.from(files)) {
+    let embeddedCount = 0;
+    for (const file of audioFiles) {
       const id = createId('trk');
       const { title, artist } = cleanFileTitle(file.name);
+      const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+      const folder = fromFolder && relPath ? relPath.split('/').slice(0, -1).join(' / ') : undefined;
       sessionAudioFilesRef.current.set(id, file);
+
       let audioBlobId: string | undefined;
       if (settings.persistLocalAudio) {
         audioBlobId = `music-audio-${id}`;
@@ -366,20 +466,38 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
           audioBlobId = undefined;
         });
       }
+
+      let lyrics: string | undefined;
+      let lyricsSource: MusicTrack['lyricsSource'];
+      if (settings.autoReadEmbeddedLyrics) {
+        const extracted = await extractEmbeddedLyrics(file).catch(() => null);
+        if (extracted) {
+          lyrics = extracted;
+          lyricsSource = 'embedded';
+          embeddedCount += 1;
+        }
+      }
+
       added.push({
         id,
         title,
         artist,
+        folder,
         sourceType: 'local',
         audioBlobId,
+        lyrics,
+        lyricsSource,
         addedAt: Date.now(),
       });
     }
-    if (added.length > 0) {
-      setTracks((prev) => [...prev, ...added]);
-      if (!activeTrack) setActiveTrackId(added[0].id);
-      showToast(`Added ${added.length} track${added.length === 1 ? '' : 's'}.`);
-    }
+
+    setTracks((prev) => [...prev, ...added]);
+    if (!activeTrack) setActiveTrackId(added[0].id);
+    showToast(
+      `Added ${added.length} track${added.length === 1 ? '' : 's'}${
+        embeddedCount > 0 ? ` (${embeddedCount} with embedded lyrics)` : ''
+      }.`,
+    );
   };
 
   const handleAttachCoverArt = async (trackId: string, file: File) => {
@@ -397,15 +515,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
 
   const handleAddStreamUrl = (title: string, artist: string, url: string) => {
     const id = createId('trk');
-    const track: MusicTrack = {
-      id,
-      title,
-      artist,
-      sourceType: 'stream',
-      streamUrl: url,
-      addedAt: Date.now(),
-    };
-    setTracks((prev) => [...prev, track]);
+    setTracks((prev) => [...prev, { id, title, artist, sourceType: 'stream', streamUrl: url, addedAt: Date.now() }]);
     if (!activeTrack) setActiveTrackId(id);
     showToast(`Added stream “${title}”.`);
   };
@@ -431,7 +541,9 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   };
 
   const handleSaveLyrics = (trackId: string, lyrics: string) => {
-    setTracks((prev) => prev.map((t) => (t.id === trackId ? { ...t, lyrics } : t)));
+    setTracks((prev) =>
+      prev.map((t) => (t.id === trackId ? { ...t, lyrics, lyricsSource: 'manual' } : t)),
+    );
   };
 
   const handleClearCachedAudio = async () => {
@@ -440,24 +552,85 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     showToast(count > 0 ? `Cleared ${count} cached media file${count === 1 ? '' : 's'}.` : 'No cached media files found.');
   };
 
+  const runGestureAction = (action: MusicGestureActionId) => {
+    if (action === 'none') return;
+    switch (action) {
+      case 'nextTrack':
+        handleStepTrack(1);
+        break;
+      case 'prevTrack':
+        handleStepTrack(-1);
+        break;
+      case 'play':
+        void handlePlay();
+        break;
+      case 'pause':
+        void handlePause();
+        break;
+      case 'togglePlay':
+        handleTogglePlay();
+        break;
+      case 'toggleLyrics':
+        setOpenDrawer((d) => (d === 'lyrics' ? 'none' : 'lyrics'));
+        break;
+      case 'togglePlaylist':
+        setOpenDrawer((d) => (d === 'playlist' ? 'none' : 'playlist'));
+        break;
+      case 'toggleMute':
+        updateSettings({ muted: !settings.muted });
+        break;
+    }
+    showToast(MUSIC_GESTURE_ACTION_META[action]);
+  };
+
+  const onBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, input, select, textarea, a, label')) return;
+    gestureStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      active: true,
+      isFullBar: settings.progressStyle === 'full-bar',
+    };
+  };
+
+  const onBarPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = gestureStartRef.current;
+    if (!st.active) return;
+    st.active = false;
+    const dx = e.clientX - st.x;
+    const dy = e.clientY - st.y;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    const threshold = Math.round(44 * Math.max(0.4, Math.min(1.6, settings.gestures.sensitivity)));
+
+    if (settings.gestures.enabled && (absX >= threshold || absY >= threshold)) {
+      if (absX > absY) {
+        runGestureAction(dx > 0 ? settings.gestures.swipeRight : settings.gestures.swipeLeft);
+      } else {
+        runGestureAction(dy > 0 ? settings.gestures.swipeDown : settings.gestures.swipeUp);
+      }
+      return;
+    }
+
+    // In full-bar progress mode, tapping the bar scrubs directly to that fraction
+    if (st.isFullBar && absX < 10 && absY < 10 && displayedDuration > 0 && barRef.current) {
+      const rect = barRef.current.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      handleSeek(ratio * displayedDuration);
+    }
+  };
+
   const cyclePosition = () => {
     const idx = POSITION_CYCLE.indexOf(settings.position);
     const next = POSITION_CYCLE[(idx + 1) % POSITION_CYCLE.length];
-    setSettings((prev) => ({ ...prev, position: next }));
+    updateSettings({ position: next });
     showToast(POSITION_TITLE[next]);
   };
 
-  // Resolve visual palette from active theme mode
   const palette = useMemo(() => {
     if (settings.theme === 'light') {
-      return {
-        bg: '#f7f5f0',
-        text: '#1f1e1b',
-        accent: '#2c4a3e',
-        progress: '#2c4a3e',
-        border: '#ddd8cd',
-        muted: '#66635b',
-      };
+      return { bg: '#f7f5f0', text: '#1f1e1b', accent: '#2c4a3e', progress: '#2c4a3e', border: '#ddd8cd', muted: '#66635b' };
     }
     if (settings.theme === 'custom') {
       return {
@@ -469,14 +642,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         muted: `color-mix(in srgb, ${settings.customColors.text} 62%, transparent)`,
       };
     }
-    return {
-      bg: '#1c1e23',
-      text: '#eceae4',
-      accent: '#7aa2f7',
-      progress: '#7aa2f7',
-      border: '#2e323c',
-      muted: '#a09c93',
-    };
+    return { bg: '#1c1e23', text: '#eceae4', accent: '#7aa2f7', progress: '#7aa2f7', border: '#2e323c', muted: '#a09c93' };
   }, [settings.customColors, settings.theme]);
 
   if (!isVisible) {
@@ -488,19 +654,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         onPause={() => setIsPlaying(false)}
         onEnded={() => handleStepTrack(1)}
         onTimeUpdate={(e) => setCurrentTimeSec(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => {
-          const dur = e.currentTarget.duration;
-          if (Number.isFinite(dur)) {
-            setDurationSec(dur);
-            if (activeTrack && (!activeTrack.durationSec || Math.abs(activeTrack.durationSec - dur) > 1)) {
-              setTracks((prev) => prev.map((t) => (t.id === activeTrack.id ? { ...t, durationSec: dur } : t)));
-            }
-          }
-          if (pendingResumeTimeRef.current && pendingResumeTimeRef.current > 0) {
-            e.currentTarget.currentTime = Math.min(dur || pendingResumeTimeRef.current, pendingResumeTimeRef.current);
-            pendingResumeTimeRef.current = null;
-          }
-        }}
         className="hidden"
       />
     );
@@ -508,97 +661,81 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
 
   const artSize = settings.size === 'compact' ? 32 : settings.size === 'normal' ? 40 : 48;
   const barPadding = settings.size === 'compact' ? 'px-2.5 py-1.5' : settings.size === 'normal' ? 'px-3 py-2' : 'px-3.5 py-3';
-  const dockAboveKeyboard =
-    !preview &&
-    (settings.position === 'top-of-keyboard' || (settings.position === 'auto' && isKeyboardOpen));
-  const bottomStyle = preview
-    ? undefined
-    : dockAboveKeyboard && keyboardHeightPx > 0
-      ? `${keyboardHeightPx + 6}px`
+  const bottomStyle =
+    effectiveLiftPx > 0
+      ? `${effectiveLiftPx}px`
       : 'calc(env(safe-area-inset-bottom, 0px) + 6px)';
+
+  const hiddenSet = new Set(settings.hiddenButtons);
+  const visibleButtons = settings.buttonOrder.filter((id) => !hiddenSet.has(id));
+  const alignClass =
+    settings.buttonAlign === 'left'
+      ? 'justify-start'
+      : settings.buttonAlign === 'center'
+        ? 'justify-center'
+        : settings.buttonAlign === 'split'
+          ? 'justify-between flex-1'
+          : 'justify-end';
 
   const renderControlButton = (id: MusicControlButtonId) => {
     switch (id) {
       case 'prev':
         return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => handleStepTrack(-1)}
-            aria-label="Previous track"
-            className="flex min-h-[34px] min-w-[32px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer"
-            style={{ color: palette.text }}
-          >
+          <button key={id} type="button" onClick={() => handleStepTrack(-1)} aria-label="Previous track" className="flex min-h-[34px] min-w-[30px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer" style={{ color: palette.text }}>
             <SkipBack className="h-4 w-4" aria-hidden="true" />
           </button>
         );
       case 'playPause':
         return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => void handleTogglePlay()}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm cursor-pointer"
-            style={{ backgroundColor: palette.accent, color: '#0f1117' }}
-          >
-            {isPlaying ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4 ml-0.5" aria-hidden="true" />}
+          <button key={id} type="button" onClick={handleTogglePlay} aria-label={displayedPlaying ? 'Pause' : 'Play'} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm cursor-pointer" style={{ backgroundColor: palette.accent, color: '#0f1117' }}>
+            {displayedPlaying ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="ml-0.5 h-4 w-4" aria-hidden="true" />}
           </button>
         );
       case 'next':
         return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => handleStepTrack(1)}
-            aria-label="Next track"
-            className="flex min-h-[34px] min-w-[32px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer"
-            style={{ color: palette.text }}
-          >
+          <button key={id} type="button" onClick={() => handleStepTrack(1)} aria-label="Next track" className="flex min-h-[34px] min-w-[30px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer" style={{ color: palette.text }}>
             <SkipForward className="h-4 w-4" aria-hidden="true" />
           </button>
         );
       case 'lyrics':
-        if (!settings.showLyricsButton) return null;
         return (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={openDrawer === 'lyrics'}
-            aria-label="Toggle lyrics panel"
-            onClick={() => setOpenDrawer((d) => (d === 'lyrics' ? 'none' : 'lyrics'))}
-            className="flex min-h-[34px] min-w-[32px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer"
-            style={{ color: openDrawer === 'lyrics' ? palette.accent : palette.muted }}
-          >
+          <button key={id} type="button" aria-pressed={openDrawer === 'lyrics'} aria-label="Toggle lyrics panel" onClick={() => setOpenDrawer((d) => (d === 'lyrics' ? 'none' : 'lyrics'))} className="flex min-h-[34px] min-w-[30px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer" style={{ color: openDrawer === 'lyrics' ? palette.accent : palette.muted }}>
             <FileText className="h-4 w-4" aria-hidden="true" />
           </button>
         );
       case 'playlist':
         return (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={openDrawer === 'playlist'}
-            aria-label="Toggle playlist drawer"
-            onClick={() => setOpenDrawer((d) => (d === 'playlist' ? 'none' : 'playlist'))}
-            className="flex min-h-[34px] min-w-[32px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer"
-            style={{ color: openDrawer === 'playlist' ? palette.accent : palette.muted }}
-          >
+          <button key={id} type="button" aria-pressed={openDrawer === 'playlist'} aria-label="Toggle playlist drawer" onClick={() => setOpenDrawer((d) => (d === 'playlist' ? 'none' : 'playlist'))} className="flex min-h-[34px] min-w-[30px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer" style={{ color: openDrawer === 'playlist' ? palette.accent : palette.muted }}>
             <ListMusic className="h-4 w-4" aria-hidden="true" />
           </button>
         );
+      case 'volume':
+        return (
+          <div key={id} className="flex shrink-0 items-center gap-1">
+            <button type="button" onClick={() => updateSettings({ muted: !settings.muted })} aria-label={settings.muted ? 'Unmute' : 'Mute'} className="flex min-h-[34px] min-w-[28px] items-center justify-center rounded-md hover:bg-white/10 cursor-pointer" style={{ color: palette.muted }}>
+              {settings.muted || settings.volume === 0 ? <VolumeX className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
+            </button>
+            <input type="range" min={0} max={1} step={0.05} value={settings.muted ? 0 : settings.volume} onChange={(e) => updateSettings({ volume: Number(e.target.value), muted: false })} aria-label="Volume" className="hidden h-1 w-12 cursor-pointer accent-[var(--nx-accent)] sm:block" />
+          </div>
+        );
       case 'pin':
+        return (
+          <button key={id} type="button" onClick={cyclePosition} title={POSITION_TITLE[settings.position]} aria-label={`Position: ${settings.position}. Tap to cycle`} className="flex min-h-[34px] min-w-[30px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer" style={{ color: settings.position === 'auto' ? palette.muted : palette.accent }}>
+            <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        );
+      case 'settings':
         return (
           <button
             key={id}
             type="button"
-            onClick={cyclePosition}
-            title={POSITION_TITLE[settings.position]}
-            aria-label={`Position: ${settings.position}. Tap to cycle`}
-            className="flex min-h-[34px] min-w-[32px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer"
-            style={{ color: settings.position === 'auto' ? palette.muted : palette.accent }}
+            aria-pressed={openDrawer === 'settings'}
+            aria-label="Music player settings"
+            onClick={() => (onOpenMusicSettings ? onOpenMusicSettings() : setOpenDrawer((d) => (d === 'settings' ? 'none' : 'settings')))}
+            className="flex min-h-[34px] min-w-[30px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer"
+            style={{ color: openDrawer === 'settings' ? palette.accent : palette.muted }}
           >
-            <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         );
       default:
@@ -614,6 +751,9 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onEnded={() => handleStepTrack(1)}
+        onError={() => {
+          if (audioSrc) showToast('This audio format could not be decoded by your browser.');
+        }}
         onTimeUpdate={(e) => setCurrentTimeSec(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => {
           const dur = e.currentTarget.duration;
@@ -635,11 +775,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         ref={barRef}
         role="region"
         aria-label="Music and Lyrics player"
-        className={
-          preview
-            ? 'w-full overflow-hidden border shadow-md'
-            : 'fixed inset-x-2 z-40 mx-auto max-w-2xl overflow-hidden border shadow-xl sm:inset-x-4'
-        }
+        className="fixed inset-x-2 z-40 mx-auto max-w-2xl overflow-hidden border shadow-xl sm:inset-x-4"
         style={{
           bottom: bottomStyle,
           borderRadius: `${settings.cornerRadius}px`,
@@ -648,7 +784,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
           color: palette.text,
           backdropFilter: 'blur(14px)',
           WebkitBackdropFilter: 'blur(14px)',
-          transition: preview ? undefined : 'bottom 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+          transition: 'bottom 180ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         {/* Collapsible Drawers Above Controls */}
@@ -674,7 +810,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
               setCurrentTimeSec(0);
               setActiveTrackId(id);
             }}
-            onAddLocalFiles={(files) => void handleAddLocalFiles(files)}
+            onAddLocalFiles={(files, fromFolder) => void handleAddLocalFiles(files, fromFolder)}
             onAttachCoverArt={(id, file) => void handleAttachCoverArt(id, file)}
             onAddStreamUrl={handleAddStreamUrl}
             onMoveTrack={handleMoveTrack}
@@ -686,26 +822,49 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
           <MusicSettingsPanel
             settings={settings}
             palette={palette}
-            onUpdate={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
-            onReset={() => setSettings({ ...DEFAULT_MUSIC_SETTINGS, buttonOrder: [...DEFAULT_MUSIC_SETTINGS.buttonOrder] })}
+            onUpdate={updateSettings}
+            onReset={() => updateSettings({ ...DEFAULT_MUSIC_SETTINGS, buttonOrder: [...DEFAULT_MUSIC_SETTINGS.buttonOrder] })}
             onClearCachedAudio={() => void handleClearCachedAudio()}
             onClose={() => setOpenDrawer('none')}
           />
         )}
 
         {toastMsg && (
-          <div
-            role="status"
-            className="border-b px-3 py-1 text-[11px]"
-            style={{ borderColor: palette.border, color: palette.muted }}
-          >
+          <div role="status" className="border-b px-3 py-1 text-[11px]" style={{ borderColor: palette.border, color: palette.muted }}>
             {toastMsg}
           </div>
         )}
 
-        {/* Main Compact Player Bar */}
-        <div className={`${barPadding} space-y-1.5`}>
-          <div className="flex min-w-0 items-center justify-between gap-2">
+        {/* Gesture & Full-Bar Progress Surface */}
+        <div
+          onPointerDown={onBarPointerDown}
+          onPointerUp={onBarPointerUp}
+          onPointerCancel={() => {
+            gestureStartRef.current.active = false;
+          }}
+          className={`relative ${barPadding} space-y-1.5 select-none`}
+          style={{ touchAction: settings.gestures.enabled ? 'none' : 'manipulation' }}
+        >
+          {/* Full-Bar Progress Fill */}
+          {settings.progressStyle === 'full-bar' && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 transition-[width] duration-150"
+              style={{
+                width: `${progressPct}%`,
+                backgroundColor: `color-mix(in srgb, ${palette.progress} 24%, transparent)`,
+              }}
+            />
+          )}
+
+          {/* Top Hairline Progress */}
+          {settings.progressStyle === 'top-hairline' && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[3px]" style={{ backgroundColor: palette.border }}>
+              <div className="h-full transition-[width] duration-150" style={{ width: `${progressPct}%`, backgroundColor: palette.progress }} />
+            </div>
+          )}
+
+          <div className="relative flex min-w-0 flex-wrap items-center justify-between gap-2">
             {/* Album art + Track info */}
             <button
               type="button"
@@ -723,8 +882,8 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
                     color: palette.accent,
                   }}
                 >
-                  {coverUrl ? (
-                    <img src={coverUrl} alt="" className="h-full w-full object-cover" />
+                  {coverUrl || extSnapshot?.artworkUrl ? (
+                    <img src={coverUrl || extSnapshot?.artworkUrl} alt="" className="h-full w-full object-cover" />
                   ) : (
                     <Music className="h-4 w-4" aria-hidden="true" />
                   )}
@@ -732,89 +891,109 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
               )}
               <div className="min-w-0 flex-1">
                 <div className="truncate text-xs font-semibold" style={{ color: palette.text }}>
-                  {activeTrack ? activeTrack.title : 'Music & Lyrics'}
+                  {isExternalMode
+                    ? extSnapshot?.title || (extBridge ? 'External Media Ready' : 'External Bridge Unavailable')
+                    : activeTrack
+                      ? activeTrack.title
+                      : 'Music & Lyrics'}
                 </div>
                 <div className="truncate text-[11px]" style={{ color: palette.muted }}>
-                  {activeTrack ? activeTrack.artist : 'Tap to add audio tracks'}
+                  {isExternalMode
+                    ? extSnapshot?.artist || (extBridge ? extSnapshot?.appName || 'Waiting for playback' : 'Requires Android native plugin')
+                    : activeTrack
+                      ? activeTrack.artist
+                      : 'Tap to add files or folder'}
                 </div>
               </div>
             </button>
 
-            {/* Reorderable Controls + Settings button */}
-            <div className="flex shrink-0 items-center gap-0.5">
-              {settings.buttonOrder.map(renderControlButton)}
-              <button
-                type="button"
-                aria-pressed={openDrawer === 'settings'}
-                aria-label="Customize music player"
-                onClick={() => setOpenDrawer((d) => (d === 'settings' ? 'none' : 'settings'))}
-                className="flex min-h-[34px] min-w-[32px] shrink-0 items-center justify-center rounded-md hover:bg-white/10 cursor-pointer"
-                style={{ color: openDrawer === 'settings' ? palette.accent : palette.muted }}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+            {/* Reorderable Controls */}
+            <div className={`flex flex-wrap items-center gap-0.5 ${alignClass}`}>
+              {visibleButtons.map(renderControlButton)}
             </div>
           </div>
 
-          {/* Seekable Progress Bar + Time + Volume */}
-          <div className="flex min-w-0 items-center gap-2">
-            {settings.showTime && (
-              <span className="shrink-0 font-mono text-[10px] tabular-nums" style={{ color: palette.muted }}>
-                {formatAudioTime(currentTimeSec)}
-              </span>
-            )}
-            <input
-              type="range"
-              min={0}
-              max={durationSec > 0 ? durationSec : 1}
-              step={0.1}
-              value={Math.min(currentTimeSec, durationSec || 1)}
-              onChange={(e) => handleSeek(Number(e.target.value))}
-              aria-label="Playback progress"
-              className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full"
-              style={{
-                background: `linear-gradient(to right, ${palette.progress} ${
-                  durationSec > 0 ? Math.min(100, (currentTimeSec / durationSec) * 100) : 0
-                }%, ${palette.border} ${
-                  durationSec > 0 ? Math.min(100, (currentTimeSec / durationSec) * 100) : 0
-                }%)`,
-                accentColor: palette.progress,
-              }}
-            />
-            {settings.showTime && (
-              <span className="shrink-0 font-mono text-[10px] tabular-nums" style={{ color: palette.muted }}>
-                {formatAudioTime(durationSec)}
-              </span>
-            )}
+          {/* Dedicated Slider Progress */}
+          {settings.progressStyle === 'slider' && (
+            <div className="relative flex min-w-0 items-center gap-2">
+              {settings.showTime && (
+                <span className="shrink-0 font-mono text-[10px] tabular-nums" style={{ color: palette.muted }}>
+                  {formatAudioTime(displayedTime)}
+                </span>
+              )}
+              <input
+                type="range"
+                min={0}
+                max={displayedDuration > 0 ? displayedDuration : 1}
+                step={0.1}
+                value={Math.min(displayedTime, displayedDuration || 1)}
+                onChange={(e) => handleSeek(Number(e.target.value))}
+                aria-label="Playback progress"
+                className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full"
+                style={{
+                  background: `linear-gradient(to right, ${palette.progress} ${progressPct}%, ${palette.border} ${progressPct}%)`,
+                  accentColor: palette.progress,
+                }}
+              />
+              {settings.showTime && (
+                <span className="shrink-0 font-mono text-[10px] tabular-nums" style={{ color: palette.muted }}>
+                  {formatAudioTime(displayedDuration)}
+                </span>
+              )}
+            </div>
+          )}
 
-            {settings.showVolume && (
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setSettings((prev) => ({ ...prev, muted: !prev.muted }))}
-                  aria-label={settings.muted ? 'Unmute' : 'Mute'}
-                  className="flex h-6 w-6 items-center justify-center rounded cursor-pointer"
-                  style={{ color: palette.muted }}
-                >
-                  {settings.muted || settings.volume === 0 ? (
-                    <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={settings.muted ? 0 : settings.volume}
-                  onChange={(e) => setSettings((prev) => ({ ...prev, volume: Number(e.target.value), muted: false }))}
-                  aria-label="Volume"
-                  className="hidden h-1 w-14 cursor-pointer accent-[var(--nx-accent)] sm:block"
-                />
-              </div>
-            )}
-          </div>
+          {/* Segmented Progress Bar */}
+          {settings.progressStyle === 'segmented' && (
+            <div
+              className="relative flex cursor-pointer items-center gap-0.5 pt-0.5"
+              onClick={(e) => {
+                if (displayedDuration <= 0) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                handleSeek(ratio * displayedDuration);
+              }}
+              role="slider"
+              aria-label="Segmented playback progress"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(displayedDuration)}
+              aria-valuenow={Math.round(displayedTime)}
+              tabIndex={0}
+            >
+              {Array.from({ length: 24 }).map((_, i) => {
+                const filled = (i / 24) * 100 < progressPct;
+                return (
+                  <span
+                    key={i}
+                    className="h-1.5 flex-1 rounded-sm transition-colors"
+                    style={{ backgroundColor: filled ? palette.progress : palette.border }}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {/* Inline compact timestamps for non-slider styles */}
+          {settings.progressStyle !== 'slider' && settings.showTime && displayedDuration > 0 && (
+            <div className="relative flex justify-between font-mono text-[9px] tabular-nums" style={{ color: palette.muted }}>
+              <span>{formatAudioTime(displayedTime)}</span>
+              <span>{formatAudioTime(displayedDuration)}</span>
+            </div>
+          )}
+
+          {/* Bottom Hairline / Glow Edge Progress */}
+          {(settings.progressStyle === 'bottom-hairline' || settings.progressStyle === 'glow-edge') && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px]" style={{ backgroundColor: palette.border }}>
+              <div
+                className="h-full transition-[width] duration-150"
+                style={{
+                  width: `${progressPct}%`,
+                  backgroundColor: palette.progress,
+                  boxShadow: settings.progressStyle === 'glow-edge' ? `0 0 8px ${palette.progress}` : undefined,
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
     </>

@@ -26,8 +26,6 @@ import {
 } from '../core/extensionExport';
 import { STARTER_EXTENSION_EXAMPLE_JSON } from '../core/prebuiltExtensions';
 import { EXTENSION_PERMISSION_META } from '../core/surfaces';
-import { MUSIC_ADDON_ID } from '../types/music';
-import { MusicPlayerBar } from './music/MusicPlayerBar';
 import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
 
@@ -256,7 +254,7 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
 
         {/* Dedicated full-width action row */}
         <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 border-t border-[var(--nx-border)] pt-3">
-          {((addon.enabled && addon.widgetHtml) || addon.id === MUSIC_ADDON_ID) && (
+          {addon.enabled && addon.widgetHtml && (
             <button
               type="button"
               onClick={() => setPreviewId(isPreviewOpen ? null : addon.id)}
@@ -311,13 +309,7 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
           </label>
         </div>
 
-        {isPreviewOpen && addon.id === MUSIC_ADDON_ID && (
-          <div className="w-full min-w-0 pt-1">
-            <MusicPlayerBar preview />
-          </div>
-        )}
-
-        {isPreviewOpen && addon.id !== MUSIC_ADDON_ID && addon.enabled && addon.widgetHtml && (
+        {isPreviewOpen && addon.enabled && addon.widgetHtml && (
           <ResizableBox
             height={addon.widgetHeight ?? 180}
             widthPct={100}

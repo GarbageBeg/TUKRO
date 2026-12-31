@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -614,6 +614,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const dockPos = settings.homeToolbarPosition ?? 'top';
   const isSide = dockPos === 'left' || dockPos === 'right';
   const isBottom = dockPos === 'bottom';
+  const bottomDockRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!isBottom) {
+      root.style.setProperty('--nx-home-bottom-dock', '0px');
+      return;
+    }
+    const el = bottomDockRef.current;
+    if (!el) return;
+    const sync = () => {
+      root.style.setProperty('--nx-home-bottom-dock', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    };
+    sync();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      root.style.setProperty('--nx-home-bottom-dock', '0px');
+    };
+  }, [isBottom, settings.toolbarHome]);
 
   const openViewMenu = () => {
     if (viewMenuOpen) {
@@ -1494,6 +1515,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Bottom Dock */}
       {isBottom && (
         <nav
+          ref={bottomDockRef}
           aria-label="Home screen actions"
           className={`nx-dock-enter fixed inset-x-0 bottom-0 z-30 w-full border-t border-[var(--nx-border)] pt-2 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] ${
             tbSurface === 'frosted' ? 'nx-blur-bar' : ''

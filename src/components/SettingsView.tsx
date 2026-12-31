@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   List,
   Lock,
+  Music,
   Palette,
   Pin,
   PinOff,
@@ -85,11 +86,24 @@ import { ThemeEditor } from './ThemeEditor';
 import { ToolbarCustomizer } from './ToolbarCustomizer';
 import { WallpaperBackdrop } from './WallpaperBackdrop';
 
+import { MusicSettingsPanel } from './music/MusicSettingsPanel';
+import {
+  DEFAULT_MUSIC_SETTINGS,
+  type MusicPlayerSettings,
+} from '../types/music';
+import {
+  MUSIC_SETTINGS_EVENT,
+  clearAllMusicMediaBlobs,
+  loadMusicSettings,
+  saveMusicSettings,
+} from '../core/musicStorage';
+
 type SettingsSection =
   | 'appearance'
   | 'home'
   | 'editor'
   | 'reading'
+  | 'music'
   | 'daily'
   | 'toolbar'
   | 'quotes'
@@ -103,6 +117,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<
   { id: 'home', label: 'Home screen', icon: Home },
   { id: 'editor', label: 'Editor', icon: FilePenLine },
   { id: 'reading', label: 'Reading mode', icon: BookOpen },
+  { id: 'music', label: 'Music', icon: Music },
   { id: 'daily', label: 'Daily notes', icon: CalendarDays },
   { id: 'toolbar', label: 'Toolbar', icon: Wrench },
   { id: 'quotes', label: 'Quotes', icon: Quote },
@@ -155,6 +170,13 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
     title: 'Reading mode gestures, typography & progress bar',
     summary: 'Customize swipe left/right, two-finger pinch, sensitivity, line spacing, page width, font face, and reading progress hairline.',
     keywords: 'reading mode gesture swipe pinch next previous note sensitivity typography line height letter spacing width font progress bar',
+  },
+  {
+    id: 'music-player',
+    section: 'music',
+    title: 'Music & Lyrics player, presets, gestures & progress bar',
+    summary: 'Toggle the built-in music bar, customize button layout & presets, pick progress bar style (including whole-bar scrub), set swipe gestures, embedded lyrics, and external media bridge.',
+    keywords: 'music lyrics player bar audio mp3 flac wav ogg folder embedded lrc lrclib preset button order progress full-bar gesture swipe external spotify android bridge',
   },
   {
     id: 'editor-font',
@@ -229,6 +251,7 @@ interface SettingsViewProps {
   customFonts: CustomFontRecord[];
   addons: AddonRecord[];
   toolbarLayouts: ToolbarLayoutAddon[];
+  initialSection?: SettingsSection;
   onBack: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSelectTheme: (themeId: string) => Promise<void>;
@@ -257,6 +280,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   customFonts,
   addons,
   toolbarLayouts,
+  initialSection,
   onBack,
   onUpdateSettings,
   onSelectTheme,
@@ -272,7 +296,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenPinRemove,
   onLockVaultNow,
 }) => {
-  const [section, setSection] = useState<SettingsSection>('appearance');
+  const [section, setSection] = useState<SettingsSection>(initialSection ?? 'appearance');
+  const [musicSettings, setMusicSettings] = useState<MusicPlayerSettings>(() => loadMusicSettings());
+  const [musicCacheMsg, setMusicCacheMsg] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [stylesExpanded, setStylesExpanded] = useState(false);
   const [pinnedPreview, setPinnedPreview] = useState(true);
@@ -298,6 +324,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    const syncMusic = (ev: Event) => {
+      const detail = (ev as CustomEvent<MusicPlayerSettings>).detail;
+      if (detail) setMusicSettings(detail);
+      else setMusicSettings(loadMusicSettings());
+    };
+    window.addEventListener(MUSIC_SETTINGS_EVENT, syncMusic);
+    return () => window.removeEventListener(MUSIC_SETTINGS_EVENT, syncMusic);
+  }, []);
+
+  useEffect(() => {
+    if (initialSection) setSection(initialSection);
+  }, [initialSection]);
+
+  const musicPalette = useMemo(() => {
+    if (musicSettings.theme === 'light') {
+      return {
+        bg: '#f7f5f0',
+        text: '#1f1e1b',
+        accent: '#2c4a3e',
+        progress: '#2c4a3e',
+        border: '#ddd8cd',
+        muted: '#66635b',
+      };
+    }
+    if (musicSettings.theme === 'custom') {
+      return {
+        bg: musicSettings.customColors.background,
+        text: musicSettings.customColors.text,
+        accent: musicSettings.customColors.accent,
+        progress: musicSettings.customColors.progress,
+        border: `color-mix(in srgb, ${musicSettings.customColors.text} 16%, transparent)`,
+        muted: `color-mix(in srgb, ${musicSettings.customColors.text} 62%, transparent)`,
+      };
+    }
+    return {
+      bg: '#1c1e23',
+      text: '#eceae4',
+      accent: '#7aa2f7',
+      progress: '#7aa2f7',
+      border: '#2e323c',
+      muted: '#a09c93',
+    };
+  }, [musicSettings.customColors, musicSettings.theme]);
+
+  const handleUpdateMusicSettings = (patch: Partial<MusicPlayerSettings>) => {
+    const next: MusicPlayerSettings = { ...musicSettings, ...patch };
+    setMusicSettings(next);
+    saveMusicSettings(next);
+  };
+
+  const handleResetMusicSettings = () => {
+    const next: MusicPlayerSettings = {
+      ...DEFAULT_MUSIC_SETTINGS,
+      customPresets: musicSettings.customPresets,
+    };
+    setMusicSettings(next);
+    saveMusicSettings(next);
+  };
+
+  const handleClearMusicCache = () => {
+    void clearAllMusicMediaBlobs().then(() => {
+      setMusicCacheMsg('Cleared cached offline audio & cover files.');
+      window.setTimeout(() => setMusicCacheMsg(''), 3000);
+    });
+  };
 
   const blurOptions: BlurCustomOptions = useMemo(
     () => settings.blurOptions ?? blurOptionsFromPreset(settings.blurStyle),
@@ -2919,6 +3012,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   ))}
                 </ul>
               )}
+            </section>
+          )}
+
+          {section === 'music' && (
+            <section key="music" className="nx-tab-enter space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--nx-text)]">Music &amp; Lyrics</h2>
+                <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                  Built-in offline audio player with folder import, embedded lyrics, customizable buttons, presets, progress bar styles, swipe gestures, and optional external Android media bridge.
+                </p>
+              </div>
+              {musicCacheMsg && (
+                <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs text-[var(--nx-accent)]">
+                  {musicCacheMsg}
+                </div>
+              )}
+              <div
+                className="rounded-[var(--nx-radius)] border p-4"
+                style={{
+                  backgroundColor: musicPalette.bg,
+                  borderColor: musicPalette.border,
+                  color: musicPalette.text,
+                }}
+              >
+                <MusicSettingsPanel
+                  standalone
+                  settings={musicSettings}
+                  palette={musicPalette}
+                  onUpdate={handleUpdateMusicSettings}
+                  onReset={handleResetMusicSettings}
+                  onClearCachedAudio={handleClearMusicCache}
+                />
+              </div>
             </section>
           )}
 

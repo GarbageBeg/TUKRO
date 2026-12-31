@@ -672,23 +672,6 @@ export const PREBUILT_EXTENSIONS: AddonRecord[] = [
       markdownTemplates: BUILTIN_MARKDOWN_TEMPLATES.length,
     },
   },
-  {
-    id: 'music-lyrics-player',
-    name: 'Music & Lyrics',
-    version: 1,
-    description:
-      'Compact customizable player bar that docks above the on-screen keyboard, with synced LRC lyrics, tap-to-seek, Media Session controls, local playlists, and optional LRCLIB lookup.',
-    author: 'NOTESxFAST',
-    builtIn: true,
-    kind: 'widget',
-    enabled: false,
-    installedAt: 0,
-    requestedPermissions: ['audio:playback', 'storage:local'],
-    approvedPermissions: [],
-    widgetTitle: 'Music & Lyrics',
-    widgetHeight: 168,
-    counts: { themes: 0, posterTemplates: 0, quotes: 0, fonts: 0, toolbarLayouts: 0, widgets: 1 },
-  },
   ...ADDITIONAL_PREBUILT_EXTENSIONS,
 ];
 

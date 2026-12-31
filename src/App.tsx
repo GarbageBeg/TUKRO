@@ -41,7 +41,6 @@ import { QuickScratchpadModal } from './components/QuickScratchpadModal';
 import { TrashBinModal } from './components/TrashBinModal';
 import { WallpaperBackdrop } from './components/WallpaperBackdrop';
 import { MusicPlayerBar } from './components/music/MusicPlayerBar';
-import { MUSIC_ADDON_ID } from './types/music';
 
 // Lazy-load secondary modules so the home screen boots instantaneously.
 const LazyNoteEditor = React.lazy(() => import('./components/NoteEditor'));
@@ -50,7 +49,7 @@ const LazySettingsView = React.lazy(() => import('./components/SettingsView'));
 type RouteView =
   | { name: 'home'; openSearch?: boolean }
   | { name: 'editor'; noteId: string; initialMode?: 'read' | 'edit' }
-  | { name: 'settings' };
+  | { name: 'settings'; initialSection?: 'music' };
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -961,6 +960,7 @@ export default function App() {
               customFonts={customFonts}
               addons={addons}
               toolbarLayouts={toolbarLayouts}
+              initialSection={route.initialSection}
               onBack={() => setRoute({ name: 'home' })}
               onUpdateSettings={handleUpdateSettings}
               onSelectTheme={handleSelectTheme}
@@ -1135,9 +1135,11 @@ export default function App() {
         />
       )}
 
-      {addons.some((a) => a.id === MUSIC_ADDON_ID && a.enabled) && (
-        <MusicPlayerBar isInNote={route.name === 'editor'} />
-      )}
+      <MusicPlayerBar
+        isInNote={route.name === 'editor'}
+        isOnHome={route.name === 'home'}
+        onOpenMusicSettings={() => setRoute({ name: 'settings', initialSection: 'music' })}
+      />
 
       <OfflineIndicator />
     </div>

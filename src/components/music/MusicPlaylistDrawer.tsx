@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  FolderPlus,
   ImagePlus,
   Link2,
   ListMusic,
@@ -10,7 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { MusicPlayerSettings, MusicTrack } from '../../types/music';
+import { MUSIC_AUDIO_ACCEPT, type MusicPlayerSettings, type MusicTrack } from '../../types/music';
 import { formatAudioTime } from '../../core/lrcParser';
 
 interface MusicPlaylistDrawerProps {
@@ -19,7 +20,7 @@ interface MusicPlaylistDrawerProps {
   settings: MusicPlayerSettings;
   palette: { bg: string; text: string; accent: string; progress: string; border: string; muted: string };
   onSelectTrack: (trackId: string) => void;
-  onAddLocalFiles: (files: FileList) => void;
+  onAddLocalFiles: (files: FileList, fromFolder?: boolean) => void;
   onAttachCoverArt: (trackId: string, file: File) => void;
   onAddStreamUrl: (title: string, artist: string, url: string) => void;
   onMoveTrack: (index: number, delta: -1 | 1) => void;
@@ -41,6 +42,7 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
   onClose,
 }) => {
   const audioInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const [coverTargetId, setCoverTargetId] = useState<string | null>(null);
   const [showStreamForm, setShowStreamForm] = useState(false);
@@ -48,6 +50,14 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
   const [streamArtist, setStreamArtist] = useState('');
   const [streamUrl, setStreamUrl] = useState('');
   const [formErr, setFormErr] = useState('');
+
+  // Attach non-standard webkitdirectory attribute for folder picking cleanly
+  useEffect(() => {
+    const el = folderInputRef.current;
+    if (!el) return;
+    el.setAttribute('webkitdirectory', '');
+    el.setAttribute('directory', '');
+  }, []);
 
   const handleSubmitStream = (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,7 +82,7 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
 
   return (
     <div
-      className="flex max-h-64 w-full flex-col overflow-hidden border-b"
+      className="flex max-h-72 w-full flex-col overflow-hidden border-b"
       style={{ borderColor: palette.border, color: palette.text }}
       role="region"
       aria-label="Playlist drawer"
@@ -87,7 +97,7 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
           <span>Playlist ({tracks.length})</span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => audioInputRef.current?.click()}
@@ -95,17 +105,41 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
             style={{ borderColor: palette.border, color: palette.text }}
           >
             <Upload className="h-3 w-3" aria-hidden="true" />
-            Add audio
+            Files
           </button>
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            aria-label="Add music folder from storage"
+            className="inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2 text-[11px] font-medium cursor-pointer"
+            style={{ borderColor: palette.border, color: palette.text }}
+          >
+            <FolderPlus className="h-3 w-3" aria-hidden="true" />
+            Folder
+          </button>
+
           <input
             ref={audioInputRef}
             type="file"
-            accept="audio/*"
+            accept={MUSIC_AUDIO_ACCEPT}
             multiple
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
-                onAddLocalFiles(e.target.files);
+                onAddLocalFiles(e.target.files, false);
+              }
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={folderInputRef}
+            type="file"
+            accept={MUSIC_AUDIO_ACCEPT}
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                onAddLocalFiles(e.target.files, true);
               }
               e.target.value = '';
             }}
@@ -202,7 +236,7 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
           <div className="flex flex-col items-center gap-2 px-4 py-5 text-center">
             <Music className="h-5 w-5" style={{ color: palette.muted }} aria-hidden="true" />
             <p className="text-xs" style={{ color: palette.muted }}>
-              No tracks yet. Pick local audio files to start listening offline.
+              Add audio files or an entire music folder (MP3, FLAC, M4A, WAV, OGG, OPUS, WEBM, AIFF, WMA).
             </p>
           </div>
         ) : (
@@ -230,7 +264,9 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
                     </div>
                     <div className="truncate text-[11px]" style={{ color: palette.muted }}>
                       {track.artist}
+                      {track.folder ? ` · ${track.folder}` : ''}
                       {track.sourceType === 'stream' ? ' · Stream' : ''}
+                      {track.lyricsSource === 'embedded' ? ' · Embedded lyrics' : ''}
                       {track.durationSec ? ` · ${formatAudioTime(track.durationSec)}` : ''}
                     </div>
                   </button>
@@ -289,7 +325,7 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
           className="shrink-0 border-t px-3 py-1.5 text-[10px]"
           style={{ borderColor: palette.border, color: palette.muted }}
         >
-          Metadata-only mode: re-pick local files after reloading the app.
+          Metadata-only mode: re-pick local files or folders after reloading the app.
         </div>
       )}
     </div>
