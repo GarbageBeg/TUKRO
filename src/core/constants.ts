@@ -61,7 +61,20 @@ export const EDITOR_TOOLBAR_META: Record<EditorToolbarItemId, { label: string }>
   addImage: { label: 'Image' },
   addPoster: { label: 'Poster' },
   wallpaper: { label: 'Wallpaper' },
-  colorHint: { label: 'Color syntax' },
+  colorHint: { label: 'Colors' },
+  heading: { label: 'Heading' },
+  bold: { label: 'Bold' },
+  italic: { label: 'Italic' },
+  bulletList: { label: 'List' },
+  taskList: { label: 'Tasks' },
+  quote: { label: 'Quote' },
+  code: { label: 'Code' },
+  link: { label: 'Link' },
+  inlineMath: { label: 'Math $' },
+  mathBlock: { label: 'Block $$' },
+  highlight: { label: 'Highlight' },
+  callout: { label: 'Callout' },
+  templates: { label: 'Templates' },
 };
 
 export const ANIMATION_DURATION_MS: Record<'slow' | 'normal' | 'fast' | 'off', number> = {

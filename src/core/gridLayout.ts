@@ -97,3 +97,41 @@ export function autoArrangeCanvas(blocks: NoteBlock[], boardWidth: number): Note
   }));
   return ensureCanvasLayout(cleared, boardWidth);
 }
+
+export const FIXED_GRID_PRESETS: { label: string; rows: number; cols: number }[] = [
+  { label: '2×2', rows: 2, cols: 2 },
+  { label: '3×3', rows: 3, cols: 3 },
+  { label: '2×3', rows: 2, cols: 3 },
+  { label: '4×2', rows: 4, cols: 2 },
+];
+
+/** Ensures each block in Fixed Grid mode has clamped colSpan / rowSpan fitting within `cols`. */
+export function normalizeFixedGridBlocks(
+  blocks: NoteBlock[],
+  cols: number,
+): NoteBlock[] {
+  return blocks.map((block) => {
+    const existing = block.grid;
+    const colSpan = Math.min(cols, Math.max(1, existing?.colSpan ?? 1));
+    const rowSpan = Math.min(6, Math.max(1, existing?.rowSpan ?? 1));
+    if (existing && existing.colSpan === colSpan && existing.rowSpan === rowSpan) {
+      return block;
+    }
+    return {
+      ...block,
+      grid: {
+        col: existing?.col ?? 1,
+        row: existing?.row ?? 1,
+        x: existing?.x,
+        y: existing?.y,
+        width: existing?.width,
+        height: existing?.height,
+        cellRow: existing?.cellRow,
+        cellCol: existing?.cellCol,
+        colSpan,
+        rowSpan,
+      },
+    };
+  });
+}
+

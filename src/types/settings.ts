@@ -4,6 +4,7 @@ export type HomeViewMode = 'cards' | 'list' | 'gallery';
 export type HomeToolbarPosition = 'top' | 'bottom' | 'left' | 'right';
 export type AnimationSpeed = 'slow' | 'normal' | 'fast' | 'off';
 export type AnimationEasing = 'ease-out' | 'smooth' | 'snappy' | 'linear';
+export type AnimationPresetStyle = 'fade-lift' | 'scale-pop' | 'slide-up' | 'gentle' | 'none';
 export type TitleAlign = 'left' | 'center' | 'right';
 export type NoteOpenMode = 'read-non-empty' | 'always-edit';
 
@@ -66,7 +67,31 @@ export type EditorToolbarItemId =
   | 'addImage'
   | 'addPoster'
   | 'wallpaper'
-  | 'colorHint';
+  | 'colorHint'
+  | 'heading'
+  | 'bold'
+  | 'italic'
+  | 'bulletList'
+  | 'taskList'
+  | 'quote'
+  | 'code'
+  | 'link'
+  | 'inlineMath'
+  | 'mathBlock'
+  | 'highlight'
+  | 'callout'
+  | 'templates';
+
+export type ToolbarButtonSize = 'compact' | 'medium' | 'large';
+
+export interface ToolbarButtonStyle {
+  label?: string;
+  iconType?: 'default' | 'preset' | 'emoji' | 'image';
+  iconValue?: string;
+  bgColor?: string;
+  textColor?: string;
+  borderColor?: string;
+}
 
 export interface HomeCardOptions {
   size: 'compact' | 'medium' | 'large';
@@ -118,15 +143,31 @@ export interface QuoteSettings {
   frequency: 'daily' | 'perOpen';
 }
 
+export interface BlurCustomOptions {
+  radius: number; // 0–40 px
+  saturation: number; // 80–200 %
+  brightness: number; // 60–130 %
+  contrast: number; // 80–130 %
+}
+
 export interface AnimationSettings {
   speed: AnimationSpeed;
   easing: AnimationEasing;
   respectReducedMotion: boolean;
+  customDurationMs?: number; // 80–700 ms override
+  style?: AnimationPresetStyle;
+  intensity?: number; // 0.4–1.8 multiplier
+  staggerCards?: boolean;
+  interactiveMotion?: boolean;
 }
 
 export interface ToolbarConfig<T extends string> {
   order: T[];
   hidden: T[];
+  rows?: number;
+  columns?: 'auto' | number;
+  buttonSize?: ToolbarButtonSize;
+  items?: Partial<Record<T, ToolbarButtonStyle>>;
 }
 
 export interface AppSettings {
@@ -140,6 +181,7 @@ export interface AppSettings {
   appSurface: SurfaceStyleId;
   noteSurface: SurfaceStyleId;
   blurStyle: BlurStyleId;
+  blurOptions?: BlurCustomOptions;
   swipeLeftAction: SwipeActionId;
   swipeRightAction: SwipeActionId;
   defaultNoteMode: NoteOpenMode;
@@ -202,7 +244,7 @@ export interface PosterTemplate {
   name: string;
   builtIn?: boolean;
   addonId?: string;
-  panelSide: 'left' | 'right';
+  panelSide: import('./document').PosterPanelSide;
   panelWidth: number;
   height?: number;
   widthPct?: number;

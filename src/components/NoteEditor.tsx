@@ -12,36 +12,17 @@ import {
   ArrowLeft,
   ArrowUp,
   Blocks,
-  Bold,
   BookOpen,
-  Box,
   Check,
-  CheckSquare,
-  Code,
-  FilePlus2,
   Folder,
-  Heading2,
-  Highlighter,
-  Image as ImageIcon,
-  Italic,
+  Grid3x3,
   LayoutGrid,
-  LayoutTemplate,
-  Link as LinkIcon,
-  List,
-  MessageSquareWarning,
-  Palette,
   Pencil,
   Pin,
-  Quote,
-  Redo2,
   Rows3,
-  Sigma,
   SlidersHorizontal,
   Tag,
   Trash2,
-  Type,
-  Undo2,
-  Wallpaper,
   X,
 } from 'lucide-react';
 import type {
@@ -70,7 +51,7 @@ import {
   replaceRangeWithSpan,
   resolveColorToken,
 } from '../core/colorSyntax';
-import { resolveFontStack } from '../core/constants';
+import { EDITOR_TOOLBAR_META, resolveFontStack } from '../core/constants';
 import { createId, formatShortDate } from '../core/dates';
 import { db, extractNotePlainText, isNoteEmpty } from '../core/db';
 import {
@@ -81,9 +62,11 @@ import {
   type HistoryState,
 } from '../core/history';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
-import { ensureCanvasLayout } from '../core/gridLayout';
+import { ensureCanvasLayout, normalizeFixedGridBlocks } from '../core/gridLayout';
 import { useKeyboardOffset } from '../core/keyboard';
+import { ToolbarButtonIconView } from '../core/toolbarIcons';
 import { BoxPopup } from './BoxPopup';
+import { FixedGridView } from './FixedGridView';
 import { FolderPickerModal, TagEditorModal } from './FolderTagModals';
 import { GridCanvas } from './GridCanvas';
 import { MarkdownView, toggleTaskCheckboxInSpans } from './MarkdownView';
@@ -608,19 +591,32 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     commitNote((cur) => ({ ...cur, blocks: [...cur.blocks, poster] }));
   };
 
-  const isGridMode = note.layoutMode === 'grid';
+  const layoutMode = note.layoutMode ?? 'flow';
+  const isGridMode = layoutMode === 'grid';
+  const isFixedMode = layoutMode === 'fixed';
 
-  const handleToggleLayoutMode = () => {
+  const handleSelectLayoutMode = (target: 'flow' | 'grid' | 'fixed') => {
     commitNote((cur) => {
-      if (cur.layoutMode === 'grid') {
+      if (target === 'flow') {
         return { ...cur, layoutMode: 'flow' };
       }
-      const approxWidth =
-        typeof window !== 'undefined' ? Math.max(340, Math.min(1100, window.innerWidth - 48)) : 640;
+      if (target === 'grid') {
+        const approxWidth =
+          typeof window !== 'undefined'
+            ? Math.max(340, Math.min(1100, window.innerWidth - 48))
+            : 640;
+        return {
+          ...cur,
+          layoutMode: 'grid',
+          blocks: ensureCanvasLayout(cur.blocks, approxWidth),
+        };
+      }
+      const cfg = cur.fixedGrid ?? { rows: 2, cols: 2 };
       return {
         ...cur,
-        layoutMode: 'grid',
-        blocks: ensureCanvasLayout(cur.blocks, approxWidth),
+        layoutMode: 'fixed',
+        fixedGrid: cfg,
+        blocks: normalizeFixedGridBlocks(cur.blocks, cfg.cols),
       };
     });
   };
@@ -687,105 +683,156 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     [settings.toolbarEditor],
   );
 
-  const dockBtnCls =
-    'nx-press inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[calc(var(--nx-radius)-3px)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/90 px-2.5 text-xs font-medium text-[var(--nx-text)] whitespace-nowrap cursor-pointer select-none disabled:opacity-35';
+  const tbRows = Math.min(4, Math.max(1, settings.toolbarEditor.rows ?? 1));
+  const tbCols = settings.toolbarEditor.columns ?? 'auto';
+  const tbSize = settings.toolbarEditor.buttonSize ?? 'medium';
 
-  const renderBlockToolBtn = (id: EditorToolbarItemId) => {
+  const tbSizeClass =
+    tbSize === 'compact'
+      ? 'min-h-[34px] gap-1 px-2 text-[11px]'
+      : tbSize === 'large'
+        ? 'min-h-[48px] gap-2 px-3.5 text-sm'
+        : 'min-h-[42px] gap-1.5 px-2.5 text-xs';
+  const tbIconClass =
+    tbSize === 'compact' ? 'h-3 w-3' : tbSize === 'large' ? 'h-4 w-4' : 'h-3.5 w-3.5';
+
+  const dockBtnBaseCls = `nx-press inline-flex shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-3px)] border font-medium whitespace-nowrap cursor-pointer select-none disabled:opacity-35 ${tbSizeClass}`;
+
+  const ICON_ONLY_DEFAULT_TOOLS = new Set<EditorToolbarItemId>([
+    'undo',
+    'redo',
+    'heading',
+    'bold',
+    'italic',
+    'bulletList',
+    'taskList',
+    'quote',
+    'code',
+    'link',
+    'inlineMath',
+    'mathBlock',
+    'highlight',
+    'callout',
+  ]);
+
+  const renderEditorToolBtn = (id: EditorToolbarItemId) => {
+    if (id === 'templates' && markdownTemplates.length === 0) {
+      return null;
+    }
+
+    const custom = settings.toolbarEditor.items?.[id];
+    const defaultLabel = EDITOR_TOOLBAR_META[id]?.label ?? id;
+    const shownLabel =
+      custom?.label === ''
+        ? ''
+        : custom?.label !== undefined
+          ? custom.label
+          : ICON_ONLY_DEFAULT_TOOLS.has(id)
+            ? ''
+            : defaultLabel;
+
+    let onClick: (() => void) | undefined;
+    let disabled = false;
+    let isActive = false;
+
     switch (id) {
       case 'undo':
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={handleUndo}
-            disabled={history.past.length === 0}
-            aria-label="Undo"
-            className={dockBtnCls}
-          >
-            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        );
+        onClick = handleUndo;
+        disabled = history.past.length === 0;
+        break;
       case 'redo':
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={handleRedo}
-            disabled={history.future.length === 0}
-            aria-label="Redo"
-            className={dockBtnCls}
-          >
-            <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        );
+        onClick = handleRedo;
+        disabled = history.future.length === 0;
+        break;
       case 'addText':
-        return (
-          <button key={id} type="button" onClick={handleAddText} className={dockBtnCls}>
-            <Type className="h-3.5 w-3.5" aria-hidden="true" />
-            Text
-          </button>
-        );
+        onClick = handleAddText;
+        break;
       case 'addBox':
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setBoxPopup({ mode: 'create' })}
-            className={dockBtnCls}
-          >
-            <Box className="h-3.5 w-3.5" aria-hidden="true" />
-            Box
-          </button>
-        );
+        onClick = () => setBoxPopup({ mode: 'create' });
+        break;
       case 'addImage':
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => imageInputRef.current?.click()}
-            className={dockBtnCls}
-          >
-            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            Image
-          </button>
-        );
+        onClick = () => imageInputRef.current?.click();
+        break;
       case 'addPoster':
-        return (
-          <button key={id} type="button" onClick={handleAddPoster} className={dockBtnCls}>
-            <LayoutTemplate className="h-3.5 w-3.5" aria-hidden="true" />
-            Poster
-          </button>
-        );
+        onClick = handleAddPoster;
+        break;
       case 'wallpaper':
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => wallpaperInputRef.current?.click()}
-            className={dockBtnCls}
-          >
-            <Wallpaper className="h-3.5 w-3.5" aria-hidden="true" />
-            Wallpaper
-          </button>
-        );
+        onClick = () => wallpaperInputRef.current?.click();
+        break;
       case 'colorHint':
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={openColorPickerPanel}
-            aria-expanded={colorHintOpen}
-            className={`${dockBtnCls} ${
-              colorHintOpen ? 'border-[var(--nx-accent)] text-[var(--nx-accent)]' : ''
-            }`}
-          >
-            <Palette className="h-3.5 w-3.5" aria-hidden="true" />
-            Colors
-          </button>
-        );
+        onClick = openColorPickerPanel;
+        isActive = colorHintOpen;
+        break;
+      case 'heading':
+        onClick = () => insertMarkdownSnippet('## ');
+        break;
+      case 'bold':
+        onClick = () => insertMarkdownSnippet('**bold text**');
+        break;
+      case 'italic':
+        onClick = () => insertMarkdownSnippet('*italic text*');
+        break;
+      case 'bulletList':
+        onClick = () => insertMarkdownSnippet('- ');
+        break;
+      case 'taskList':
+        onClick = () => insertMarkdownSnippet('- [ ] ');
+        break;
+      case 'quote':
+        onClick = () => insertMarkdownSnippet('> ');
+        break;
+      case 'code':
+        onClick = () => insertMarkdownSnippet('```\ncode\n```');
+        break;
+      case 'link':
+        onClick = () => insertMarkdownSnippet('[link text](https://example.com)');
+        break;
+      case 'inlineMath':
+        onClick = () => insertMarkdownSnippet('$x^2$');
+        break;
+      case 'mathBlock':
+        onClick = () => insertMarkdownSnippet('$$\nE = mc^2\n$$');
+        break;
+      case 'highlight':
+        onClick = () => insertMarkdownSnippet('==highlight==');
+        break;
+      case 'callout':
+        onClick = () => insertMarkdownSnippet(':::note\nCallout text\n:::');
+        break;
+      case 'templates':
+        onClick = () => setTemplatesOpen((v) => !v);
+        isActive = templatesOpen;
+        break;
       default:
         return null;
     }
+
+    const colorStyle: React.CSSProperties = {
+      backgroundColor: custom?.bgColor || undefined,
+      color: custom?.textColor || undefined,
+      borderColor: isActive ? 'var(--nx-accent)' : custom?.borderColor || undefined,
+    };
+
+    const fallbackCls = isActive
+      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+      : 'border-[var(--nx-border)] bg-[var(--nx-surface)]/90 text-[var(--nx-text)]';
+
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={defaultLabel}
+        title={defaultLabel}
+        aria-expanded={id === 'colorHint' ? colorHintOpen : id === 'templates' ? templatesOpen : undefined}
+        style={colorStyle}
+        className={`${dockBtnBaseCls} ${fallbackCls}`}
+      >
+        <ToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconClass} />
+        {shownLabel && <span className="truncate">{shownLabel}</span>}
+      </button>
+    );
   };
 
   return (
@@ -812,8 +859,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
       <div
         className={`nx-view-enter relative z-10 mx-auto w-full px-4 pt-3 sm:px-6 ${
-          isGridMode ? 'max-w-6xl' : 'max-w-4xl'
-        } ${mode === 'edit' ? 'pb-36' : 'pb-20'}`}
+          isGridMode || isFixedMode ? 'max-w-6xl' : 'max-w-4xl'
+        } ${mode === 'edit' ? (tbRows > 1 || typeof tbCols === 'number' ? 'pb-52' : 'pb-36') : 'pb-20'}`}
       >
         {/* Sticky compact top bar */}
         <div className="nx-sticky-bar nx-blur-bar -mx-4 flex items-center justify-between gap-2 border-b border-[var(--nx-border)] px-3 py-2 sm:-mx-6 sm:px-5">
@@ -851,30 +898,40 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               )}
             </button>
 
-            {/* Flow / Canvas Layout Switch */}
-            <button
-              type="button"
-              onClick={handleToggleLayoutMode}
-              aria-label={isGridMode ? 'Switch to vertical flow layout' : 'Switch to freeform canvas layout'}
-              title={isGridMode ? 'Switch to Flow layout' : 'Switch to Canvas board'}
-              className={`nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
-                isGridMode
-                  ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
-                  : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]'
-              }`}
+            {/* Flow / Canvas / Fixed Grid Layout Switcher */}
+            <div
+              className="inline-flex overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]"
+              role="group"
+              aria-label="Note layout mode"
             >
-              {isGridMode ? (
-                <>
-                  <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Canvas</span>
-                </>
-              ) : (
-                <>
-                  <Rows3 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Flow</span>
-                </>
-              )}
-            </button>
+              {(
+                [
+                  { id: 'flow', label: 'Flow', Icon: Rows3 },
+                  { id: 'grid', label: 'Canvas', Icon: LayoutGrid },
+                  { id: 'fixed', label: 'Grid', Icon: Grid3x3 },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = layoutMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={`${label} layout`}
+                    title={`${label} layout`}
+                    onClick={() => handleSelectLayoutMode(id)}
+                    className={`nx-press inline-flex min-h-[42px] items-center gap-1 px-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                        : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden md:inline">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <button
               type="button"
@@ -1352,6 +1409,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                         }
                       />
                     )}
+                    {block.tags && block.tags.length > 0 && (
+                      <p className="mt-2 text-[11px] opacity-75">
+                        {block.tags.map((t) => `#${t}`).join(' · ')}
+                      </p>
+                    )}
                   </div>
                 );
               }
@@ -1378,8 +1440,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     block={block}
                     templates={posterTemplates}
                     customFonts={customFonts}
+                    allTags={allTags}
                     readOnly={mode === 'read'}
-                    inGrid={isGridMode}
+                    inGrid={isGridMode || isFixedMode}
                     onChange={(updated) => updateBlock(block.id, updated, true)}
                     onSaveTemplate={onSavePosterTemplate}
                     onDeleteTemplate={onDeletePosterTemplate}
@@ -1393,10 +1456,45 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <GridCanvas
                   blocks={note.blocks}
                   readOnly={mode === 'read'}
+                  initialZoom={note.canvasZoom ?? 1}
+                  onZoomChange={(zoom) =>
+                    commitNote((cur) => ({ ...cur, canvasZoom: zoom }), true)
+                  }
                   onLayoutChange={(nextBlocks) =>
                     commitNote((cur) => ({ ...cur, blocks: nextBlocks }), false)
                   }
                   onDeleteBlock={deleteBlock}
+                  renderBlock={(block) => renderBlockBody(block)}
+                />
+              );
+            }
+
+            if (isFixedMode) {
+              return (
+                <FixedGridView
+                  blocks={note.blocks}
+                  config={note.fixedGrid ?? { rows: 2, cols: 2 }}
+                  readOnly={mode === 'read'}
+                  onConfigChange={(nextCfg) =>
+                    commitNote(
+                      (cur) => ({
+                        ...cur,
+                        fixedGrid: nextCfg,
+                        blocks: normalizeFixedGridBlocks(cur.blocks, nextCfg.cols),
+                      }),
+                      false,
+                    )
+                  }
+                  onBlocksChange={(nextBlocks) =>
+                    commitNote((cur) => ({ ...cur, blocks: nextBlocks }), false)
+                  }
+                  onMoveBlock={moveBlock}
+                  onDeleteBlock={deleteBlock}
+                  onQuickAddBlock={(kind) => {
+                    if (kind === 'text') handleAddText();
+                    else if (kind === 'box') setBoxPopup({ mode: 'create' });
+                    else handleAddPoster();
+                  }}
                   renderBlock={(block) => renderBlockBody(block)}
                 />
               );
@@ -1464,6 +1562,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         {boxPopup && (
           <BoxPopup
             initial={boxPopup.block}
+            allTags={allTags}
             defaultBg={activeTheme.colors.surfaceAlt}
             defaultBorder={activeTheme.colors.border}
             defaultRadius={activeTheme.cornerRadius}
@@ -1578,146 +1677,43 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         )}
       </div>
 
-      {/* Keyboard-Docked Editor Toolbar (Edit mode only) */}
+      {/* Keyboard-Docked Customizable Editor Toolbar (Edit mode only) */}
       {mode === 'edit' && (
         <div
           aria-label="Editor tools"
-          className="nx-blur-bar fixed inset-x-0 z-30 border-t border-[var(--nx-border)] pt-2 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
+          className="nx-dock-enter nx-blur-bar fixed inset-x-0 z-30 border-t border-[var(--nx-border)] pt-2 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
           style={{
             bottom: bottomOffset,
             paddingBottom: keyboardOpen ? 8 : 'max(var(--safe-bottom), 10px)',
           }}
         >
           <div className="nx-scroll-x" onWheel={handleToolbarWheel}>
-            <div className="mx-auto flex w-max items-center gap-1.5 px-3">
-              {/* Block tools (Undo, Redo, Text, Box, Image, Poster, Wallpaper, Colors) */}
-              {visibleToolbar.map(renderBlockToolBtn)}
-
-              <span className="mx-1 h-6 w-px bg-[var(--nx-border)]" aria-hidden="true" />
-
-              {/* Markdown quick snippets */}
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('## ')}
-                aria-label="Insert heading"
-                className={dockBtnCls}
-              >
-                <Heading2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('**bold text**')}
-                aria-label="Insert bold"
-                className={dockBtnCls}
-              >
-                <Bold className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('*italic text*')}
-                aria-label="Insert italic"
-                className={dockBtnCls}
-              >
-                <Italic className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('- ')}
-                aria-label="Insert bullet list"
-                className={dockBtnCls}
-              >
-                <List className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('- [ ] ')}
-                aria-label="Insert task checkbox"
-                className={dockBtnCls}
-              >
-                <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('> ')}
-                aria-label="Insert quote"
-                className={dockBtnCls}
-              >
-                <Quote className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('```\ncode\n```')}
-                aria-label="Insert code block"
-                className={dockBtnCls}
-              >
-                <Code className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('[link text](https://example.com)')}
-                aria-label="Insert link"
-                className={dockBtnCls}
-              >
-                <LinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('$x^2$')}
-                aria-label="Insert inline math"
-                title="Inline math ($...$)"
-                className={dockBtnCls}
-              >
-                <Sigma className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('$$\nE = mc^2\n$$')}
-                aria-label="Insert math block"
-                title="Math block ($$...$$)"
-                className={dockBtnCls}
-              >
-                <span className="font-mono text-[11px] font-semibold">$$</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet('==highlight==')}
-                aria-label="Insert highlight"
-                title="Highlight (==...==)"
-                className={dockBtnCls}
-              >
-                <Highlighter className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => insertMarkdownSnippet(':::note\nCallout text\n:::')}
-                aria-label="Insert callout"
-                title="Callout block (:::note)"
-                className={dockBtnCls}
-              >
-                <MessageSquareWarning className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-
-              {markdownTemplates.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setTemplatesOpen((v) => !v)}
-                  className={`${dockBtnCls} ${
-                    templatesOpen ? 'border-[var(--nx-accent)] text-[var(--nx-accent)]' : ''
-                  }`}
-                >
-                  <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Templates
-                </button>
-              )}
+            <div
+              className={
+                typeof tbCols === 'number'
+                  ? 'mx-auto grid max-w-4xl gap-1.5 px-3'
+                  : tbRows > 1
+                    ? 'mx-auto grid w-max grid-flow-col auto-cols-max gap-1.5 px-3'
+                    : 'mx-auto flex w-max items-center gap-1.5 px-3'
+              }
+              style={
+                typeof tbCols === 'number'
+                  ? { gridTemplateColumns: `repeat(${tbCols}, minmax(0, 1fr))` }
+                  : tbRows > 1
+                    ? { gridTemplateRows: `repeat(${tbRows}, auto)` }
+                    : undefined
+              }
+            >
+              {visibleToolbar.map(renderEditorToolBtn)}
 
               {note.wallpaper && (
                 <button
                   type="button"
                   onClick={() => commitNote((cur) => ({ ...cur, wallpaper: undefined }))}
-                  className={dockBtnCls}
+                  className={`${dockBtnBaseCls} border-[var(--nx-border)] bg-[var(--nx-surface)]/90 text-[var(--nx-text)]`}
                 >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  Clear wall
+                  <X className={tbIconClass} aria-hidden="true" />
+                  <span>Clear wall</span>
                 </button>
               )}
             </div>

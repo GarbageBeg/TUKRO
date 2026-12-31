@@ -29,7 +29,13 @@ import type {
 import { useBackHandler } from '../core/backStack';
 import { resolveFontStack } from '../core/constants';
 import { formatMonthHeading, formatShortDate, getMonthKey } from '../core/dates';
-import { extractFirstImageBlobId, extractNotePreview, isNoteEmpty } from '../core/db';
+import {
+  collectNoteAllTags,
+  extractFirstImageBlobId,
+  extractNotePlainText,
+  extractNotePreview,
+  isNoteEmpty,
+} from '../core/db';
 import { useMediaBlobUrl } from '../core/imageUtils';
 import { FolderPickerModal, ManageFoldersModal, TagEditorModal } from './FolderTagModals';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -114,9 +120,10 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
   const hasWallpaper = Boolean(wallpaperUrl);
   const textColor = hasWallpaper ? '#ffffff' : 'var(--nx-text)';
   const mutedColor = hasWallpaper ? 'rgba(255,255,255,0.82)' : 'var(--nx-text-muted)';
+  const noteCombinedTags = collectNoteAllTags(note);
   const metaParts = [
     folderName || null,
-    ...(note.tags ?? []).slice(0, viewMode === 'cards' ? 3 : 2).map((t) => `#${t}`),
+    ...noteCombinedTags.slice(0, viewMode === 'cards' ? 3 : 2).map((t) => `#${t}`),
   ].filter(Boolean);
 
   return (
@@ -322,7 +329,7 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
   const hasImage = Boolean(mediaUrl);
   const metaText = [
     folderName || null,
-    ...(note.tags ?? []).slice(0, 2).map((t) => `#${t}`),
+    ...collectNoteAllTags(note).slice(0, 2).map((t) => `#${t}`),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -602,11 +609,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       ) {
         return false;
       }
-      if (activeTagFilter && !(n.tags ?? []).includes(activeTagFilter)) return false;
+      const combinedTags = collectNoteAllTags(n);
+      if (activeTagFilter && !combinedTags.includes(activeTagFilter)) return false;
       if (!q) return true;
       if (n.title.toLowerCase().includes(q)) return true;
-      if ((n.tags ?? []).some((t) => t.toLowerCase().includes(q))) return true;
-      return extractNotePreview(n, 400).toLowerCase().includes(q);
+      if (combinedTags.some((t) => t.toLowerCase().includes(q))) return true;
+      return extractNotePlainText(n).toLowerCase().includes(q);
     });
   }, [activeFolderFilter, activeTagFilter, notes, query]);
 

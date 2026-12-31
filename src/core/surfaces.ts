@@ -1,4 +1,9 @@
-import type { BlurStyleId, SurfaceStyleId, SwipeActionId } from '../types/settings';
+import type {
+  BlurCustomOptions,
+  BlurStyleId,
+  SurfaceStyleId,
+  SwipeActionId,
+} from '../types/settings';
 
 export interface SurfaceStyleMeta {
   id: SurfaceStyleId;
@@ -44,6 +49,50 @@ export const BLUR_STYLES: BlurStyleMeta[] = [
   { id: 'vibrant', label: 'Vibrant Tint', filter: 'blur(18px) saturate(185%) contrast(1.04)', description: 'High-clarity chromatic glass' },
   { id: 'haze', label: 'Clear Haze', filter: 'blur(4px) brightness(1.04) saturate(120%)', description: 'Bright airy veil over images' },
 ];
+
+export function blurOptionsFromPreset(id?: BlurStyleId): BlurCustomOptions {
+  switch (id) {
+    case 'micro':
+      return { radius: 2, saturation: 100, brightness: 100, contrast: 100 };
+    case 'soft':
+      return { radius: 6, saturation: 105, brightness: 100, contrast: 100 };
+    case 'frost':
+      return { radius: 12, saturation: 120, brightness: 100, contrast: 100 };
+    case 'deep':
+      return { radius: 20, saturation: 130, brightness: 100, contrast: 100 };
+    case 'ultra':
+      return { radius: 30, saturation: 140, brightness: 100, contrast: 100 };
+    case 'saturated':
+      return { radius: 14, saturation: 165, brightness: 100, contrast: 100 };
+    case 'dimmed':
+      return { radius: 10, saturation: 100, brightness: 88, contrast: 100 };
+    case 'vibrant':
+      return { radius: 18, saturation: 185, brightness: 100, contrast: 104 };
+    case 'haze':
+      return { radius: 4, saturation: 120, brightness: 104, contrast: 100 };
+    default:
+      return { radius: 0, saturation: 100, brightness: 100, contrast: 100 };
+  }
+}
+
+export function computeBlurFilter(opts?: Partial<BlurCustomOptions>): {
+  filter: string;
+  active: boolean;
+} {
+  const radius = Math.max(0, Math.min(40, opts?.radius ?? 0));
+  const saturation = Math.max(80, Math.min(200, opts?.saturation ?? 100));
+  const brightness = Math.max(60, Math.min(130, opts?.brightness ?? 100));
+  const contrast = Math.max(80, Math.min(130, opts?.contrast ?? 100));
+  if (radius === 0 && saturation === 100 && brightness === 100 && contrast === 100) {
+    return { filter: 'none', active: false };
+  }
+  const parts: string[] = [];
+  if (radius > 0) parts.push(`blur(${radius}px)`);
+  if (saturation !== 100) parts.push(`saturate(${saturation}%)`);
+  if (brightness !== 100) parts.push(`brightness(${(brightness / 100).toFixed(2)})`);
+  if (contrast !== 100) parts.push(`contrast(${(contrast / 100).toFixed(2)})`);
+  return { filter: parts.join(' '), active: true };
+}
 
 export const SWIPE_ACTION_META: Record<SwipeActionId, { label: string; color: string; short: string }> = {
   none: { label: 'Disabled (no action)', short: 'Off', color: '#6b7280' },

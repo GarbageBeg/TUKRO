@@ -18,6 +18,9 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_THEMES,
 } from './defaults';
+import { EDITOR_TOOLBAR_META } from './constants';
+import { blurOptionsFromPreset } from './surfaces';
+import type { EditorToolbarItemId } from '../types/settings';
 
 export class NotesxFastDB extends Dexie {
   notes!: Table<NoteDocument, string>;
@@ -115,6 +118,9 @@ export async function ensureDbReady(): Promise<AppSettings> {
       appSurface: existingSettings.appSurface ?? DEFAULT_SETTINGS.appSurface,
       noteSurface: existingSettings.noteSurface ?? DEFAULT_SETTINGS.noteSurface,
       blurStyle: existingSettings.blurStyle ?? DEFAULT_SETTINGS.blurStyle,
+      blurOptions: existingSettings.blurOptions
+        ? { ...DEFAULT_SETTINGS.blurOptions!, ...existingSettings.blurOptions }
+        : blurOptionsFromPreset(existingSettings.blurStyle),
       swipeLeftAction:
         existingSettings.swipeLeftAction ?? DEFAULT_SETTINGS.swipeLeftAction,
       swipeRightAction:
@@ -129,10 +135,23 @@ export async function ensureDbReady(): Promise<AppSettings> {
         ...DEFAULT_SETTINGS.toolbarHome,
         ...existingSettings.toolbarHome,
       },
-      toolbarEditor: {
-        ...DEFAULT_SETTINGS.toolbarEditor,
-        ...existingSettings.toolbarEditor,
-      },
+      toolbarEditor: (() => {
+        const merged = {
+          ...DEFAULT_SETTINGS.toolbarEditor,
+          ...existingSettings.toolbarEditor,
+        };
+        const allIds = Object.keys(EDITOR_TOOLBAR_META) as EditorToolbarItemId[];
+        const validOrder = merged.order.filter((id) => allIds.includes(id));
+        const missing = allIds.filter((id) => !validOrder.includes(id));
+        return {
+          ...merged,
+          order: [...validOrder, ...missing],
+          rows: merged.rows ?? 1,
+          columns: merged.columns ?? 'auto',
+          buttonSize: merged.buttonSize ?? 'medium',
+          items: merged.items ?? {},
+        };
+      })(),
       quotes: { ...DEFAULT_SETTINGS.quotes, ...existingSettings.quotes },
       animation: { ...DEFAULT_SETTINGS.animation, ...existingSettings.animation },
       appOpenCount: (existingSettings.appOpenCount || 0) + 1,
@@ -203,6 +222,21 @@ export function extractNotePreview(note: NoteDocument, maxLen = 140): string {
   return '';
 }
 
+export function collectNoteAllTags(note: NoteDocument): string[] {
+  const tagSet = new Set<string>();
+  for (const t of note.tags ?? []) {
+    if (t.trim()) tagSet.add(t.trim());
+  }
+  for (const block of note.blocks) {
+    if ((block.type === 'box' || block.type === 'poster') && block.tags) {
+      for (const t of block.tags) {
+        if (t.trim()) tagSet.add(t.trim());
+      }
+    }
+  }
+  return Array.from(tagSet);
+}
+
 export function extractNotePlainText(note: NoteDocument): string {
   const parts: string[] = [];
   for (const block of note.blocks) {
@@ -210,10 +244,11 @@ export function extractNotePlainText(note: NoteDocument): string {
       const t = block.spans.map((s) => s.text).join('').trim();
       if (t) parts.push(t);
     } else if (block.type === 'box') {
-      const t = [block.title, block.text].filter(Boolean).join('\n').trim();
+      const t = [block.title, block.text, ...(block.tags ?? [])].filter(Boolean).join('\n').trim();
       if (t) parts.push(t);
     } else if (block.type === 'poster') {
-      if (block.text.trim()) parts.push(block.text.trim());
+      const t = [block.title, block.text, ...(block.tags ?? [])].filter(Boolean).join('\n').trim();
+      if (t) parts.push(t);
     }
   }
   return parts.join('\n\n');

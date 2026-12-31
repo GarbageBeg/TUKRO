@@ -189,8 +189,16 @@ export function validateAddonManifest(
       if (!isRecord(p) || !isString(p.id) || !isString(p.name)) {
         return { ok: false, error: `posterTemplates[${i}] requires string id and name.` };
       }
-      if (p.panelSide !== 'left' && p.panelSide !== 'right') {
-        return { ok: false, error: `posterTemplates[${i}].panelSide must be "left" or "right".` };
+      if (
+        p.panelSide !== 'top' &&
+        p.panelSide !== 'right' &&
+        p.panelSide !== 'bottom' &&
+        p.panelSide !== 'left'
+      ) {
+        return {
+          ok: false,
+          error: `posterTemplates[${i}].panelSide must be "top", "right", "bottom", or "left".`,
+        };
       }
       if (
         !isSafeColor(p.backgroundColor) ||

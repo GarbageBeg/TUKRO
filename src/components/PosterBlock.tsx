@@ -1,18 +1,24 @@
 import React, { useRef, useState } from 'react';
 import {
-  ArrowLeftRight,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   BookmarkPlus,
   Check,
   ImagePlus,
   Move,
+  Plus,
   RotateCcw,
   SlidersHorizontal,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
 import type {
   PosterBlock as PosterBlockData,
   PosterImageFit,
+  PosterPanelSide,
 } from '../types/document';
 import type { CustomFontRecord, PosterTemplate } from '../types/settings';
 import { useBackHandler } from '../core/backStack';
@@ -25,6 +31,7 @@ interface PosterBlockProps {
   block: PosterBlockData;
   templates: PosterTemplate[];
   customFonts: CustomFontRecord[];
+  allTags?: string[];
   readOnly?: boolean;
   inGrid?: boolean;
   onChange: (updated: PosterBlockData) => void;
@@ -54,6 +61,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   block,
   templates,
   customFonts,
+  allTags = [],
   readOnly = false,
   inGrid = false,
   onChange,
@@ -63,6 +71,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   const [controlsOpen, setControlsOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [templateName, setTemplateName] = useState('');
+  const [tagDraft, setTagDraft] = useState('');
   const [includeImage, setIncludeImage] = useState(true);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [templateMsg, setTemplateMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -99,6 +108,20 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   const isCropActive = imageFit === 'crop' && Boolean(imageUrl);
 
   const customTemplates = templates.filter((t) => !t.builtIn && !t.addonId);
+  const posterTags = block.tags ?? [];
+  const tagSuggestions = allTags.filter((t) => !posterTags.includes(t)).slice(0, 8);
+
+  const addPosterTag = (raw: string) => {
+    const clean = raw.trim().toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-');
+    if (!clean || posterTags.includes(clean)) return;
+    onChange({ ...block, tags: [...posterTags, clean] });
+    setTagDraft('');
+  };
+
+  const removePosterTag = (tag: string) => {
+    const next = posterTags.filter((t) => t !== tag);
+    onChange({ ...block, tags: next.length > 0 ? next : undefined });
+  };
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (readOnly) return;
@@ -267,13 +290,14 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   };
 
   const renderPosterCard = (liveHeight: number) => {
+    const isVerticalSplit = block.panelSide === 'top' || block.panelSide === 'bottom';
     const tightPadding = imageFit === 'cover' || imageFit === 'fill' || imageFit === 'crop';
     const imagePane = (
       <div
         ref={imageFrameRef}
-        className={`relative flex min-h-[140px] flex-1 flex-col items-center justify-center overflow-hidden ${
-          tightPadding ? 'p-0' : 'p-3'
-        }`}
+        className={`relative flex flex-1 flex-col items-center justify-center overflow-hidden ${
+          isVerticalSplit ? 'min-h-[90px]' : 'min-h-[140px]'
+        } ${tightPadding ? 'p-0' : 'p-3'}`}
         style={{ backgroundColor: block.backgroundColor }}
       >
         {imageUrl ? (
@@ -372,6 +396,8 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
           flexBasis: `${block.panelWidth}%`,
           borderLeft: block.panelSide === 'right' ? `1px solid ${block.borderColor}` : 'none',
           borderRight: block.panelSide === 'left' ? `1px solid ${block.borderColor}` : 'none',
+          borderTop: block.panelSide === 'bottom' ? `1px solid ${block.borderColor}` : 'none',
+          borderBottom: block.panelSide === 'top' ? `1px solid ${block.borderColor}` : 'none',
         }}
       >
         {readOnly ? (
@@ -390,7 +416,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
             value={block.text}
             onChange={(e) => onChange({ ...block, text: e.target.value })}
             placeholder="Write poster text…"
-            rows={4}
+            rows={isVerticalSplit ? 2 : 4}
             aria-label="Poster text"
             className="h-full w-full flex-1 resize-none border-0 bg-transparent outline-none focus:outline-none leading-relaxed"
             style={{
@@ -400,8 +426,21 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
             }}
           />
         )}
+        {posterTags.length > 0 && (
+          <div
+            className="mt-2 pt-2 text-[11px] opacity-75"
+            style={{
+              borderTop: `1px solid ${block.borderColor}`,
+              color: block.textColor,
+            }}
+          >
+            {posterTags.map((t) => `#${t}`).join(' · ')}
+          </div>
+        )}
       </div>
     );
+
+    const panelFirst = block.panelSide === 'left' || block.panelSide === 'top';
 
     return (
       <div
@@ -409,10 +448,14 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
         style={{ borderColor: block.borderColor }}
       >
         <div
-          className="flex flex-col sm:flex-row sm:items-stretch"
+          className={
+            isVerticalSplit
+              ? 'flex flex-col items-stretch'
+              : 'flex flex-col sm:flex-row sm:items-stretch'
+          }
           style={{ height: liveHeight }}
         >
-          {block.panelSide === 'left' ? (
+          {panelFirst ? (
             <>
               {sidePanel}
               {imagePane}
@@ -455,19 +498,40 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
       {!readOnly && (
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() =>
-                onChange({
-                  ...block,
-                  panelSide: block.panelSide === 'left' ? 'right' : 'left',
-                })
-              }
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
+            <div
+              className="inline-flex overflow-hidden rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)]"
+              role="group"
+              aria-label="Poster panel position"
             >
-              <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-              Panel on {block.panelSide === 'left' ? 'left' : 'right'}
-            </button>
+              {(
+                [
+                  { side: 'top', label: 'Top', Icon: ArrowUp },
+                  { side: 'right', label: 'Right', Icon: ArrowRight },
+                  { side: 'bottom', label: 'Bottom', Icon: ArrowDown },
+                  { side: 'left', label: 'Left', Icon: ArrowLeft },
+                ] as { side: PosterPanelSide; label: string; Icon: React.ComponentType<{ className?: string }> }[]
+              ).map(({ side, label, Icon }) => {
+                const active = block.panelSide === side;
+                return (
+                  <button
+                    key={side}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={`Move poster panel to ${label}`}
+                    title={`Panel on ${label}`}
+                    onClick={() => onChange({ ...block, panelSide: side })}
+                    className={`nx-press inline-flex min-h-[42px] items-center gap-1 px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                        : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <button
               type="button"
@@ -635,7 +699,9 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
                 <label className="block">
                   <span className="text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
-                    Panel width ({block.panelWidth}%)
+                    {block.panelSide === 'top' || block.panelSide === 'bottom'
+                      ? `Panel height (${block.panelWidth}%)`
+                      : `Panel width (${block.panelWidth}%)`}
                   </span>
                   <input
                     type="range"
@@ -690,6 +756,70 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
                     className="mt-1 h-9 w-full cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
                   />
                 </label>
+              </div>
+
+              {/* Poster Tags */}
+              <div className="space-y-2 border-t border-[var(--nx-border)] pt-3.5">
+                <span className="block text-xs font-semibold text-[var(--nx-text)]">
+                  Poster tags
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addPosterTag(tagDraft);
+                      }
+                    }}
+                    placeholder="Add tag to poster (e.g. travel, mood)…"
+                    aria-label="New poster tag"
+                    className="min-h-[38px] min-w-0 flex-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addPosterTag(tagDraft)}
+                    disabled={!tagDraft.trim()}
+                    className="nx-press inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] disabled:opacity-40 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Add
+                  </button>
+                </div>
+                {posterTags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {posterTags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => removePosterTag(tag)}
+                        aria-label={`Remove poster tag ${tag}`}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)] cursor-pointer"
+                      >
+                        <Tag className="h-3 w-3 text-[var(--nx-text-muted)]" aria-hidden="true" />
+                        #{tag}
+                        <X className="h-3 w-3 text-[var(--nx-text-muted)]" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {tagSuggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-[var(--nx-text-muted)]">Existing tags:</span>
+                    {tagSuggestions.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => addPosterTag(tag)}
+                        className="min-h-[30px] rounded border border-[var(--nx-border)] px-2 text-[11px] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+                      >
+                        + {tag}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

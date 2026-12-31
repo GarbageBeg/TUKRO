@@ -1,4 +1,5 @@
 export type PosterImageFit = 'contain' | 'cover' | 'fill' | 'scale-down' | 'crop';
+export type PosterPanelSide = 'top' | 'right' | 'bottom' | 'left';
 
 export interface BlockGridLayout {
   col: number; // 1–12 starting column (legacy grid compatibility)
@@ -10,6 +11,9 @@ export interface BlockGridLayout {
   y?: number;
   width?: number;
   height?: number;
+  // Fixed Row × Column cell placement (1-indexed)
+  cellRow?: number;
+  cellCol?: number;
 }
 
 export interface TextSpan {
@@ -29,6 +33,7 @@ export interface BoxBlock {
   type: 'box';
   title?: string;
   date?: string;
+  tags?: string[];
   backgroundColor: string;
   borderColor: string;
   borderRadius: number;
@@ -50,7 +55,8 @@ export interface PosterBlock {
   type: 'poster';
   templateId?: string;
   title?: string;
-  panelSide: 'left' | 'right';
+  tags?: string[];
+  panelSide: PosterPanelSide;
   panelWidth: number; // percentage 25–60
   height?: number; // px (180–760), optional user-resized height
   widthPct?: number; // percentage (50–100), optional user-resized width
@@ -83,6 +89,11 @@ export interface WidgetBoxSize {
   widthPct?: number; // percentage (45–100)
 }
 
+export interface FixedGridConfig {
+  rows: number; // 1–12
+  cols: number; // 1–8
+}
+
 export interface NoteDocument {
   id: string;
   title: string;
@@ -94,8 +105,12 @@ export interface NoteDocument {
   folderId?: string;
   tags?: string[];
   pinned?: boolean;
-  /** Layout mode for note blocks: classic vertical flow or freeform 12-column grid canvas. */
-  layoutMode?: 'flow' | 'grid';
+  /** Layout mode for note blocks: classic vertical flow, freeform X/Y canvas, or fixed row/column grid. */
+  layoutMode?: 'flow' | 'grid' | 'fixed';
+  /** Fixed grid dimensions when layoutMode === 'fixed'. */
+  fixedGrid?: FixedGridConfig;
+  /** Saved canvas zoom multiplier (0.5 to 2.0) when layoutMode === 'grid'. */
+  canvasZoom?: number;
   /** Per-note extension override: true forces on, false forces off, omitted follows global toggle. */
   addonOverrides?: Record<string, boolean>;
   /** Saved drag-resized dimensions for extension widget boxes in this note. */

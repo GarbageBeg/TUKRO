@@ -19,7 +19,7 @@ import {
 import { popBackHandler, useBackHandler } from './core/backStack';
 import { createId } from './core/dates';
 import { ensureDailyEntry, reorderDailyLogBoxes } from './core/dailyNotes';
-import { db, ensureDbReady, loadAllCustomFonts, saveSettings } from './core/db';
+import { collectNoteAllTags, db, ensureDbReady, loadAllCustomFonts, saveSettings } from './core/db';
 import { DEFAULT_POSTER_TEMPLATES, DEFAULT_SETTINGS, DEFAULT_THEMES } from './core/defaults';
 import { mergePrebuiltWithInstalled } from './core/extensionHost';
 import { useMediaBlobUrl } from './core/imageUtils';
@@ -29,7 +29,7 @@ import {
   registerHardwareBackButton,
 } from './core/native';
 import { pickQuote } from './core/quotes';
-import { BLUR_STYLES } from './core/surfaces';
+import { blurOptionsFromPreset, computeBlurFilter } from './core/surfaces';
 import { HomeScreen } from './components/HomeScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -131,8 +131,19 @@ export default function App() {
   // Sync theme, surfaces, blur, font, radius, spacing, and animation tokens into CSS variables + <html> attributes
   useEffect(() => {
     const root = document.documentElement;
-    const blurMeta =
-      BLUR_STYLES.find((b) => b.id === settings.blurStyle) ?? BLUR_STYLES[0];
+    const blurOpts = settings.blurOptions ?? blurOptionsFromPreset(settings.blurStyle);
+    const { filter: blurFilter, active: hasBlur } = computeBlurFilter(blurOpts);
+
+    const anim = settings.animation;
+    const animStyle = anim.style ?? 'fade-lift';
+    const isAnimOff = anim.speed === 'off' || animStyle === 'none';
+    const durationMs = isAnimOff
+      ? 0
+      : (anim.customDurationMs ?? ANIMATION_DURATION_MS[anim.speed]);
+    const intensity = Math.max(0.4, Math.min(1.8, anim.intensity ?? 1));
+    const distancePx = Math.round(10 * intensity);
+    const scaleStart = (1 - 0.03 * intensity).toFixed(3);
+
     root.classList.toggle('dark', activeTheme.isDark);
     root.style.setProperty('--nx-bg', activeTheme.colors.background);
     root.style.setProperty('--nx-surface', activeTheme.colors.surface);
@@ -152,26 +163,28 @@ export default function App() {
     );
     root.style.setProperty('--nx-radius', `${activeTheme.cornerRadius}px`);
     root.style.setProperty('--nx-spacing', String(activeTheme.spacingScale));
-    root.style.setProperty(
-      '--nx-anim-duration',
-      `${ANIMATION_DURATION_MS[settings.animation.speed]}ms`,
-    );
-    root.style.setProperty(
-      '--nx-anim-easing',
-      ANIMATION_EASING_CSS[settings.animation.easing],
-    );
-    root.style.setProperty('--nx-blur-filter', blurMeta.filter);
+    root.style.setProperty('--nx-anim-duration', `${durationMs}ms`);
+    root.style.setProperty('--nx-anim-easing', ANIMATION_EASING_CSS[anim.easing]);
+    root.style.setProperty('--nx-anim-distance', `${distancePx}px`);
+    root.style.setProperty('--nx-anim-scale', scaleStart);
+    root.style.setProperty('--nx-blur-filter', blurFilter);
 
     root.setAttribute('data-app-surface', settings.appSurface || 'solid-paper');
     root.setAttribute('data-note-surface', settings.noteSurface || 'solid-paper');
-    root.setAttribute('data-has-blur', blurMeta.id === 'none' ? 'false' : 'true');
+    root.setAttribute('data-has-blur', hasBlur ? 'true' : 'false');
+    root.setAttribute('data-anim-style', animStyle);
     root.setAttribute(
-      'data-reduce-motion',
-      settings.animation.speed === 'off' ? 'true' : 'false',
+      'data-anim-interactive',
+      anim.interactiveMotion === false ? 'false' : 'true',
     );
     root.setAttribute(
+      'data-anim-stagger',
+      anim.staggerCards === false ? 'false' : 'true',
+    );
+    root.setAttribute('data-reduce-motion', isAnimOff ? 'true' : 'false');
+    root.setAttribute(
       'data-respect-reduced',
-      settings.animation.respectReducedMotion ? 'true' : 'false',
+      anim.respectReducedMotion ? 'true' : 'false',
     );
     root.setAttribute(
       'data-immersive',
@@ -187,6 +200,7 @@ export default function App() {
     customFonts,
     settings.animation,
     settings.appSurface,
+    settings.blurOptions,
     settings.blurStyle,
     settings.immersiveMode,
     settings.noteSurface,
@@ -244,8 +258,8 @@ export default function App() {
   const allTags = useMemo(() => {
     const tagSet = new Set<string>();
     for (const n of notes) {
-      for (const t of n.tags ?? []) {
-        if (t.trim()) tagSet.add(t.trim());
+      for (const t of collectNoteAllTags(n)) {
+        tagSet.add(t);
       }
     }
     return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
