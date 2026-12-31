@@ -1,12 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Folder,
   FolderPlus,
   ImagePlus,
   Link2,
   ListMusic,
   Music,
+  Play,
   Trash2,
   Upload,
   X,
@@ -14,16 +16,91 @@ import {
 import { MUSIC_AUDIO_ACCEPT, type MusicPlayerSettings, type MusicTrack } from '../../types/music';
 import { formatAudioTime } from '../../core/lrcParser';
 
+export interface ImportedFileEntry {
+  file: File;
+  folder?: string;
+}
+
+interface DirectoryHandleLike {
+  name: string;
+  kind: 'directory' | 'file';
+  values?: () => AsyncIterable<DirectoryHandleLike | FileHandleLike>;
+}
+
+interface FileHandleLike {
+  name: string;
+  kind: 'file';
+  getFile: () => Promise<File>;
+}
+
+async function collectDirectoryHandleFiles(
+  dirHandle: DirectoryHandleLike,
+  prefix = dirHandle.name,
+): Promise<ImportedFileEntry[]> {
+  const results: ImportedFileEntry[] = [];
+  if (!dirHandle.values) return results;
+  for await (const entry of dirHandle.values()) {
+    if (entry.kind === 'file') {
+      const file = await (entry as FileHandleLike).getFile();
+      results.push({ file, folder: prefix });
+    } else if (entry.kind === 'directory') {
+      const sub = await collectDirectoryHandleFiles(entry as DirectoryHandleLike, prefix);
+      results.push(...sub);
+    }
+  }
+  return results;
+}
+
+interface FileSystemEntryLike {
+  isFile: boolean;
+  isDirectory: boolean;
+  name: string;
+  file?: (cb: (f: File) => void) => void;
+  createReader?: () => { readEntries: (cb: (entries: FileSystemEntryLike[]) => void) => void };
+}
+
+async function collectDroppedEntry(
+  entry: FileSystemEntryLike,
+  folderName?: string,
+): Promise<ImportedFileEntry[]> {
+  if (entry.isFile && entry.file) {
+    const file = await new Promise<File>((resolve) => entry.file!(resolve));
+    return [{ file, folder: folderName }];
+  }
+  if (entry.isDirectory && entry.createReader) {
+    const nextFolder = folderName || entry.name;
+    const reader = entry.createReader();
+    const out: ImportedFileEntry[] = [];
+    // Directory readers return batches until empty array
+    for (;;) {
+      const batch = await new Promise<FileSystemEntryLike[]>((resolve) =>
+        reader.readEntries(resolve),
+      );
+      if (batch.length === 0) break;
+      for (const child of batch) {
+        const sub = await collectDroppedEntry(child, nextFolder);
+        out.push(...sub);
+      }
+    }
+    return out;
+  }
+  return [];
+}
+
 interface MusicPlaylistDrawerProps {
   tracks: MusicTrack[];
   activeTrackId: string | null;
+  activeFolder: string | null;
   settings: MusicPlayerSettings;
   palette: { bg: string; text: string; accent: string; progress: string; border: string; muted: string };
+  onSelectFolder: (folder: string | null) => void;
+  onPlayFolder: (folder: string) => void;
+  onRemoveFolder: (folder: string) => void;
   onSelectTrack: (trackId: string) => void;
-  onAddLocalFiles: (files: FileList, fromFolder?: boolean) => void;
+  onAddImportedFiles: (entries: ImportedFileEntry[], autoSelectFolder?: string) => void;
   onAttachCoverArt: (trackId: string, file: File) => void;
   onAddStreamUrl: (title: string, artist: string, url: string) => void;
-  onMoveTrack: (index: number, delta: -1 | 1) => void;
+  onMoveTrack: (trackId: string, delta: -1 | 1) => void;
   onRemoveTrack: (trackId: string) => void;
   onClose: () => void;
 }
@@ -31,10 +108,14 @@ interface MusicPlaylistDrawerProps {
 export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
   tracks,
   activeTrackId,
+  activeFolder,
   settings,
   palette,
+  onSelectFolder,
+  onPlayFolder,
+  onRemoveFolder,
   onSelectTrack,
-  onAddLocalFiles,
+  onAddImportedFiles,
   onAttachCoverArt,
   onAddStreamUrl,
   onMoveTrack,
@@ -50,14 +131,98 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
   const [streamArtist, setStreamArtist] = useState('');
   const [streamUrl, setStreamUrl] = useState('');
   const [formErr, setFormErr] = useState('');
+  const [dragOver, setDragOver] = useState(false);
 
-  // Attach non-standard webkitdirectory attribute for folder picking cleanly
+  // Attach webkitdirectory & directory attributes without accept filter so mobile/desktop browsers allow folder picking
   useEffect(() => {
     const el = folderInputRef.current;
     if (!el) return;
     el.setAttribute('webkitdirectory', '');
     el.setAttribute('directory', '');
+    el.setAttribute('mozdirectory', '');
   }, []);
+
+  const folderGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of tracks) {
+      if (t.folder) {
+        counts.set(t.folder, (counts.get(t.folder) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [tracks]);
+
+  const visibleTracks = useMemo(() => {
+    if (!activeFolder) return tracks;
+    return tracks.filter((t) => t.folder === activeFolder);
+  }, [activeFolder, tracks]);
+
+  const handlePickFolder = async () => {
+    const win = window as unknown as {
+      showDirectoryPicker?: (opts?: { mode?: 'read' }) => Promise<DirectoryHandleLike>;
+    };
+    if (typeof win.showDirectoryPicker === 'function') {
+      try {
+        const dirHandle = await win.showDirectoryPicker({ mode: 'read' });
+        const entries = await collectDirectoryHandleFiles(dirHandle);
+        if (entries.length > 0) {
+          onAddImportedFiles(entries, dirHandle.name);
+        }
+        return;
+      } catch (err) {
+        // User explicitly cancelled the picker -> stop cleanly
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        // Cross-origin iframe SecurityError or unsupported -> fall back to webkitdirectory input
+      }
+    }
+    folderInputRef.current?.click();
+  };
+
+  const handleFolderInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (fileList && fileList.length > 0) {
+      const files = Array.from(fileList);
+      const entries: ImportedFileEntry[] = files.map((file) => {
+        const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+        const rootFolder = rel ? rel.split('/').filter(Boolean)[0] : undefined;
+        return { file, folder: rootFolder || 'Imported Folder' };
+      });
+      const firstFolder = entries.find((x) => x.folder)?.folder;
+      onAddImportedFiles(entries, firstFolder);
+    }
+    e.target.value = '';
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragOver(false);
+    const items = e.dataTransfer?.items;
+    if (items && items.length > 0) {
+      const collected: ImportedFileEntry[] = [];
+      let droppedFolder: string | undefined;
+      for (const item of Array.from(items)) {
+        const getEntry = (item as DataTransferItem & { webkitGetAsEntry?: () => FileSystemEntryLike | null }).webkitGetAsEntry;
+        if (typeof getEntry === 'function') {
+          const entry = getEntry.call(item);
+          if (entry) {
+            if (entry.isDirectory && !droppedFolder) droppedFolder = entry.name;
+            const res = await collectDroppedEntry(entry, entry.isDirectory ? entry.name : undefined);
+            collected.push(...res);
+            continue;
+          }
+        }
+        const f = item.getAsFile();
+        if (f) collected.push({ file: f });
+      }
+      if (collected.length > 0) {
+        onAddImportedFiles(collected, droppedFolder);
+      }
+      return;
+    }
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      onAddImportedFiles(Array.from(e.dataTransfer.files).map((file) => ({ file })));
+    }
+  };
 
   const handleSubmitStream = (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,8 +247,19 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
 
   return (
     <div
-      className="flex max-h-72 w-full flex-col overflow-hidden border-b"
-      style={{ borderColor: palette.border, color: palette.text }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => void handleDrop(e)}
+      className="flex max-h-80 w-full flex-col overflow-hidden border-b"
+      style={{
+        borderColor: palette.border,
+        color: palette.text,
+        outline: dragOver ? `2px dashed ${palette.accent}` : undefined,
+        outlineOffset: '-4px',
+      }}
       role="region"
       aria-label="Playlist drawer"
     >
@@ -94,7 +270,10 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
       >
         <div className="flex items-center gap-1.5 text-xs font-semibold">
           <ListMusic className="h-3.5 w-3.5" style={{ color: palette.accent }} aria-hidden="true" />
-          <span>Playlist ({tracks.length})</span>
+          <span>
+            Playlist ({visibleTracks.length}
+            {activeFolder ? ` / ${tracks.length}` : ''})
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
@@ -109,10 +288,10 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => folderInputRef.current?.click()}
-            aria-label="Add music folder from storage"
+            onClick={() => void handlePickFolder()}
+            aria-label="Import full music folder from storage"
             className="inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2 text-[11px] font-medium cursor-pointer"
-            style={{ borderColor: palette.border, color: palette.text }}
+            style={{ borderColor: palette.border, color: palette.accent }}
           >
             <FolderPlus className="h-3 w-3" aria-hidden="true" />
             Folder
@@ -126,7 +305,7 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
-                onAddLocalFiles(e.target.files, false);
+                onAddImportedFiles(Array.from(e.target.files).map((file) => ({ file })));
               }
               e.target.value = '';
             }}
@@ -134,15 +313,9 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
           <input
             ref={folderInputRef}
             type="file"
-            accept={MUSIC_AUDIO_ACCEPT}
             multiple
             className="hidden"
-            onChange={(e) => {
-              if (e.target.files && e.target.files.length > 0) {
-                onAddLocalFiles(e.target.files, true);
-              }
-              e.target.value = '';
-            }}
+            onChange={handleFolderInputChange}
           />
           <input
             ref={coverInputRef}
@@ -180,6 +353,79 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Folder Sub-Playlists Switcher */}
+      {folderGroups.length > 0 && (
+        <div
+          className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5"
+          style={{ borderColor: palette.border }}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => onSelectFolder(null)}
+              aria-pressed={activeFolder === null}
+              className="shrink-0 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer"
+              style={{
+                borderColor: activeFolder === null ? palette.accent : palette.border,
+                color: activeFolder === null ? palette.accent : palette.muted,
+                backgroundColor:
+                  activeFolder === null
+                    ? `color-mix(in srgb, ${palette.accent} 14%, transparent)`
+                    : 'transparent',
+              }}
+            >
+              All ({tracks.length})
+            </button>
+            {folderGroups.map((g) => {
+              const selected = activeFolder === g.name;
+              return (
+                <button
+                  key={g.name}
+                  type="button"
+                  onClick={() => onSelectFolder(g.name)}
+                  aria-pressed={selected}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer"
+                  style={{
+                    borderColor: selected ? palette.accent : palette.border,
+                    color: selected ? palette.accent : palette.text,
+                    backgroundColor: selected
+                      ? `color-mix(in srgb, ${palette.accent} 14%, transparent)`
+                      : 'transparent',
+                  }}
+                >
+                  <Folder className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="max-w-[140px] truncate">{g.name}</span>
+                  <span className="tabular-nums opacity-70">({g.count})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeFolder && (
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onPlayFolder(activeFolder)}
+                aria-label={`Play folder ${activeFolder}`}
+                className="inline-flex min-h-[26px] items-center gap-1 rounded-md px-2 text-[10px] font-semibold cursor-pointer"
+                style={{ backgroundColor: palette.accent, color: '#0f1117' }}
+              >
+                <Play className="h-2.5 w-2.5" aria-hidden="true" />
+                Play
+              </button>
+              <button
+                type="button"
+                onClick={() => onRemoveFolder(activeFolder)}
+                aria-label={`Remove folder ${activeFolder}`}
+                className="flex min-h-[26px] min-w-[26px] items-center justify-center rounded-md text-red-400/80 hover:text-red-400 cursor-pointer"
+              >
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Optional streaming URL form */}
       {showStreamForm && settings.onlineEnabled && (
@@ -232,16 +478,18 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
 
       {/* Track list */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {tracks.length === 0 ? (
+        {visibleTracks.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-4 py-5 text-center">
             <Music className="h-5 w-5" style={{ color: palette.muted }} aria-hidden="true" />
             <p className="text-xs" style={{ color: palette.muted }}>
-              Add audio files or an entire music folder (MP3, FLAC, M4A, WAV, OGG, OPUS, WEBM, AIFF, WMA).
+              {tracks.length === 0
+                ? 'Tap Files or Folder (or drag & drop a music folder) to load MP3, M4A, FLAC, WAV, OGG, or OPUS tracks plus matching .lrc files.'
+                : 'No tracks in this folder sub-playlist.'}
             </p>
           </div>
         ) : (
           <ul className="divide-y" style={{ borderColor: palette.border }}>
-            {tracks.map((track, idx) => {
+            {visibleTracks.map((track, idx) => {
               const active = track.id === activeTrackId;
               return (
                 <li
@@ -264,9 +512,13 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
                     </div>
                     <div className="truncate text-[11px]" style={{ color: palette.muted }}>
                       {track.artist}
-                      {track.folder ? ` · ${track.folder}` : ''}
+                      {track.folder && !activeFolder ? ` · ${track.folder}` : ''}
                       {track.sourceType === 'stream' ? ' · Stream' : ''}
-                      {track.lyricsSource === 'embedded' ? ' · Embedded lyrics' : ''}
+                      {track.lyricsSource === 'embedded'
+                        ? ' · Embedded lyrics'
+                        : track.lyricsSource === 'lrc-file'
+                          ? ' · .lrc'
+                          : ''}
                       {track.durationSec ? ` · ${formatAudioTime(track.durationSec)}` : ''}
                     </div>
                   </button>
@@ -287,7 +539,7 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
                     <button
                       type="button"
                       disabled={idx === 0}
-                      onClick={() => onMoveTrack(idx, -1)}
+                      onClick={() => onMoveTrack(track.id, -1)}
                       aria-label={`Move ${track.title} up`}
                       className="flex min-h-[28px] min-w-[28px] items-center justify-center rounded cursor-pointer disabled:opacity-30"
                       style={{ color: palette.muted }}
@@ -296,8 +548,8 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={idx === tracks.length - 1}
-                      onClick={() => onMoveTrack(idx, 1)}
+                      disabled={idx === visibleTracks.length - 1}
+                      onClick={() => onMoveTrack(track.id, 1)}
                       aria-label={`Move ${track.title} down`}
                       className="flex min-h-[28px] min-w-[28px] items-center justify-center rounded cursor-pointer disabled:opacity-30"
                       style={{ color: palette.muted }}

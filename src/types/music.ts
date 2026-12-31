@@ -7,9 +7,10 @@
  * - customColors: hex strings used when theme === 'custom'.
  * - size: 'compact' | 'normal' | 'expanded'.
  * - progressStyle: 'full-bar' | 'bottom-hairline' | 'top-hairline' | 'slider' | 'glow-edge' | 'segmented'.
+ * - barLyricsMode: how lyrics render beside the album art directly inside the bar.
  * - opacity (40–100%) and cornerRadius (0–28px).
  * - buttonOrder & hiddenButtons & buttonAlign: full control over what button goes where.
- * - gestures: customizable swipe right/left/up/down actions on the music bar + sensitivity.
+ * - gestures: customizable swipe right/left/up/down actions, active zone, and sensitivity.
  * - customPresets: user-saved visual & layout presets.
  * - mediaSource: 'in-app' (HTML audio + Web Media Session) or 'external-android' (Capacitor native bridge).
  * - autoReadEmbeddedLyrics: automatically inspect ID3v2 / MP4 / FLAC / OGG tags on import.
@@ -21,6 +22,17 @@ export type MusicPositionMode = 'auto' | 'top-of-keyboard' | 'bottom';
 export type MusicVisibilityScope = 'always' | 'notes-only';
 export type LyricHighlightStyle = 'bold' | 'underline' | 'background';
 export type MusicMediaSource = 'in-app' | 'external-android';
+
+export type MusicBarLyricsMode =
+  | 'off'
+  | 'replace-artist'
+  | 'together'
+  | 'current-next';
+
+export type MusicGestureSurface =
+  | 'non-slider'
+  | 'everywhere'
+  | 'text-and-empty';
 
 export type MusicProgressStyle =
   | 'full-bar'
@@ -55,6 +67,7 @@ export type MusicGestureActionId =
 
 export interface MusicGesturesConfig {
   enabled: boolean;
+  gestureSurface: MusicGestureSurface;
   swipeRight: MusicGestureActionId;
   swipeLeft: MusicGestureActionId;
   swipeDown: MusicGestureActionId;
@@ -75,6 +88,7 @@ export interface MusicPresetSnapshot {
   customColors: MusicCustomColors;
   size: MusicBarSize;
   progressStyle: MusicProgressStyle;
+  barLyricsMode: MusicBarLyricsMode;
   opacity: number;
   cornerRadius: number;
   showAlbumArt: boolean;
@@ -116,6 +130,8 @@ export interface MusicTrack {
   artist: string;
   album?: string;
   folder?: string;
+  fileName?: string;
+  mimeType?: string;
   durationSec?: number;
   sourceType: 'local' | 'stream';
   audioBlobId?: string;
@@ -130,6 +146,7 @@ export interface MusicTrack {
 export interface MusicPlaybackState {
   lastTrackId: string | null;
   lastTimeSec: number;
+  activeFolder?: string | null;
 }
 
 export interface LrcLine {
@@ -140,7 +157,7 @@ export interface LrcLine {
 export const MUSIC_ADDON_ID = 'music-lyrics-player';
 
 export const MUSIC_AUDIO_ACCEPT =
-  'audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm,.wma,.aiff,.aif,.alac,.amr,.mid,.midi,.mp4';
+  'audio/*,.mp3,.wav,.flac,.m4a,.m4b,.aac,.ogg,.oga,.opus,.webm,.wma,.aiff,.aif,.alac,.amr,.mid,.midi,.mp4,.lrc';
 
 export const DEFAULT_MUSIC_BUTTON_ORDER: MusicControlButtonId[] = [
   'prev',
@@ -163,6 +180,27 @@ export const MUSIC_BUTTON_LABELS: Record<MusicControlButtonId, string> = {
   pin: 'Pin position',
   settings: 'Music settings',
 };
+
+export const MUSIC_BAR_LYRICS_MODE_META: {
+  id: MusicBarLyricsMode;
+  label: string;
+  desc: string;
+}[] = [
+  { id: 'replace-artist', label: 'Replace artist', desc: 'Title + live lyric line' },
+  { id: 'together', label: 'Title + lyric', desc: 'Title · artist & live lyric' },
+  { id: 'current-next', label: '2-line lyrics', desc: 'Current & upcoming line' },
+  { id: 'off', label: 'Off', desc: 'Show title & artist only' },
+];
+
+export const MUSIC_GESTURE_SURFACE_META: {
+  id: MusicGestureSurface;
+  label: string;
+  desc: string;
+}[] = [
+  { id: 'non-slider', label: 'Except sliders', desc: 'Works over art, text & buttons' },
+  { id: 'everywhere', label: 'Anywhere on bar', desc: 'Swipe anywhere across the bar' },
+  { id: 'text-and-empty', label: 'Art, text & space', desc: 'Leaves control buttons tap-only' },
+];
 
 export const MUSIC_PROGRESS_STYLE_META: {
   id: MusicProgressStyle;
@@ -191,6 +229,7 @@ export const MUSIC_GESTURE_ACTION_META: Record<MusicGestureActionId, string> = {
 
 export const DEFAULT_MUSIC_GESTURES: MusicGesturesConfig = {
   enabled: true,
+  gestureSurface: 'non-slider',
   swipeRight: 'nextTrack',
   swipeLeft: 'prevTrack',
   swipeDown: 'pause',
@@ -209,6 +248,7 @@ export const DEFAULT_MUSIC_SETTINGS: MusicPlayerSettings = {
   },
   size: 'compact',
   progressStyle: 'slider',
+  barLyricsMode: 'replace-artist',
   opacity: 96,
   cornerRadius: 14,
   showAlbumArt: true,
@@ -243,6 +283,7 @@ export const BUILTIN_MUSIC_PRESETS: MusicPreset[] = [
       customColors: { background: '#17191f', text: '#f0eee8', accent: '#7aa2f7', progress: '#7aa2f7' },
       size: 'compact',
       progressStyle: 'full-bar',
+      barLyricsMode: 'replace-artist',
       opacity: 95,
       cornerRadius: 14,
       showAlbumArt: true,
@@ -265,6 +306,7 @@ export const BUILTIN_MUSIC_PRESETS: MusicPreset[] = [
       customColors: { background: '#181a20', text: '#eceae4', accent: '#73daca', progress: '#73daca' },
       size: 'compact',
       progressStyle: 'bottom-hairline',
+      barLyricsMode: 'off',
       opacity: 90,
       cornerRadius: 24,
       showAlbumArt: true,
@@ -287,6 +329,7 @@ export const BUILTIN_MUSIC_PRESETS: MusicPreset[] = [
       customColors: { background: '#14161b', text: '#f2f0ea', accent: '#e0af68', progress: '#e0af68' },
       size: 'normal',
       progressStyle: 'glow-edge',
+      barLyricsMode: 'current-next',
       opacity: 96,
       cornerRadius: 16,
       showAlbumArt: true,
@@ -309,6 +352,7 @@ export const BUILTIN_MUSIC_PRESETS: MusicPreset[] = [
       customColors: { background: '#1c1e23', text: '#eceae4', accent: '#7aa2f7', progress: '#7aa2f7' },
       size: 'expanded',
       progressStyle: 'segmented',
+      barLyricsMode: 'together',
       opacity: 98,
       cornerRadius: 16,
       showAlbumArt: true,
@@ -331,6 +375,7 @@ export const BUILTIN_MUSIC_PRESETS: MusicPreset[] = [
       customColors: { background: '#f7f5f0', text: '#1f1e1b', accent: '#2c4a3e', progress: '#2c4a3e' },
       size: 'normal',
       progressStyle: 'top-hairline',
+      barLyricsMode: 'replace-artist',
       opacity: 97,
       cornerRadius: 12,
       showAlbumArt: true,
@@ -352,6 +397,7 @@ export function extractPresetSnapshot(settings: MusicPlayerSettings): MusicPrese
     customColors: { ...settings.customColors },
     size: settings.size,
     progressStyle: settings.progressStyle,
+    barLyricsMode: settings.barLyricsMode,
     opacity: settings.opacity,
     cornerRadius: settings.cornerRadius,
     showAlbumArt: settings.showAlbumArt,

@@ -42,6 +42,7 @@ export function loadMusicSettings(): MusicPlayerSettings {
         ...DEFAULT_MUSIC_GESTURES,
         ...(parsed.gestures ?? {}),
       },
+      barLyricsMode: parsed.barLyricsMode ?? DEFAULT_MUSIC_SETTINGS.barLyricsMode,
       customPresets: Array.isArray(parsed.customPresets) ? parsed.customPresets : [],
       buttonOrder: [...savedOrder, ...missing],
       hiddenButtons,
@@ -89,19 +90,21 @@ export function saveMusicPlaylist(tracks: MusicTrack[]): void {
 }
 
 export function loadMusicPlayback(): MusicPlaybackState {
-  if (typeof window === 'undefined') return { lastTrackId: null, lastTimeSec: 0 };
+  if (typeof window === 'undefined') return { lastTrackId: null, lastTimeSec: 0, activeFolder: null };
   try {
     const raw = window.localStorage.getItem(PLAYBACK_KEY);
-    if (!raw) return { lastTrackId: null, lastTimeSec: 0 };
+    if (!raw) return { lastTrackId: null, lastTimeSec: 0, activeFolder: null };
     const parsed = JSON.parse(raw) as Partial<MusicPlaybackState>;
     return {
       lastTrackId: typeof parsed.lastTrackId === 'string' ? parsed.lastTrackId : null,
-      lastTimeSec: typeof parsed.lastTimeSec === 'number' && Number.isFinite(parsed.lastTimeSec)
-        ? Math.max(0, parsed.lastTimeSec)
-        : 0,
+      lastTimeSec:
+        typeof parsed.lastTimeSec === 'number' && Number.isFinite(parsed.lastTimeSec)
+          ? Math.max(0, parsed.lastTimeSec)
+          : 0,
+      activeFolder: typeof parsed.activeFolder === 'string' ? parsed.activeFolder : null,
     };
   } catch {
-    return { lastTrackId: null, lastTimeSec: 0 };
+    return { lastTrackId: null, lastTimeSec: 0, activeFolder: null };
   }
 }
 

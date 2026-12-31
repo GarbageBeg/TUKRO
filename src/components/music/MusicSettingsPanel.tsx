@@ -14,15 +14,19 @@ import {
 } from 'lucide-react';
 import {
   BUILTIN_MUSIC_PRESETS,
+  MUSIC_BAR_LYRICS_MODE_META,
   MUSIC_BUTTON_LABELS,
   MUSIC_GESTURE_ACTION_META,
+  MUSIC_GESTURE_SURFACE_META,
   MUSIC_PROGRESS_STYLE_META,
   extractPresetSnapshot,
   type LyricHighlightStyle,
+  type MusicBarLyricsMode,
   type MusicBarSize,
   type MusicButtonAlign,
   type MusicControlButtonId,
   type MusicGestureActionId,
+  type MusicGestureSurface,
   type MusicMediaSource,
   type MusicPlayerSettings,
   type MusicPositionMode,
@@ -206,12 +210,43 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[11px] font-semibold" style={{ color: palette.text }}>
-                Midnight Rain
-              </div>
-              <div className="truncate text-[10px]" style={{ color: palette.muted }}>
-                Lo-Fi Studio {settings.progressStyle === 'full-bar' ? '· Full-bar scrub' : ''}
-              </div>
+              {settings.barLyricsMode === 'current-next' ? (
+                <>
+                  <div className="truncate text-[11px] font-semibold" style={{ color: palette.accent }}>
+                    ♪ Soft rain falls across the late night
+                  </div>
+                  <div className="truncate text-[10px]" style={{ color: palette.muted }}>
+                    Warm chords echo under dim streetlamps
+                  </div>
+                </>
+              ) : settings.barLyricsMode === 'replace-artist' ? (
+                <>
+                  <div className="truncate text-[11px] font-semibold" style={{ color: palette.text }}>
+                    Midnight Rain
+                  </div>
+                  <div className="truncate text-[10px] font-medium" style={{ color: palette.accent }}>
+                    ♪ Soft rain falls across the late night
+                  </div>
+                </>
+              ) : settings.barLyricsMode === 'together' ? (
+                <>
+                  <div className="truncate text-[11px] font-semibold" style={{ color: palette.text }}>
+                    Midnight Rain · <span className="font-normal" style={{ color: palette.muted }}>Lo-Fi Studio</span>
+                  </div>
+                  <div className="truncate text-[10px] font-medium" style={{ color: palette.accent }}>
+                    ♪ Soft rain falls across the late night
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="truncate text-[11px] font-semibold" style={{ color: palette.text }}>
+                    Midnight Rain
+                  </div>
+                  <div className="truncate text-[10px]" style={{ color: palette.muted }}>
+                    Lo-Fi Studio {settings.progressStyle === 'full-bar' ? '· Full-bar scrub' : ''}
+                  </div>
+                </>
+              )}
             </div>
             <div
               className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
@@ -580,6 +615,44 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
                   </label>
                 ))}
               </div>
+              <div className="space-y-1">
+                <div className="text-[10px]" style={{ color: palette.muted }}>
+                  Where swipe gestures work
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {MUSIC_GESTURE_SURFACE_META.map((opt) => {
+                    const active = (settings.gestures.gestureSurface ?? 'non-slider') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onUpdate({
+                            gestures: {
+                              ...settings.gestures,
+                              gestureSurface: opt.id as MusicGestureSurface,
+                            },
+                          })
+                        }
+                        className="min-h-[40px] rounded-md border px-2 py-1 text-left cursor-pointer"
+                        style={{
+                          borderColor: active ? palette.accent : palette.border,
+                          color: active ? palette.accent : palette.text,
+                          backgroundColor: active
+                            ? `color-mix(in srgb, ${palette.accent} 10%, transparent)`
+                            : 'transparent',
+                        }}
+                      >
+                        <div className="text-[11px] font-semibold">{opt.label}</div>
+                        <div className="text-[9px]" style={{ color: palette.muted }}>
+                          {opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <label className="block">
                 <span className="flex justify-between text-[10px] tabular-nums" style={{ color: palette.muted }}>
                   <span>Gesture sensitivity</span>
@@ -605,6 +678,39 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
               </label>
             </div>
           )}
+        </div>
+
+        {/* Inline Lyrics Beside Album Art */}
+        <div className="space-y-1.5 border-t pt-3" style={{ borderColor: palette.border }}>
+          <div className="text-[11px] font-semibold" style={{ color: palette.muted }}>
+            Inline lyrics beside album art
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {MUSIC_BAR_LYRICS_MODE_META.map((opt) => {
+              const active = settings.barLyricsMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onUpdate({ barLyricsMode: opt.id as MusicBarLyricsMode })}
+                  className="min-h-[42px] rounded-md border px-2 py-1 text-left cursor-pointer"
+                  style={{
+                    borderColor: active ? palette.accent : palette.border,
+                    color: active ? palette.accent : palette.text,
+                    backgroundColor: active
+                      ? `color-mix(in srgb, ${palette.accent} 10%, transparent)`
+                      : 'transparent',
+                  }}
+                >
+                  <div className="text-[11px] font-semibold">{opt.label}</div>
+                  <div className="line-clamp-1 text-[9px]" style={{ color: palette.muted }}>
+                    {opt.desc}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Lyrics Styling & Embedded Reader */}
