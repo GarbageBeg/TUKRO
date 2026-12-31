@@ -114,9 +114,13 @@ export interface WidgetBoxSize {
   widthPct?: number; // percentage (45–100)
 }
 
+export type FixedGridGap = 'compact' | 'balanced' | 'airy';
+
 export interface FixedGridConfig {
   rows: number; // 1–12
   cols: number; // 1–8
+  autoSpace?: boolean; // auto-reflow row heights to fit content with even gaps (default true)
+  gap?: FixedGridGap; // spacing preset between grid items
 }
 
 export interface ReaderTypographyConfig {

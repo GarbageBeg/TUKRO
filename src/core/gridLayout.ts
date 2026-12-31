@@ -256,3 +256,104 @@ export function sortBlocksForReading(
 
   return indexed.map((item) => item.block);
 }
+
+export interface MasonryEntry {
+  block: NoteBlock;
+  index: number;
+}
+
+export type MasonrySegment =
+  | { kind: 'full'; entry: MasonryEntry }
+  | { kind: 'columns'; columns: MasonryEntry[][] };
+
+/**
+ * Estimates a block's relative vertical height (px) for balanced shortest-column masonry packing.
+ */
+export function estimateBlockHeight(block: NoteBlock): number {
+  if (block.type === 'poster') {
+    const isVertical = block.panelSide === 'top' || block.panelSide === 'bottom';
+    const textLen = (block.title?.length ?? 0) + (block.text?.length ?? 0);
+    const lines = Math.max(1, Math.ceil(textLen / (isVertical ? 40 : 24)));
+    const tagBonus = block.tags && block.tags.length > 0 ? 28 : 0;
+    if (isVertical) {
+      return Math.max(block.height ?? 196, 150 + lines * 20 + tagBonus);
+    }
+    return Math.max(block.height ?? 196, 160 + lines * 16 + tagBonus);
+  }
+  if (block.type === 'box') {
+    const lines = Math.max(1, (block.text?.split('\n').length ?? 1) + Math.floor((block.text?.length ?? 0) / 48));
+    const headerBonus = (block.title ? 26 : 0) + (block.date ? 16 : 0);
+    const tagBonus = block.tags && block.tags.length > 0 ? 24 : 0;
+    return 44 + headerBonus + lines * 21 + tagBonus;
+  }
+  if (block.type === 'image') {
+    return 220 + (block.caption ? 28 : 0);
+  }
+  const plain = block.spans.map((s) => s.text).join('');
+  const rawLines = plain.split('\n');
+  let estLines = 0;
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      estLines += 0.55;
+    } else if (trimmed.startsWith('#')) {
+      estLines += 1.6;
+    } else if (trimmed.startsWith(':::')) {
+      estLines += 0.8;
+    } else {
+      estLines += Math.max(1, Math.ceil(trimmed.length / 46));
+    }
+  }
+  return Math.max(88, Math.round(48 + estLines * 24));
+}
+
+/**
+ * Splits blocks into tight shortest-column masonry segments so shorter posters
+ * immediately pull the next poster or box upward with zero wasted vertical gaps.
+ * Blocks with explicit colSpan >= cols become full-width horizontal bands.
+ */
+export function buildMasonrySegments(
+  blocks: NoteBlock[],
+  cols: number,
+  gapPx = 12,
+): MasonrySegment[] {
+  const safeCols = Math.max(1, Math.min(8, cols || 2));
+  if (safeCols === 1) {
+    return [{ kind: 'columns', columns: [blocks.map((block, index) => ({ block, index }))] }];
+  }
+
+  const segments: MasonrySegment[] = [];
+  let currentCols: MasonryEntry[][] = Array.from({ length: safeCols }, () => []);
+  let colHeights: number[] = Array.from({ length: safeCols }, () => 0);
+
+  const flush = () => {
+    if (currentCols.some((c) => c.length > 0)) {
+      segments.push({ kind: 'columns', columns: currentCols });
+      currentCols = Array.from({ length: safeCols }, () => []);
+      colHeights = Array.from({ length: safeCols }, () => 0);
+    }
+  };
+
+  blocks.forEach((block, index) => {
+    const cSpan = Math.min(safeCols, Math.max(1, block.grid?.colSpan ?? 1));
+    if (cSpan >= safeCols) {
+      flush();
+      segments.push({ kind: 'full', entry: { block, index } });
+      return;
+    }
+
+    // Place block into the shortest column right now so gaps beneath short cards fill immediately
+    let shortestCol = 0;
+    for (let c = 1; c < safeCols; c += 1) {
+      if (colHeights[c] < colHeights[shortestCol]) {
+        shortestCol = c;
+      }
+    }
+
+    currentCols[shortestCol].push({ block, index });
+    colHeights[shortestCol] += estimateBlockHeight(block) + gapPx;
+  });
+
+  flush();
+  return segments;
+}

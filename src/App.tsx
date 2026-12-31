@@ -45,7 +45,7 @@ const LazyNoteEditor = React.lazy(() => import('./components/NoteEditor'));
 const LazySettingsView = React.lazy(() => import('./components/SettingsView'));
 
 type RouteView =
-  | { name: 'home' }
+  | { name: 'home'; openSearch?: boolean }
   | { name: 'editor'; noteId: string; initialMode?: 'read' | 'edit' }
   | { name: 'settings' };
 
@@ -255,6 +255,26 @@ export default function App() {
       settings.immersiveMode ? 'true' : 'false',
     );
 
+    const scrollCfg = settings.scrollAnimation ?? {
+      style: 'fade-rise' as const,
+      intensity: 1,
+      repeat: false,
+      smoothScroll: true,
+      progressBar: true,
+    };
+    const scrollIntensity = Math.max(0.4, Math.min(1.6, scrollCfg.intensity ?? 1));
+    root.setAttribute('data-scroll-style', settings.performanceMode ? 'none' : scrollCfg.style);
+    root.setAttribute('data-smooth-scroll', scrollCfg.smoothScroll && !settings.performanceMode ? 'true' : 'false');
+    root.style.setProperty('--nx-scroll-dist', `${Math.round(20 * scrollIntensity)}px`);
+    root.style.setProperty('--nx-scroll-scale', (1 - 0.055 * scrollIntensity).toFixed(3));
+    root.style.setProperty('--nx-scroll-scale-delta', (0.028 * scrollIntensity).toFixed(3));
+    root.style.setProperty('--nx-scroll-tilt', `${(6.5 * scrollIntensity).toFixed(1)}deg`);
+    root.style.setProperty('--nx-scroll-dim', Math.min(0.55, 0.32 * scrollIntensity).toFixed(3));
+    root.style.setProperty(
+      '--nx-scroll-duration',
+      `${isAnimOff ? 0 : Math.max(180, Math.round(durationMs * 1.45))}ms`,
+    );
+
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', activeTheme.colors.background);
 
@@ -269,6 +289,7 @@ export default function App() {
     settings.immersiveMode,
     settings.noteSurface,
     settings.performanceMode,
+    settings.scrollAnimation,
   ]);
 
   // Register daily mode chooser modal on back/Escape stack
@@ -811,6 +832,7 @@ export default function App() {
             onOpenTemplates={() => setTemplatesOpen(true)}
             onOpenTrash={() => setTrashOpen(true)}
             onLockVault={() => setVaultUnlockedAt(null)}
+            initialSearchOpen={Boolean(route.openSearch)}
           />
         )}
 
@@ -853,32 +875,53 @@ export default function App() {
                     </button>
                   </div>
                 </div>
-              ) : (
-                <LazyNoteEditor
-                  initialNote={activeNote}
-                  initialMode={route.initialMode}
-                  folders={folders}
-                  allTags={allTags}
-                  markdownTemplates={markdownTemplates}
-                  widgetAddons={widgetAddons}
-                  settings={settings}
-                  activeTheme={activeTheme}
-                  posterTemplates={posterTemplates}
-                  customFonts={customFonts}
-                  onBack={() => setRoute({ name: 'home' })}
-                  onNoteSaved={handleNoteSaved}
-                  onCreateFolder={handleCreateFolder}
-                  onAssignFolder={handleAssignFolder}
-                  onSaveTags={handleSaveTags}
-                  onTogglePin={handleTogglePin}
-                  onToggleAddon={handleToggleAddon}
-                  onSavePosterTemplate={handleSavePosterTemplate}
-                  onDeletePosterTemplate={handleDeletePosterTemplate}
-                  onUpdateSettings={handleUpdateSettings}
-                  onTrashNote={handleTrashNote}
-                  onToggleLock={handleToggleLockNote}
-                />
-              )
+              ) : (() => {
+                  const navigable = [...activeNotes]
+                    .filter((n) => !(n.locked && hasPinVault && !isVaultUnlocked))
+                    .sort((a, b) => {
+                      const pa = a.pinned ? 1 : 0;
+                      const pb = b.pinned ? 1 : 0;
+                      if (pa !== pb) return pb - pa;
+                      return (b.updatedAt || 0) - (a.updatedAt || 0);
+                    });
+                  const idx = navigable.findIndex((n) => n.id === activeNote.id);
+                  const prevNoteId = idx > 0 ? navigable[idx - 1]?.id : undefined;
+                  const nextNoteId = idx >= 0 && idx < navigable.length - 1 ? navigable[idx + 1]?.id : undefined;
+
+                  return (
+                    <LazyNoteEditor
+                      key={activeNote.id}
+                      initialNote={activeNote}
+                      initialMode={route.initialMode}
+                      folders={folders}
+                      allTags={allTags}
+                      markdownTemplates={markdownTemplates}
+                      widgetAddons={widgetAddons}
+                      settings={settings}
+                      activeTheme={activeTheme}
+                      posterTemplates={posterTemplates}
+                      customFonts={customFonts}
+                      prevNoteId={prevNoteId}
+                      nextNoteId={nextNoteId}
+                      onNavigateNote={(noteId, mode = 'read') => {
+                        setRoute({ name: 'editor', noteId, initialMode: mode });
+                      }}
+                      onOpenSearch={() => setRoute({ name: 'home', openSearch: true })}
+                      onBack={() => setRoute({ name: 'home' })}
+                      onNoteSaved={handleNoteSaved}
+                      onCreateFolder={handleCreateFolder}
+                      onAssignFolder={handleAssignFolder}
+                      onSaveTags={handleSaveTags}
+                      onTogglePin={handleTogglePin}
+                      onToggleAddon={handleToggleAddon}
+                      onSavePosterTemplate={handleSavePosterTemplate}
+                      onDeletePosterTemplate={handleDeletePosterTemplate}
+                      onUpdateSettings={handleUpdateSettings}
+                      onTrashNote={handleTrashNote}
+                      onToggleLock={handleToggleLockNote}
+                    />
+                  );
+                })()
             ) : (
               <div className="mx-auto max-w-md px-6 py-20 text-center">
                 <p className="text-sm text-[var(--nx-text-muted)]">Note not found.</p>

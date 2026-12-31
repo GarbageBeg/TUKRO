@@ -26,6 +26,52 @@ export type SwipeActionId =
   | 'edit'
   | 'read';
 
+export type ReadingGestureActionId =
+  | 'none'
+  | 'nextNote'
+  | 'prevNote'
+  | 'enterEdit'
+  | 'goHome'
+  | 'openAppearance'
+  | 'toggleImmersive'
+  | 'openSearch';
+
+export interface ReadingGestureBinding {
+  enabled: boolean;
+  action: ReadingGestureActionId;
+}
+
+export interface ReadingGesturesConfig {
+  enabled: boolean;
+  swipeLeft: ReadingGestureBinding;
+  swipeRight: ReadingGestureBinding;
+  pinch: ReadingGestureBinding;
+  /** 0.4 (gentle / easier trigger) to 1.6 (firm / deliberate gesture). */
+  sensitivity: number;
+  showHints: boolean;
+}
+
+export type ScrollAnimationStyle =
+  | 'none'
+  | 'fade-rise'
+  | 'scale-reveal'
+  | 'glide-sides'
+  | 'editorial-tilt'
+  | 'parallax-drift'
+  | 'card-stack'
+  | 'bounce-settle'
+  | 'blur-soft'
+  | 'focus-dim';
+
+export interface ScrollAnimationConfig {
+  style: ScrollAnimationStyle;
+  /** 0.4 (subtle) to 1.6 (expressive). */
+  intensity: number;
+  repeat: boolean;
+  smoothScroll: boolean;
+  progressBar: boolean;
+}
+
 export type SurfaceStyleId =
   | 'solid-paper'
   | 'soft-tinted'
@@ -66,6 +112,7 @@ export type HomeToolbarItemId =
   | 'daily'
   | 'viewToggle'
   | 'search'
+  | 'filters'
   | 'quickCapture'
   | 'templates'
   | 'trash'
@@ -249,6 +296,8 @@ export interface AppSettings {
   dailyAutoCreate: boolean;
   quotes: QuoteSettings;
   animation: AnimationSettings;
+  scrollAnimation?: ScrollAnimationConfig;
+  readingGestures?: ReadingGesturesConfig;
   editorFont: string;
   editorFontSize: number;
   immersiveMode: boolean;

@@ -43,6 +43,9 @@ import {
 import { useMediaBlobUrl } from '../core/imageUtils';
 import { triggerHaptic } from '../core/haptics';
 import { HomeToolbarButtonIconView } from '../core/toolbarIcons';
+import { DEFAULT_SCROLL_ANIMATION } from '../core/defaults';
+import { useScrollMotion } from '../hooks/useScrollMotion';
+import { ScrollProgressBar } from './ScrollProgressBar';
 import { FolderPickerModal, ManageFoldersModal, TagEditorModal } from './FolderTagModals';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SwipeableNoteItem } from './SwipeableNoteItem';
@@ -76,6 +79,7 @@ interface HomeScreenProps {
   onOpenTemplates?: () => void;
   onOpenTrash?: () => void;
   onLockVault?: () => void;
+  initialSearchOpen?: boolean;
 }
 
 function shadowStyle(level: 'none' | 'soft' | 'lifted', isDark: boolean): string {
@@ -156,7 +160,7 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
       className={viewMode === 'cards' ? 'h-full' : ''}
     >
       <article
-        className={`nx-home-item nx-item-enter nx-press nx-card-lift nx-surface-card group relative overflow-hidden focus-within:border-[var(--nx-accent)] ${
+        className={`nx-home-item nx-scroll-item nx-item-enter nx-press nx-card-lift nx-surface-card group relative overflow-hidden focus-within:border-[var(--nx-accent)] ${
           viewMode === 'cards' ? 'h-full' : ''
         }`}
         style={{
@@ -376,7 +380,7 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
       onTrigger={(action) => onSwipeAction(note, action)}
     >
       <article
-        className="nx-home-item nx-item-enter nx-press nx-card-lift nx-surface-card relative flex flex-col overflow-hidden focus-within:border-[var(--nx-accent)]"
+        className="nx-home-item nx-scroll-item nx-item-enter nx-press nx-card-lift nx-surface-card relative flex flex-col overflow-hidden focus-within:border-[var(--nx-accent)]"
         style={{
           borderRadius: g.cornerRadius,
           boxShadow: shadowStyle(g.shadow, isDark),
@@ -529,24 +533,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenTemplates,
   onOpenTrash,
   onLockVault,
+  initialSearchOpen = false,
 }) => {
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(initialSearchOpen);
   const [query, setQuery] = useState('');
   const [activeFolderFilter, setActiveFolderFilter] = useState<string>('__all__');
   const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [viewMenuPos, setViewMenuPos] = useState<{ top?: number; bottom?: number; left?: number; right?: number }>({});
+  const [filtersMenuOpen, setFiltersMenuOpen] = useState(false);
+  const [filtersMenuPos, setFiltersMenuPos] = useState<{ top?: number; bottom?: number; left?: number; right?: number }>({});
   const [folderModalNoteId, setFolderModalNoteId] = useState<string | null>(null);
   const [tagModalNoteId, setTagModalNoteId] = useState<string | null>(null);
   const [manageFoldersOpen, setManageFoldersOpen] = useState(false);
   const [undoToast, setUndoToast] = useState<{ note: NoteDocument; timer: number } | null>(null);
   const viewBtnRef = React.useRef<HTMLButtonElement>(null);
+  const filtersBtnRef = React.useRef<HTMLButtonElement>(null);
 
   useBackHandler(searchOpen, () => {
     setSearchOpen(false);
     setQuery('');
   });
   useBackHandler(viewMenuOpen, () => setViewMenuOpen(false));
+  useBackHandler(filtersMenuOpen, () => setFiltersMenuOpen(false));
 
   const folderMap = useMemo(
     () => new Map(folders.map((f) => [f.id, f.name])),
@@ -631,6 +640,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       }
     }
     setViewMenuOpen(true);
+  };
+
+  const openFiltersMenu = () => {
+    if (filtersMenuOpen) {
+      setFiltersMenuOpen(false);
+      return;
+    }
+    setViewMenuOpen(false);
+    const rect = filtersBtnRef.current?.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const menuWidth = Math.min(316, vw - 24);
+    if (rect) {
+      if (dockPos === 'bottom') {
+        const clampedLeft = Math.min(Math.max(12, rect.left + rect.width / 2 - menuWidth / 2), vw - menuWidth - 12);
+        setFiltersMenuPos({ bottom: vh - rect.top + 10, left: clampedLeft });
+      } else if (dockPos === 'left') {
+        const clampedTop = Math.min(Math.max(12, rect.top), Math.max(12, vh - 380));
+        setFiltersMenuPos({ top: clampedTop, left: rect.right + 10 });
+      } else if (dockPos === 'right') {
+        const clampedTop = Math.min(Math.max(12, rect.top), Math.max(12, vh - 380));
+        setFiltersMenuPos({ top: clampedTop, right: vw - rect.left + 10 });
+      } else {
+        const clampedLeft = Math.min(Math.max(12, rect.left), vw - menuWidth - 12);
+        setFiltersMenuPos({ top: rect.bottom + 8, left: clampedLeft });
+      }
+    }
+    setFiltersMenuOpen(true);
   };
 
   const handleBottomWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -926,6 +963,52 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         );
       }
+      case 'filters': {
+        const activeFilterCount =
+          (activeFolderFilter !== '__all__' ? 1 : 0) + (activeTagFilter ? 1 : 0);
+        const isFiltered = activeFilterCount > 0;
+        const label = resolveLabel(
+          isFiltered ? `Filters (${activeFilterCount})` : 'Filters',
+          isFiltered ? `${activeFilterCount}` : 'Filter',
+        );
+        return (
+          <button
+            key={id}
+            ref={filtersBtnRef}
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              openFiltersMenu();
+            }}
+            aria-label="Filter notes by folder, pinned, or tag"
+            title="Filters (All, Pinned, Folders, Tags)"
+            aria-haspopup="menu"
+            aria-expanded={filtersMenuOpen}
+            style={{
+              ...customStyle,
+              borderColor: filtersMenuOpen || isFiltered ? 'var(--nx-accent)' : custom?.borderColor || undefined,
+            }}
+            className={`${btnBase} border ${
+              filtersMenuOpen || isFiltered
+                ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]'
+            }`}
+          >
+            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
+            {label && (
+              <span className={`inline-flex items-center gap-0.5 tabular-nums ${compactLabelCls}`}>
+                {label}
+                {!isSide && (
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 shrink-0 nx-transition ${filtersMenuOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </span>
+            )}
+          </button>
+        );
+      }
       case 'quickCapture': {
         if (!onOpenScratchpad) return null;
         const label = resolveLabel('Quick note', 'Quick');
@@ -1166,8 +1249,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const tagModalNote = tagModalNoteId ? notes.find((n) => n.id === tagModalNoteId) : undefined;
   const pinnedCount = notes.filter((n) => n.pinned).length;
 
+  const scrollAnim = settings.scrollAnimation ?? DEFAULT_SCROLL_ANIMATION;
+  useScrollMotion({
+    style: scrollAnim.style,
+    repeat: scrollAnim.repeat,
+    performanceMode: Boolean(settings.performanceMode),
+    refreshKey: `${settings.homeView}-${notes.length}-${activeFolderFilter}-${activeTagFilter ?? ''}-${query}`,
+  });
+
   return (
     <div className="relative min-h-[100dvh]">
+      <ScrollProgressBar enabled={Boolean(scrollAnim.progressBar)} />
       <div className={`nx-view-enter mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6 lg:px-8 ${shellPadClass}`}>
         {/* Customizable Title Bar */}
         {settings.titleBar.visible && (
@@ -1233,151 +1325,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
 
-        {/* Folder & Tag Filter Strip */}
-        <div className="mt-4 space-y-1.5">
-          <div className="nx-scroll-x" onWheel={handleBottomWheel}>
-            <div className="flex w-max items-center gap-1 pb-0.5">
-              <button
-                type="button"
-                onClick={() => setActiveFolderFilter('__all__')}
-                className={`nx-press min-h-[40px] shrink-0 rounded-md px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
-                  activeFolderFilter === '__all__'
-                    ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)] font-semibold'
-                    : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                }`}
-              >
-                All ({notes.length})
-              </button>
-              {pinnedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setActiveFolderFilter('__pinned__')}
-                  className={`nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
-                    activeFolderFilter === '__pinned__'
-                      ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)] font-semibold'
-                      : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                  }`}
-                >
-                  <Pin className="h-3.5 w-3.5" aria-hidden="true" />
-                  Pinned ({pinnedCount})
-                </button>
-              )}
-              {folders.map((folder) => {
-                const count = notes.filter((n) => n.folderId === folder.id).length;
-                const active = activeFolderFilter === folder.id;
-                return (
-                  <button
-                    key={folder.id}
-                    type="button"
-                    onClick={() => setActiveFolderFilter(folder.id)}
-                    className={`nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)] font-semibold'
-                        : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                    }`}
-                  >
-                    <Folder className="h-3.5 w-3.5" aria-hidden="true" />
-                    {folder.name} ({count})
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => setManageFoldersOpen(true)}
-                aria-label="Manage folders"
-                className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap cursor-pointer"
-              >
-                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                Folders
-              </button>
-
-              {onOpenScratchpad && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('tap');
-                    onOpenScratchpad();
-                  }}
-                  aria-label="Open quick scratchpad"
-                  className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap cursor-pointer"
-                >
-                  <Zap className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
-                  Quick
-                </button>
-              )}
-
-              {onOpenTemplates && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('tap');
-                    onOpenTemplates();
-                  }}
-                  aria-label="Browse note templates"
-                  className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap cursor-pointer"
-                >
-                  <LayoutTemplate className="h-3.5 w-3.5" aria-hidden="true" />
-                  Templates
-                </button>
-              )}
-
-              {onOpenTrash && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('tap');
-                    onOpenTrash();
-                  }}
-                  aria-label={`Open trash (${trashedCount})`}
-                  className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap tabular-nums cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  {trashedCount > 0 ? `Trash (${trashedCount})` : 'Trash'}
-                </button>
-              )}
-
-              {hasPinVault && isVaultUnlocked && onLockVault && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('snap');
-                    onLockVault();
-                  }}
-                  aria-label="Lock PIN vault now"
-                  className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs font-medium text-[var(--nx-accent)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap cursor-pointer"
-                >
-                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  Lock vault
-                </button>
-              )}
-            </div>
-          </div>
-
-          {allTags.length > 0 && (
-            <div className="nx-scroll-x" onWheel={handleBottomWheel}>
-              <div className="flex w-max items-center gap-1 pb-0.5">
-                {allTags.map((tag) => {
-                  const active = activeTagFilter === tag;
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => setActiveTagFilter(active ? null : tag)}
-                      className={`nx-press inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs whitespace-nowrap cursor-pointer ${
-                        active
-                          ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] font-medium'
-                          : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      <Tag className="h-3 w-3" aria-hidden="true" />
-                      {tag}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Expandable Filters & Workspace Popup moved directly into Home Bar button */}
 
         {/* Expandable Search Field */}
         {searchOpen && (
@@ -1645,6 +1593,233 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </button>
               );
             })}
+          </div>
+        </>
+      )}
+
+      {/* Unified Filters Popup (All, Pinned, Folders, Tags & Quick Shortcuts) */}
+      {filtersMenuOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            aria-hidden="true"
+            onClick={() => setFiltersMenuOpen(false)}
+          />
+          <div
+            role="menu"
+            aria-label="Filter notes"
+            className="nx-popover-enter nx-surface-card fixed z-50 w-[min(316px,calc(100vw-24px))] max-h-[min(78dvh,520px)] overflow-y-auto rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-3 shadow-2xl space-y-3"
+            style={filtersMenuPos}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--nx-text)]">Filters</span>
+              <div className="flex items-center gap-2">
+                {(activeFolderFilter !== '__all__' || Boolean(activeTagFilter)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      setActiveFolderFilter('__all__');
+                      setActiveTagFilter(null);
+                    }}
+                    className="text-[11px] font-medium text-[var(--nx-accent)] hover:underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFiltersMenuOpen(false)}
+                  aria-label="Close filters"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {/* All & Pinned */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setActiveFolderFilter('__all__');
+                  setFiltersMenuOpen(false);
+                }}
+                className={`nx-press flex min-h-[40px] items-center justify-between rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                  activeFolderFilter === '__all__'
+                    ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                    : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                }`}
+              >
+                <span>All notes</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-75">{notes.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setActiveFolderFilter('__pinned__');
+                  setFiltersMenuOpen(false);
+                }}
+                className={`nx-press flex min-h-[40px] items-center justify-between rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                  activeFolderFilter === '__pinned__'
+                    ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                    : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+                  Pinned
+                </span>
+                <span className="font-mono text-[11px] tabular-nums opacity-75">{pinnedCount}</span>
+              </button>
+            </div>
+
+            {/* Folders */}
+            <div className="border-t border-[var(--nx-border)] pt-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[var(--nx-text-muted)]">Folders</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setFiltersMenuOpen(false);
+                    setManageFoldersOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--nx-accent)] hover:underline cursor-pointer"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Manage
+                </button>
+              </div>
+              {folders.length === 0 ? (
+                <p className="text-[11px] text-[var(--nx-text-muted)]">No folders yet.</p>
+              ) : (
+                <div className="grid grid-cols-1 gap-1">
+                  {folders.map((folder) => {
+                    const count = notes.filter((n) => n.folderId === folder.id).length;
+                    const active = activeFolderFilter === folder.id;
+                    return (
+                      <button
+                        key={folder.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setActiveFolderFilter(active ? '__all__' : folder.id);
+                          setFiltersMenuOpen(false);
+                        }}
+                        className={`nx-press flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-xs font-medium cursor-pointer ${
+                          active
+                            ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                            : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]/60'
+                        }`}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <Folder className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{folder.name}</span>
+                        </span>
+                        <span className="font-mono text-[11px] tabular-nums opacity-70">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Tags */}
+            {allTags.length > 0 && (
+              <div className="border-t border-[var(--nx-border)] pt-2.5">
+                <div className="mb-1.5 text-[11px] font-semibold text-[var(--nx-text-muted)]">Tags</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {allTags.map((tag) => {
+                    const active = activeTagFilter === tag;
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setActiveTagFilter(active ? null : tag);
+                          setFiltersMenuOpen(false);
+                        }}
+                        className={`nx-press inline-flex min-h-[34px] items-center gap-1 rounded-md border px-2 text-xs cursor-pointer ${
+                          active
+                            ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] font-medium'
+                            : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        <Tag className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{tag}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Quick Workspace Shortcuts */}
+            {(onOpenScratchpad || onOpenTemplates || onOpenTrash || (hasPinVault && isVaultUnlocked && onLockVault)) && (
+              <div className="flex flex-wrap gap-1 border-t border-[var(--nx-border)] pt-2.5">
+                {onOpenScratchpad && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      setFiltersMenuOpen(false);
+                      onOpenScratchpad();
+                    }}
+                    className="nx-press inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-[11px] font-medium text-[var(--nx-text)] cursor-pointer"
+                  >
+                    <Zap className="h-3 w-3 text-[var(--nx-accent)]" aria-hidden="true" />
+                    Quick
+                  </button>
+                )}
+                {onOpenTemplates && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      setFiltersMenuOpen(false);
+                      onOpenTemplates();
+                    }}
+                    className="nx-press inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-[11px] font-medium text-[var(--nx-text)] cursor-pointer"
+                  >
+                    <LayoutTemplate className="h-3 w-3" aria-hidden="true" />
+                    Templates
+                  </button>
+                )}
+                {onOpenTrash && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      setFiltersMenuOpen(false);
+                      onOpenTrash();
+                    }}
+                    className="nx-press inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-[11px] font-medium text-[var(--nx-text)] tabular-nums cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    {trashedCount > 0 ? `Trash (${trashedCount})` : 'Trash'}
+                  </button>
+                )}
+                {hasPinVault && isVaultUnlocked && onLockVault && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('snap');
+                      setFiltersMenuOpen(false);
+                      onLockVault();
+                    }}
+                    className="nx-press inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--nx-accent)]/40 bg-[var(--nx-surface-alt)] px-2 text-[11px] font-medium text-[var(--nx-accent)] cursor-pointer"
+                  >
+                    <Lock className="h-3 w-3" aria-hidden="true" />
+                    Lock vault
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </>
       )}

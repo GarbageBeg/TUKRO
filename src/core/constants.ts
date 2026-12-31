@@ -1,4 +1,9 @@
-import type { EditorToolbarItemId, HomeToolbarItemId } from '../types/settings';
+import type {
+  EditorToolbarItemId,
+  HomeToolbarItemId,
+  ReadingGestureActionId,
+  ScrollAnimationStyle,
+} from '../types/settings';
 
 export const SYSTEM_FONTS: { id: string; label: string; stack: string }[] = [
   {
@@ -50,6 +55,7 @@ export const HOME_TOOLBAR_META: Record<HomeToolbarItemId, { label: string; short
   daily: { label: 'Daily', shortLabel: 'Daily' },
   viewToggle: { label: 'View mode', shortLabel: 'View' },
   search: { label: 'Search', shortLabel: 'Search' },
+  filters: { label: 'Filters', shortLabel: 'Filter' },
   quickCapture: { label: 'Quick note', shortLabel: 'Quick' },
   templates: { label: 'Templates', shortLabel: 'Tpls' },
   trash: { label: 'Trash bin', shortLabel: 'Trash' },
@@ -104,6 +110,37 @@ export const ANIMATION_EASING_CSS: Record<
   decelerate: 'cubic-bezier(0, 0, 0.2, 1)',
   linear: 'linear',
 };
+
+export const READING_GESTURE_ACTION_META: Record<
+  ReadingGestureActionId,
+  { label: string; shortLabel: string }
+> = {
+  none: { label: 'Do nothing', shortLabel: 'Off' },
+  nextNote: { label: 'Next note', shortLabel: 'Next note' },
+  prevNote: { label: 'Previous note', shortLabel: 'Previous note' },
+  enterEdit: { label: 'Switch to Edit mode', shortLabel: 'Edit mode' },
+  goHome: { label: 'Back to Home', shortLabel: 'Home' },
+  openAppearance: { label: 'Open Reader style', shortLabel: 'Reader style' },
+  toggleImmersive: { label: 'Toggle focus chrome', shortLabel: 'Focus mode' },
+  openSearch: { label: 'Open quick search', shortLabel: 'Search' },
+};
+
+export const SCROLL_ANIMATION_META: {
+  id: ScrollAnimationStyle;
+  label: string;
+  desc: string;
+}[] = [
+  { id: 'none', label: 'Off', desc: 'Instant static scroll' },
+  { id: 'fade-rise', label: 'Fade & Rise', desc: 'Soft upward entrance' },
+  { id: 'scale-reveal', label: 'Scale Reveal', desc: 'Gentle zoom-in settle' },
+  { id: 'glide-sides', label: 'Side Glide', desc: 'Alternating lateral slide' },
+  { id: 'editorial-tilt', label: 'Editorial Tilt', desc: 'Subtle 3D page tilt' },
+  { id: 'parallax-drift', label: 'Parallax Drift', desc: 'Smooth live scroll depth' },
+  { id: 'card-stack', label: 'Deck Stack', desc: 'Layered card lift settle' },
+  { id: 'bounce-settle', label: 'Spring Settle', desc: 'Playful tactile overshoot' },
+  { id: 'blur-soft', label: 'Soft Focus', desc: 'Gentle focus-in reveal' },
+  { id: 'focus-dim', label: 'Spotlight', desc: 'Emphasizes centered items' },
+];
 
 export function resolveFontStack(
   fontValue: string,

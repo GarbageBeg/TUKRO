@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Blocks,
+  BookOpen,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -43,6 +44,9 @@ import type {
   HomeViewMode,
   NoteOpenMode,
   QuoteItem,
+  ReadingGestureActionId,
+  ReadingGesturesConfig,
+  ScrollAnimationConfig,
   SurfaceStyleId,
   SwipeActionId,
   ThemeDefinition,
@@ -51,7 +55,14 @@ import type {
   WallpaperAnimationId,
   WallpaperEffectsConfig,
 } from '../types/settings';
-import { ANIMATION_DURATION_MS, SYSTEM_FONTS } from '../core/constants';
+import {
+  ANIMATION_DURATION_MS,
+  READING_GESTURE_ACTION_META,
+  SCROLL_ANIMATION_META,
+  SYSTEM_FONTS,
+} from '../core/constants';
+import { DEFAULT_READER_TYPOGRAPHY, DEFAULT_READING_GESTURES, DEFAULT_SCROLL_ANIMATION } from '../core/defaults';
+import type { ReaderTypographyConfig } from '../types/document';
 import { createId } from '../core/dates';
 import { db, registerCustomFont } from '../core/db';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
@@ -78,6 +89,7 @@ type SettingsSection =
   | 'appearance'
   | 'home'
   | 'editor'
+  | 'reading'
   | 'daily'
   | 'toolbar'
   | 'quotes'
@@ -90,6 +102,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'home', label: 'Home screen', icon: Home },
   { id: 'editor', label: 'Editor', icon: FilePenLine },
+  { id: 'reading', label: 'Reading mode', icon: BookOpen },
   { id: 'daily', label: 'Daily notes', icon: CalendarDays },
   { id: 'toolbar', label: 'Toolbar', icon: Wrench },
   { id: 'quotes', label: 'Quotes', icon: Quote },
@@ -132,9 +145,16 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'home-gestures',
     section: 'home',
-    title: 'Swipes & note opening mode',
-    summary: 'Configure left/right swipe actions and open in Reading vs Edit mode.',
-    keywords: 'swipe gesture pin delete reading edit mode open behavior',
+    title: 'Home card swipes & note opening mode',
+    summary: 'Configure left/right card swipe actions on Home and open in Reading vs Edit mode.',
+    keywords: 'swipe home card pin delete reading edit mode open behavior',
+  },
+  {
+    id: 'reading-mode',
+    section: 'reading',
+    title: 'Reading mode gestures, typography & progress bar',
+    summary: 'Customize swipe left/right, two-finger pinch, sensitivity, line spacing, page width, font face, and reading progress hairline.',
+    keywords: 'reading mode gesture swipe pinch next previous note sensitivity typography line height letter spacing width font progress bar',
   },
   {
     id: 'editor-font',
@@ -167,9 +187,9 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'animations',
     section: 'animations',
-    title: 'Whole-app animations, motion & tactile haptics',
-    summary: 'Customize animation style, duration ms, intensity, easing, and calibrated haptic vibrations.',
-    keywords: 'animation motion style speed duration intensity stagger interactive hover press easing reduced snappy smooth haptics vibration tactile',
+    title: 'Whole-app animations, scroll motion & tactile haptics',
+    summary: 'Pick scroll reveal styles, parallax, spotlight focus, smooth scroll, progress bar, speed, and haptics.',
+    keywords: 'animation scroll parallax spotlight fade tilt deck bounce smooth progress bar performance lag motion style speed duration intensity haptics',
   },
   {
     id: 'custom-fonts',
@@ -1873,6 +1893,345 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
+          {section === 'reading' && (() => {
+            const rg: ReadingGesturesConfig =
+              settings.readingGestures ?? DEFAULT_READING_GESTURES;
+            const rt: ReaderTypographyConfig =
+              settings.readerTypography ?? DEFAULT_READER_TYPOGRAPHY;
+            const sa: ScrollAnimationConfig =
+              settings.scrollAnimation ?? DEFAULT_SCROLL_ANIMATION;
+            const updateRG = (patch: Partial<ReadingGesturesConfig>) =>
+              onUpdateSettings({ readingGestures: { ...rg, ...patch } });
+            const updateRT = (patch: Partial<ReaderTypographyConfig>) =>
+              onUpdateSettings({ readerTypography: { ...rt, ...patch } });
+            const updateSA = (patch: Partial<ScrollAnimationConfig>) =>
+              onUpdateSettings({ scrollAnimation: { ...sa, ...patch } });
+            const actionKeys = Object.keys(
+              READING_GESTURE_ACTION_META,
+            ) as ReadingGestureActionId[];
+            const sensLabel =
+              rg.sensitivity <= 0.7
+                ? 'Gentle'
+                : rg.sensitivity >= 1.3
+                  ? 'Firm'
+                  : 'Balanced';
+            const previewFont =
+              rt.fontOverride === 'serif'
+                ? 'Georgia, "Iowan Old Style", serif'
+                : rt.fontOverride === 'mono'
+                  ? 'ui-monospace, Menlo, monospace'
+                  : rt.fontOverride === 'sans'
+                    ? 'ui-sans-serif, system-ui, sans-serif'
+                    : 'var(--nx-font-body)';
+
+            return (
+              <section key="reading" className="nx-tab-enter space-y-5">
+                <div>
+                  <h2 className="text-base font-semibold text-[var(--nx-text)]">
+                    Reading mode
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Customize reading typography, swipe &amp; pinch navigation gestures, and reading behavior in one place.
+                  </p>
+                </div>
+
+                {/* Opening mode & Progress */}
+                <div className={`${cardBg} grid grid-cols-1 gap-4 sm:grid-cols-2`}>
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Default note opening mode
+                    </span>
+                    <select
+                      value={settings.defaultNoteMode}
+                      onChange={(e) =>
+                        onUpdateSettings({ defaultNoteMode: e.target.value as NoteOpenMode })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                    >
+                      <option value="read-non-empty">Reading mode when non-empty</option>
+                      <option value="always-edit">Always Edit mode</option>
+                    </select>
+                  </label>
+
+                  <div className="flex flex-col justify-center gap-1">
+                    <label className="inline-flex min-h-[38px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={sa.progressBar}
+                        onChange={(e) => updateSA({ progressBar: e.target.checked })}
+                        className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                      />
+                      <span>Show reading progress hairline along top edge</span>
+                    </label>
+                    <label className="inline-flex min-h-[38px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={sa.smoothScroll}
+                        onChange={(e) => updateSA({ smoothScroll: e.target.checked })}
+                        className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                      />
+                      <span>Smooth scrolling inside notes</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Reading Typography Defaults + Live Preview */}
+                <div className={`${cardBg} space-y-4`}>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                      Typography &amp; page measure
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                      Applies automatically whenever you read a note.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Line height</span>
+                        <span className="font-mono text-[var(--nx-text)]">
+                          {rt.lineHeight.toFixed(2)}
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={1.35}
+                        max={2.0}
+                        step={0.05}
+                        value={rt.lineHeight}
+                        onChange={(e) => updateRT({ lineHeight: Number(e.target.value) })}
+                        className="mt-2 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Letter spacing</span>
+                        <span className="font-mono text-[var(--nx-text)]">
+                          {rt.letterSpacing.toFixed(2)}em
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={-0.02}
+                        max={0.06}
+                        step={0.01}
+                        value={rt.letterSpacing}
+                        onChange={(e) => updateRT({ letterSpacing: Number(e.target.value) })}
+                        className="mt-2 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <div>
+                      <span className="block text-xs font-medium text-[var(--nx-text-muted)]">
+                        Column width
+                      </span>
+                      <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                        {(['narrow', 'balanced', 'wide'] as const).map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('tap');
+                              void updateRT({ pageWidth: w });
+                            }}
+                            aria-pressed={rt.pageWidth === w}
+                            className={`nx-press min-h-[40px] rounded-md border text-xs font-medium capitalize cursor-pointer ${
+                              rt.pageWidth === w
+                                ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                                : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                            }`}
+                          >
+                            {w}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-medium text-[var(--nx-text-muted)]">
+                        Reader font face
+                      </span>
+                      <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                        {(['theme', 'sans', 'serif', 'mono'] as const).map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('tap');
+                              void updateRT({ fontOverride: f });
+                            }}
+                            aria-pressed={rt.fontOverride === f}
+                            className={`nx-press min-h-[40px] rounded-md border text-xs font-medium capitalize cursor-pointer ${
+                              rt.fontOverride === f
+                                ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                                : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                            }`}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)]/70 p-4">
+                    <div
+                      className="mx-auto text-sm text-[var(--nx-text)]"
+                      style={{
+                        fontFamily: previewFont,
+                        lineHeight: rt.lineHeight,
+                        letterSpacing: `${rt.letterSpacing}em`,
+                        maxWidth:
+                          rt.pageWidth === 'narrow'
+                            ? '46ch'
+                            : rt.pageWidth === 'wide'
+                              ? '100%'
+                              : '60ch',
+                      }}
+                    >
+                      A calm page lets ideas settle cleanly. Adjust spacing, width, and reader typeface above until long notes feel effortless on your eyes.
+                    </div>
+                  </div>
+                </div>
+
+                {/* Reading Mode Customizable Gestures */}
+                <div className={`${cardBg} space-y-4`}>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                        Reading mode gestures
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        Remap swipe left, swipe right, and two-finger pinch actions while reading notes.
+                      </p>
+                    </div>
+                    <label className="inline-flex min-h-[44px] shrink-0 items-center gap-2 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={rg.enabled}
+                        onChange={(e) => updateRG({ enabled: e.target.checked })}
+                        className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                      />
+                      <span>{rg.enabled ? 'Enabled' : 'Disabled'}</span>
+                    </label>
+                  </div>
+
+                  <div className={`space-y-3 ${rg.enabled ? '' : 'opacity-50 pointer-events-none'}`}>
+                    {(
+                      [
+                        {
+                          key: 'swipeLeft',
+                          title: 'Swipe left',
+                          hint: 'Drag across the note to the left',
+                          binding: rg.swipeLeft,
+                        },
+                        {
+                          key: 'swipeRight',
+                          title: 'Swipe right',
+                          hint: 'Drag across the note to the right',
+                          binding: rg.swipeRight,
+                        },
+                        {
+                          key: 'pinch',
+                          title: 'Two-finger pinch',
+                          hint: 'Pinch in or spread out with two fingers',
+                          binding: rg.pinch,
+                        },
+                      ] as const
+                    ).map((row) => (
+                      <div
+                        key={row.key}
+                        className="flex flex-col gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)]/50 p-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[var(--nx-text)]">
+                            {row.title}
+                          </div>
+                          <div className="text-[11px] text-[var(--nx-text-muted)]">
+                            {row.hint}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2.5 sm:shrink-0">
+                          <label className="inline-flex min-h-[38px] items-center gap-1.5 text-xs text-[var(--nx-text)] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={row.binding.enabled}
+                              onChange={(e) =>
+                                updateRG({
+                                  [row.key]: { ...row.binding, enabled: e.target.checked },
+                                })
+                              }
+                              className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                            />
+                            <span>On</span>
+                          </label>
+                          <select
+                            aria-label={`${row.title} action`}
+                            value={row.binding.action}
+                            disabled={!row.binding.enabled}
+                            onChange={(e) =>
+                              updateRG({
+                                [row.key]: {
+                                  ...row.binding,
+                                  action: e.target.value as ReadingGestureActionId,
+                                },
+                              })
+                            }
+                            className="min-h-[40px] min-w-[160px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs text-[var(--nx-text)] disabled:opacity-50"
+                          >
+                            {actionKeys.map((aid) => (
+                              <option key={aid} value={aid}>
+                                {READING_GESTURE_ACTION_META[aid].label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    ))}
+
+                    <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                          <span>Gesture sensitivity</span>
+                          <span className="font-mono text-[var(--nx-text)]">
+                            {sensLabel} · {rg.sensitivity.toFixed(1)}×
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0.4}
+                          max={1.6}
+                          step={0.1}
+                          value={rg.sensitivity}
+                          onChange={(e) =>
+                            updateRG({ sensitivity: Number(e.target.value) })
+                          }
+                          className="mt-2.5 w-full accent-[var(--nx-accent)]"
+                        />
+                        <div className="mt-1 flex justify-between text-[11px] text-[var(--nx-text-muted)]">
+                          <span>Easier trigger</span>
+                          <span>More deliberate</span>
+                        </div>
+                      </label>
+
+                      <label className="inline-flex min-h-[44px] items-center gap-2 self-center text-xs text-[var(--nx-text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={rg.showHints}
+                          onChange={(e) => updateRG({ showHints: e.target.checked })}
+                          className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                        />
+                        <span>Show swipe &amp; pinch edge indicator while gesturing</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
+
           {section === 'editor' && (
             <section key="editor" className="nx-tab-enter space-y-4">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Editor</h2>
@@ -2064,6 +2423,104 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <span>{settings.performanceMode ? 'On' : 'Off'}</span>
                 </label>
               </div>
+
+              {/* Scroll Animations Gallery */}
+              {(() => {
+                const sa: ScrollAnimationConfig =
+                  settings.scrollAnimation ?? DEFAULT_SCROLL_ANIMATION;
+                const updateSA = (patch: Partial<ScrollAnimationConfig>) =>
+                  onUpdateSettings({ scrollAnimation: { ...sa, ...patch } });
+
+                return (
+                  <div className={`${cardBg} space-y-4`}>
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                        Scroll animations (Home &amp; notes)
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        Choose how cards and note blocks animate smoothly as you scroll.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                      {SCROLL_ANIMATION_META.map((opt) => {
+                        const active = sa.style === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              triggerHaptic('tap');
+                              void updateSA({ style: opt.id });
+                            }}
+                            className={`nx-press min-h-[54px] rounded-[var(--nx-radius)] border px-3 py-2 text-left cursor-pointer ${
+                              active
+                                ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                                : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold truncate">{opt.label}</div>
+                            <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--nx-text-muted)]">
+                              {opt.desc}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                          <span>Scroll motion intensity</span>
+                          <span className="font-mono text-[var(--nx-text)]">
+                            {sa.intensity.toFixed(1)}×
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0.4}
+                          max={1.6}
+                          step={0.1}
+                          value={sa.intensity}
+                          onChange={(e) => updateSA({ intensity: Number(e.target.value) })}
+                          className="mt-2.5 w-full accent-[var(--nx-accent)]"
+                        />
+                      </label>
+
+                      <div className="flex flex-col gap-1">
+                        <label className="inline-flex min-h-[36px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={sa.smoothScroll}
+                            onChange={(e) => updateSA({ smoothScroll: e.target.checked })}
+                            className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                          />
+                          <span>Smooth scrolling</span>
+                        </label>
+                        <label className="inline-flex min-h-[36px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={sa.repeat}
+                            onChange={(e) => updateSA({ repeat: e.target.checked })}
+                            className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                          />
+                          <span>Replay animation when scrolling back</span>
+                        </label>
+                        <label className="inline-flex min-h-[36px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={sa.progressBar}
+                            onChange={(e) => updateSA({ progressBar: e.target.checked })}
+                            className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                          />
+                          <span>Show top reading progress hairline</span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className={`${cardBg} space-y-5`}>
                 <div>

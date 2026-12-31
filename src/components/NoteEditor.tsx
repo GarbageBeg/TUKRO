@@ -18,6 +18,8 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   FileDown,
@@ -61,6 +63,7 @@ import type {
   ExtensionPermission,
   MarkdownTemplateDef,
   PosterTemplate,
+  ReadingGestureActionId,
   ThemeDefinition,
   WallpaperAnimationId,
   WallpaperEffectsConfig,
@@ -76,7 +79,11 @@ import {
 import { EDITOR_TOOLBAR_META, resolveFontStack, SYSTEM_FONTS } from '../core/constants';
 import { createId, formatShortDate } from '../core/dates';
 import { db, extractNotePlainText, isNoteEmpty, saveNoteSnapshot } from '../core/db';
-import { DEFAULT_READER_TYPOGRAPHY } from '../core/defaults';
+import {
+  DEFAULT_READER_TYPOGRAPHY,
+  DEFAULT_READING_GESTURES,
+  DEFAULT_SCROLL_ANIMATION,
+} from '../core/defaults';
 import {
   computeNoteStats,
   exportNoteMarkdownFile,
@@ -113,6 +120,9 @@ import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
 import { TextBlockEditor } from './TextBlockEditor';
 import { WallpaperBackdrop } from './WallpaperBackdrop';
+import { ScrollProgressBar } from './ScrollProgressBar';
+import { useScrollMotion } from '../hooks/useScrollMotion';
+import { useReadingGestures } from '../hooks/useReadingGestures';
 
 const PERMISSION_LABELS: Record<ExtensionPermission, { label: string; desc: string }> = {
   'note:read': {
@@ -167,6 +177,10 @@ interface NoteEditorProps {
   onUpdateSettings?: (patch: Partial<AppSettings>) => Promise<void>;
   onTrashNote?: (noteId: string) => Promise<void>;
   onToggleLock?: (noteId: string) => Promise<void>;
+  prevNoteId?: string;
+  nextNoteId?: string;
+  onNavigateNote?: (noteId: string, mode?: 'read' | 'edit') => void;
+  onOpenSearch?: () => void;
 }
 
 const AdaptiveBoxTextarea: React.FC<{
@@ -385,6 +399,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onUpdateSettings,
   onTrashNote,
   onToggleLock,
+  prevNoteId,
+  nextNoteId,
+  onNavigateNote,
+  onOpenSearch,
 }) => {
   const computeInitialMode = (n: NoteDocument): 'read' | 'edit' => {
     if (initialMode) return initialMode;
@@ -424,6 +442,77 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [uploadError, setUploadError] = useState('');
 
   const { bottomOffset, keyboardOpen } = useKeyboardOffset();
+
+  const readingGesturesCfg = settings.readingGestures ?? DEFAULT_READING_GESTURES;
+  const scrollAnimCfg = settings.scrollAnimation ?? DEFAULT_SCROLL_ANIMATION;
+  const anyOverlayOpen =
+    Boolean(lightboxBlockId) ||
+    Boolean(boxPopup) ||
+    templatesOpen ||
+    widgetsOpen ||
+    manageWidgetsOpen ||
+    folderModalOpen ||
+    tagModalOpen ||
+    wallFxOpen ||
+    moreMenuOpen ||
+    snapshotsOpen ||
+    Boolean(pendingApprovalAddon);
+
+  const handleReadingGestureAction = useCallback(
+    (action: ReadingGestureActionId) => {
+      switch (action) {
+        case 'nextNote':
+          if (nextNoteId && onNavigateNote) onNavigateNote(nextNoteId, 'read');
+          break;
+        case 'prevNote':
+          if (prevNoteId && onNavigateNote) onNavigateNote(prevNoteId, 'read');
+          break;
+        case 'enterEdit':
+          setMode('edit');
+          break;
+        case 'goHome':
+          onBack();
+          break;
+        case 'openAppearance':
+          setReaderTypoOpen((v) => !v);
+          break;
+        case 'toggleImmersive':
+          setFocusMode((v) => !v);
+          break;
+        case 'openSearch':
+          if (onOpenSearch) onOpenSearch();
+          else onBack();
+          break;
+        default:
+          break;
+      }
+    },
+    [nextNoteId, onBack, onNavigateNote, onOpenSearch, prevNoteId],
+  );
+
+  const canRunReadingGesture = useCallback(
+    (action: ReadingGestureActionId) => {
+      if (action === 'nextNote') return Boolean(nextNoteId && onNavigateNote);
+      if (action === 'prevNote') return Boolean(prevNoteId && onNavigateNote);
+      if (action === 'none') return false;
+      return true;
+    },
+    [nextNoteId, onNavigateNote, prevNoteId],
+  );
+
+  const readingGestures = useReadingGestures({
+    enabled: mode === 'read' && !anyOverlayOpen,
+    config: readingGesturesCfg,
+    canExecute: canRunReadingGesture,
+    onAction: handleReadingGestureAction,
+  });
+
+  useScrollMotion({
+    style: scrollAnimCfg.style,
+    repeat: scrollAnimCfg.repeat,
+    performanceMode: Boolean(settings.performanceMode),
+    refreshKey: `${history.present.id}-${mode}-${history.present.layoutMode ?? 'flow'}-${history.present.blocks.length}`,
+  });
 
   useEffect(() => {
     if (settings.toolbarEditor.compressed !== undefined) {
@@ -1255,6 +1344,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   return (
     <div
       className="relative min-h-[100dvh]"
+      {...readingGestures.gestureHandlers}
       onFocusCapture={(e) => {
         const el = e.target;
         if (
@@ -1265,6 +1355,38 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         }
       }}
     >
+      <ScrollProgressBar enabled={Boolean(scrollAnimCfg.progressBar)} />
+
+      {/* Live Reading Gesture HUD */}
+      {mode === 'read' && readingGestures.hud && (
+        <div
+          aria-live="polite"
+          className={`nx-gesture-hud pointer-events-none fixed left-1/2 top-20 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-lg backdrop-blur-md ${
+            readingGestures.hud.ready
+              ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+              : 'border-[var(--nx-border)] bg-[var(--nx-surface)]/92 text-[var(--nx-text)]'
+          }`}
+        >
+          {readingGestures.hud.kind === 'swipeRight' && (
+            <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          <span className="whitespace-nowrap">{readingGestures.hud.label}</span>
+          {readingGestures.hud.kind === 'swipeLeft' && (
+            <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+        </div>
+      )}
+
+      {/* Brief Gesture Feedback Toast */}
+      {mode === 'read' && !readingGestures.hud && readingGestures.flashMsg && (
+        <div
+          aria-live="polite"
+          className="nx-gesture-hud pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-3.5 py-1.5 text-xs font-medium text-[var(--nx-text)] shadow-md backdrop-blur-md"
+        >
+          {readingGestures.flashMsg}
+        </div>
+      )}
+
       {/* Per-note Wallpaper, Visual Effects & Top-Layer Animation */}
       {(wallpaperUrl || note.wallpaperEffects?.animation) && (
         <WallpaperBackdrop
@@ -1280,6 +1402,17 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       )}
 
       <div
+        style={
+          readingGestures.dragOffsetX !== 0
+            ? {
+                transform: `translate3d(${readingGestures.dragOffsetX}px, 0, 0)`,
+                transition: 'none',
+              }
+            : {
+                transform: 'translate3d(0, 0, 0)',
+                transition: 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }
+        }
         className={`nx-view-enter relative z-10 mx-auto w-full ${
           isFixedMode
             ? `flex min-h-[100dvh] flex-col px-2.5 pt-2 sm:px-4 ${
@@ -2509,7 +2642,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     onMouseEnter={() => {
                       if (focusMode) setActiveBlockId(block.id);
                     }}
-                    className={`group relative transition-opacity duration-200 ${
+                    className={`nx-scroll-item group relative transition-opacity duration-200 ${
                       focusMode && activeBlockId && activeBlockId !== block.id
                         ? 'opacity-45 hover:opacity-100 focus-within:opacity-100'
                         : ''

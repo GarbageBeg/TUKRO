@@ -27,6 +27,8 @@ import {
   DEFAULT_NOTE_TEMPLATES,
   DEFAULT_POSTER_TEMPLATES,
   DEFAULT_READER_TYPOGRAPHY,
+  DEFAULT_READING_GESTURES,
+  DEFAULT_SCROLL_ANIMATION,
   DEFAULT_SETTINGS,
   DEFAULT_THEMES,
 } from './defaults';
@@ -211,6 +213,16 @@ export async function ensureDbReady(): Promise<AppSettings> {
         const allHomeIds = Object.keys(HOME_TOOLBAR_META) as HomeToolbarItemId[];
         const validOrder = merged.order.filter((id) => allHomeIds.includes(id));
         const missing = allHomeIds.filter((id) => !validOrder.includes(id));
+        const nextOrder = [...validOrder];
+        for (const mid of missing) {
+          if (mid === 'filters') {
+            const searchIdx = nextOrder.indexOf('search');
+            if (searchIdx >= 0) nextOrder.splice(searchIdx + 1, 0, 'filters');
+            else nextOrder.push('filters');
+          } else {
+            nextOrder.push(mid);
+          }
+        }
         const mergedHidden = Array.from(
           new Set([
             ...merged.hidden.filter((id) => allHomeIds.includes(id)),
@@ -222,7 +234,7 @@ export async function ensureDbReady(): Promise<AppSettings> {
         );
         return {
           ...merged,
-          order: [...validOrder, ...missing],
+          order: nextOrder,
           hidden: mergedHidden,
           rows: merged.rows ?? 1,
           columns: merged.columns ?? 'auto',
@@ -257,6 +269,27 @@ export async function ensureDbReady(): Promise<AppSettings> {
         : DEFAULT_SETTINGS.wallpaperEffects,
       quotes: { ...DEFAULT_SETTINGS.quotes, ...existingSettings.quotes },
       animation: { ...DEFAULT_SETTINGS.animation, ...existingSettings.animation },
+      scrollAnimation: existingSettings.scrollAnimation
+        ? { ...DEFAULT_SCROLL_ANIMATION, ...existingSettings.scrollAnimation }
+        : DEFAULT_SCROLL_ANIMATION,
+      readingGestures: existingSettings.readingGestures
+        ? {
+            ...DEFAULT_READING_GESTURES,
+            ...existingSettings.readingGestures,
+            swipeLeft: {
+              ...DEFAULT_READING_GESTURES.swipeLeft,
+              ...existingSettings.readingGestures.swipeLeft,
+            },
+            swipeRight: {
+              ...DEFAULT_READING_GESTURES.swipeRight,
+              ...existingSettings.readingGestures.swipeRight,
+            },
+            pinch: {
+              ...DEFAULT_READING_GESTURES.pinch,
+              ...existingSettings.readingGestures.pinch,
+            },
+          }
+        : DEFAULT_READING_GESTURES,
       performanceMode: existingSettings.performanceMode ?? DEFAULT_SETTINGS.performanceMode,
       keepKeyboardOpen: existingSettings.keepKeyboardOpen ?? DEFAULT_SETTINGS.keepKeyboardOpen,
       hapticsEnabled: existingSettings.hapticsEnabled ?? DEFAULT_SETTINGS.hapticsEnabled,

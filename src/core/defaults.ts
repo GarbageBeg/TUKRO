@@ -8,6 +8,8 @@ import type {
   AppSettings,
   PosterTemplate,
   QuoteItem,
+  ReadingGesturesConfig,
+  ScrollAnimationConfig,
   ThemeDefinition,
 } from '../types/settings';
 import { DEFAULT_WALLPAPER_EFFECTS } from './wallpaperEffects';
@@ -178,6 +180,23 @@ export const DEFAULT_READER_TYPOGRAPHY: ReaderTypographyConfig = {
   letterSpacing: 0,
   pageWidth: 'balanced',
   fontOverride: 'theme',
+};
+
+export const DEFAULT_READING_GESTURES: ReadingGesturesConfig = {
+  enabled: true,
+  swipeLeft: { enabled: true, action: 'nextNote' },
+  swipeRight: { enabled: true, action: 'prevNote' },
+  pinch: { enabled: true, action: 'enterEdit' },
+  sensitivity: 1,
+  showHints: true,
+};
+
+export const DEFAULT_SCROLL_ANIMATION: ScrollAnimationConfig = {
+  style: 'fade-rise',
+  intensity: 1,
+  repeat: false,
+  smoothScroll: true,
+  progressBar: true,
 };
 
 export const DEFAULT_BOX_PRESETS: BoxStylePreset[] = [
@@ -364,6 +383,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
       'daily',
       'viewToggle',
       'search',
+      'filters',
       'quickCapture',
       'templates',
       'trash',
@@ -427,6 +447,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     staggerCards: true,
     interactiveMotion: true,
   },
+  scrollAnimation: DEFAULT_SCROLL_ANIMATION,
+  readingGestures: DEFAULT_READING_GESTURES,
   editorFont: 'system-sans',
   editorFontSize: 16,
   immersiveMode: true,

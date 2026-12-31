@@ -243,9 +243,19 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   useEffect(() => {
     const el = inlineTextareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(el.scrollHeight, 36)}px`;
-  }, [block.text, adaptedFontSize, adaptedPanelShare, block.panelSide, inGrid]);
+    const syncHeight = () => {
+      el.style.height = 'auto';
+      el.style.height = `${Math.max(el.scrollHeight, 44)}px`;
+    };
+    syncHeight();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      syncHeight();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [block.text, block.title, adaptedFontSize, adaptedPanelShare, block.panelSide, inGrid, autoAdapt]);
 
   const longPress = useLongPress({
     enabled: !readOnly && !studioOpen,
@@ -495,7 +505,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
       <div
         ref={imageFrameRef}
         className={`relative flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center overflow-hidden ${
-          isVerticalSplit ? 'min-h-[100px]' : 'min-h-[120px]'
+          isVerticalSplit ? (autoAdapt ? 'min-h-[140px]' : 'min-h-[100px]') : 'min-h-[140px]'
         } ${tightPadding ? 'p-0' : inGrid && !forceStage ? 'p-1.5 sm:p-2' : 'p-3'}`}
         style={{ backgroundColor: block.backgroundColor }}
       >
@@ -588,8 +598,8 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
     const sidePanel = (
       <div
-        className={`relative flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden transition-[flex-basis,max-height] duration-150 ease-out ${
-          useAutoVerticalPanel ? (inGrid && !forceStage ? 'max-h-[72%]' : 'max-h-[78%]') : ''
+        className={`relative flex min-h-0 min-w-0 shrink-0 flex-col transition-[flex-basis] duration-150 ease-out ${
+          autoAdapt && !forceStage ? 'overflow-visible' : 'overflow-hidden'
         }`}
         style={{
           backgroundColor: block.panelBackgroundColor,
@@ -611,11 +621,13 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
           />
         )}
         <div
-          className={`relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto ${
+          className={`relative z-10 flex min-h-0 flex-1 flex-col justify-between ${
+            autoAdapt && !forceStage ? 'overflow-visible' : 'overflow-y-auto'
+          } ${
             useAutoVerticalPanel
               ? inGrid && !forceStage
-                ? 'px-3 py-2'
-                : 'px-4 py-3 sm:px-5 sm:py-4'
+                ? 'px-3 py-2.5'
+                : 'px-4 py-3.5 sm:px-5 sm:py-4'
               : inGrid && !forceStage
                 ? 'p-2.5 sm:p-3.5'
                 : 'p-4 sm:p-5'
@@ -684,7 +696,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
     );
 
     const panelFirst = block.panelSide === 'left' || block.panelSide === 'top';
-    const useMinHeight = autoAdapt && !inGrid && block.height === undefined && !forceStage;
+    const useMinHeight = autoAdapt && !forceStage;
 
     return (
       <div
