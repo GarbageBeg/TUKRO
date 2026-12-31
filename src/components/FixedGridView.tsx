@@ -45,10 +45,8 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
           row: b.grid?.row ?? 1,
           colSpan: b.grid?.colSpan ?? 1,
           rowSpan: b.grid?.rowSpan ?? 1,
-          x: b.grid?.x,
-          y: b.grid?.y,
-          width: b.grid?.width,
-          height: b.grid?.height,
+          cellRow: b.grid?.cellRow,
+          cellCol: b.grid?.cellCol,
           [field]: updatedVal,
         },
       };

@@ -106,6 +106,18 @@ export async function ensureDbReady(): Promise<AppSettings> {
       await db.posterTemplates.bulkPut(DEFAULT_POSTER_TEMPLATES);
     }
 
+    // Migrate retired Canvas ('grid') notes cleanly to Fixed Grid ('fixed')
+    const legacyCanvasNotes = await db.notes.filter((n) => n.layoutMode === 'grid').toArray();
+    if (legacyCanvasNotes.length > 0) {
+      await db.notes.bulkPut(
+        legacyCanvasNotes.map((n) => ({
+          ...n,
+          layoutMode: 'fixed',
+          fixedGrid: n.fixedGrid ?? { rows: 2, cols: 2 },
+        })),
+      );
+    }
+
     const updated: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...existingSettings,

@@ -13,16 +13,14 @@ export type PosterTextureId =
 export type PosterTextureTarget = 'both' | 'panel' | 'image';
 export type PosterTextureBlend = 'soft-light' | 'multiply' | 'overlay' | 'normal';
 
+export type ReadSortMode = 'default' | 'az' | 'type' | 'tag' | 'time';
+export type ReadSortDirection = 'asc' | 'desc';
+
 export interface BlockGridLayout {
-  col: number; // 1–12 starting column (legacy grid compatibility)
-  colSpan: number; // 2–12 column span (legacy grid compatibility)
-  row: number; // 1+ starting row (legacy grid compatibility)
-  rowSpan?: number; // optional row span in grid units
-  // Free-position X/Y snap-to-grid canvas coordinates (px)
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
+  col: number; // 1–12 legacy grid compatibility
+  colSpan: number; // 1–8 column span in Fixed Grid
+  row: number; // 1+ starting row
+  rowSpan?: number; // row span in Fixed Grid
   // Fixed Row × Column cell placement (1-indexed)
   cellRow?: number;
   cellCol?: number;
@@ -37,6 +35,8 @@ export interface TextBlock {
   id: string;
   type: 'text';
   spans: TextSpan[];
+  createdAt?: number;
+  updatedAt?: number;
   grid?: BlockGridLayout;
 }
 
@@ -50,6 +50,8 @@ export interface BoxBlock {
   borderColor: string;
   borderRadius: number;
   text: string;
+  createdAt?: number;
+  updatedAt?: number;
   grid?: BlockGridLayout;
 }
 
@@ -59,6 +61,8 @@ export interface ImageBlock {
   blobId: string;
   alt: string;
   caption?: string;
+  createdAt?: number;
+  updatedAt?: number;
   grid?: BlockGridLayout;
 }
 
@@ -70,6 +74,7 @@ export interface PosterBlock {
   tags?: string[];
   panelSide: PosterPanelSide;
   panelWidth: number; // percentage 25–60
+  autoAdaptText?: boolean; // smart height & typography fit (especially for top/bottom panels)
   height?: number; // px (180–760), optional user-resized height
   widthPct?: number; // percentage (50–100), optional user-resized width
   text: string;
@@ -90,6 +95,8 @@ export interface PosterBlock {
   textureScale?: number; // 0.5–2.5
   textureTarget?: PosterTextureTarget;
   textureBlend?: PosterTextureBlend;
+  createdAt?: number;
+  updatedAt?: number;
   grid?: BlockGridLayout;
 }
 
@@ -124,12 +131,14 @@ export interface NoteDocument {
   folderId?: string;
   tags?: string[];
   pinned?: boolean;
-  /** Layout mode for note blocks: classic vertical flow, freeform X/Y canvas, or fixed row/column grid. */
-  layoutMode?: 'flow' | 'grid' | 'fixed';
+  /** Layout mode for note blocks: classic vertical flow or fixed row/column grid ('grid' migrated to 'fixed'). */
+  layoutMode?: 'flow' | 'fixed' | 'grid';
   /** Fixed grid dimensions when layoutMode === 'fixed'. */
   fixedGrid?: FixedGridConfig;
-  /** Saved canvas zoom multiplier (0.5 to 2.0) when layoutMode === 'grid'. */
-  canvasZoom?: number;
+  /** Preferred reading-mode block auto-sort mode (non-destructive). */
+  readSortMode?: ReadSortMode;
+  /** Preferred reading-mode sort direction. */
+  readSortDir?: ReadSortDirection;
   /** Per-note extension override: true forces on, false forces off, omitted follows global toggle. */
   addonOverrides?: Record<string, boolean>;
   /** Saved drag-resized dimensions for extension widget boxes in this note. */

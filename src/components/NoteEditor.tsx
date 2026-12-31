@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import {
   ArrowDown,
+  ArrowDownUp,
   ArrowLeft,
   ArrowUp,
   Blocks,
@@ -18,7 +19,7 @@ import {
   ChevronUp,
   Folder,
   Grid3x3,
-  LayoutGrid,
+  Maximize2,
   Pencil,
   Pin,
   Rows3,
@@ -35,6 +36,8 @@ import type {
   NoteBlock,
   NoteDocument,
   PosterBlock as PosterBlockData,
+  ReadSortDirection,
+  ReadSortMode,
 } from '../types/document';
 import type {
   AddonRecord,
@@ -67,8 +70,13 @@ import {
   type HistoryState,
 } from '../core/history';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
-import { ensureCanvasLayout, normalizeFixedGridBlocks } from '../core/gridLayout';
+import {
+  normalizeFixedGridBlocks,
+  normalizeNoteLayoutMode,
+  sortBlocksForReading,
+} from '../core/gridLayout';
 import { useKeyboardOffset } from '../core/keyboard';
+import { useLongPress } from '../core/longPress';
 import { ToolbarButtonIconView } from '../core/toolbarIcons';
 import {
   normalizeWallpaperEffects,
@@ -77,7 +85,6 @@ import {
 import { BoxPopup } from './BoxPopup';
 import { FixedGridView } from './FixedGridView';
 import { FolderPickerModal, TagEditorModal } from './FolderTagModals';
-import { GridCanvas } from './GridCanvas';
 import { MarkdownView, toggleTaskCheckboxInSpans } from './MarkdownView';
 import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
@@ -218,6 +225,82 @@ const ImageBlockView: React.FC<{
         </figcaption>
       )}
     </figure>
+  );
+};
+
+const BoxCardBlock: React.FC<{
+  block: BoxBlock;
+  readOnly: boolean;
+  inGrid: boolean;
+  fontFamily: string;
+  onChangeText: (nextText: string) => void;
+  onOpenFullScreen: () => void;
+}> = ({ block, readOnly, inGrid, fontFamily, onChangeText, onOpenFullScreen }) => {
+  const longPress = useLongPress({
+    enabled: !readOnly,
+    onLongPress: onOpenFullScreen,
+  });
+
+  const hex = block.backgroundColor.replace('#', '');
+  let boxTextColor = '#1f1e1b';
+  if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    boxTextColor = luminance < 0.5 ? '#f4f4f5' : '#1f1e1b';
+  }
+
+  return (
+    <div
+      {...longPress.handlers}
+      className={`nx-item-enter min-w-0 p-3 sm:p-4 transition-transform duration-150 ${
+        inGrid ? 'flex h-full flex-col' : ''
+      } ${longPress.pressing ? 'scale-[0.985]' : ''}`}
+      style={{
+        backgroundColor: block.backgroundColor,
+        border: `1px solid ${block.borderColor}`,
+        borderRadius: block.borderRadius,
+        color: boxTextColor,
+      }}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          {block.title && <h3 className="text-sm font-semibold truncate">{block.title}</h3>}
+          {block.date && <p className="text-[11px] opacity-70 tabular-nums">{block.date}</p>}
+        </div>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={onOpenFullScreen}
+            aria-label="Edit box full screen"
+            title="Edit box full screen (or long press)"
+            className="ml-auto inline-flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium opacity-80 hover:bg-black/10 hover:opacity-100 cursor-pointer"
+          >
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            <Maximize2 className="h-3 w-3 opacity-75" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {readOnly ? (
+        <div className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed">
+          {block.text}
+        </div>
+      ) : (
+        <AdaptiveBoxTextarea
+          value={block.text}
+          placeholder="Write inside this box…"
+          ariaLabel={block.title || 'Box text'}
+          fontFamily={fontFamily}
+          onChange={onChangeText}
+        />
+      )}
+      {block.tags && block.tags.length > 0 && (
+        <p className="mt-2 text-[11px] opacity-75">
+          {block.tags.map((t) => `#${t}`).join(' · ')}
+        </p>
+      )}
+    </div>
   );
 };
 
@@ -442,10 +525,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   }, [handleRedo, handleUndo]);
 
   const updateBlock = (blockId: string, nextBlock: NoteBlock, coalesce = false) => {
+    const stamped: NoteBlock = { ...nextBlock, updatedAt: Date.now() };
     commitNote(
       (cur) => ({
         ...cur,
-        blocks: cur.blocks.map((b) => (b.id === blockId ? nextBlock : b)),
+        blocks: cur.blocks.map((b) => (b.id === blockId ? stamped : b)),
       }),
       coalesce,
     );
@@ -582,13 +666,18 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   };
 
   const handleAddText = () => {
+    const now = Date.now();
     commitNote((cur) => ({
       ...cur,
-      blocks: [...cur.blocks, { id: createId('txt'), type: 'text', spans: [{ text: '' }] }],
+      blocks: [
+        ...cur.blocks,
+        { id: createId('txt'), type: 'text', spans: [{ text: '' }], createdAt: now, updatedAt: now },
+      ],
     }));
   };
 
   const handleAddPoster = () => {
+    const now = Date.now();
     const tpl = posterTemplates[0];
     const poster: PosterBlockData = {
       id: createId('poster'),
@@ -596,6 +685,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       templateId: tpl?.id,
       panelSide: tpl?.panelSide ?? 'right',
       panelWidth: tpl?.panelWidth ?? 42,
+      autoAdaptText: tpl?.autoAdaptText ?? true,
       height: tpl?.height,
       widthPct: tpl?.widthPct,
       backgroundColor: tpl?.backgroundColor ?? activeTheme.colors.surfaceAlt,
@@ -610,29 +700,25 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       imagePositionX: tpl?.imagePositionX ?? 50,
       imagePositionY: tpl?.imagePositionY ?? 50,
       imageZoom: tpl?.imageZoom ?? 1,
+      textureId: tpl?.textureId,
+      customTextureBlobId: tpl?.customTextureBlobId,
+      textureOpacity: tpl?.textureOpacity,
+      textureScale: tpl?.textureScale,
+      textureTarget: tpl?.textureTarget,
+      textureBlend: tpl?.textureBlend,
+      createdAt: now,
+      updatedAt: now,
     };
     commitNote((cur) => ({ ...cur, blocks: [...cur.blocks, poster] }));
   };
 
-  const layoutMode = note.layoutMode ?? 'flow';
-  const isGridMode = layoutMode === 'grid';
+  const layoutMode = normalizeNoteLayoutMode(note.layoutMode);
   const isFixedMode = layoutMode === 'fixed';
 
-  const handleSelectLayoutMode = (target: 'flow' | 'grid' | 'fixed') => {
+  const handleSelectLayoutMode = (target: 'flow' | 'fixed') => {
     commitNote((cur) => {
       if (target === 'flow') {
         return { ...cur, layoutMode: 'flow' };
-      }
-      if (target === 'grid') {
-        const approxWidth =
-          typeof window !== 'undefined'
-            ? Math.max(340, Math.min(1100, window.innerWidth - 48))
-            : 640;
-        return {
-          ...cur,
-          layoutMode: 'grid',
-          blocks: ensureCanvasLayout(cur.blocks, approxWidth),
-        };
       }
       const cfg = cur.fixedGrid ?? { rows: 2, cols: 2 };
       return {
@@ -651,12 +737,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     setUploadError('');
     try {
       const record = await compressAndStoreImage(file);
+      const now = Date.now();
       const imgBlock: ImageBlock = {
         id: createId('imgb'),
         type: 'image',
         blobId: record.id,
         alt: file.name,
         caption: '',
+        createdAt: now,
+        updatedAt: now,
       };
       commitNote((cur) => ({ ...cur, blocks: [...cur.blocks, imgBlock] }));
     } catch (err) {
@@ -930,7 +1019,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
       <div
         className={`nx-view-enter relative z-10 mx-auto w-full ${
-          isGridMode || isFixedMode
+          isFixedMode
             ? `flex min-h-[100dvh] flex-col px-2.5 pt-2 sm:px-4 ${
                 mode === 'edit'
                   ? toolbarCompressed
@@ -954,7 +1043,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         {/* Sticky compact top bar */}
         <div
           className={`nx-sticky-bar nx-blur-bar flex shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] py-2 ${
-            isGridMode || isFixedMode
+            isFixedMode
               ? '-mx-2.5 px-2.5 sm:-mx-4 sm:px-4'
               : '-mx-4 px-3 sm:-mx-6 sm:px-5'
           }`}
@@ -993,7 +1082,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               )}
             </button>
 
-            {/* Flow / Canvas / Fixed Grid Layout Switcher */}
+            {/* Flow / Fixed Grid Layout Switcher */}
             <div
               className="inline-flex overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]"
               role="group"
@@ -1002,7 +1091,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               {(
                 [
                   { id: 'flow', label: 'Flow', Icon: Rows3 },
-                  { id: 'grid', label: 'Canvas', Icon: LayoutGrid },
                   { id: 'fixed', label: 'Grid', Icon: Grid3x3 },
                 ] as const
               ).map(({ id, label, Icon }) => {
@@ -1015,7 +1103,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     aria-label={`${label} layout`}
                     title={`${label} layout`}
                     onClick={() => handleSelectLayoutMode(id)}
-                    className={`nx-press inline-flex min-h-[42px] items-center gap-1 px-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                    className={`nx-press inline-flex min-h-[42px] items-center gap-1 px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
                       active
                         ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
                         : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
@@ -1554,11 +1642,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         )}
 
         {/* Note Title & Metadata */}
-        <div className={isGridMode || isFixedMode ? 'mt-2.5 shrink-0' : 'mt-6'}>
+        <div className={isFixedMode ? 'mt-2.5 shrink-0' : 'mt-6'}>
           {mode === 'read' ? (
             <h1
               className={`font-semibold tracking-tight text-[var(--nx-text)] ${
-                isGridMode || isFixedMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+                isFixedMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
               }`}
               style={{ fontFamily: 'var(--nx-font-display)' }}
             >
@@ -1572,7 +1660,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               placeholder="Untitled note"
               aria-label="Note title"
               className={`w-full border-0 bg-transparent font-semibold tracking-tight text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)]/60 outline-none ${
-                isGridMode || isFixedMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+                isFixedMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
               }`}
               style={{ fontFamily: 'var(--nx-font-display)' }}
             />
@@ -1587,17 +1675,104 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               .filter(Boolean)
               .join(' · ')}
           </p>
+
+          {/* Reading Mode Sort Bar (A-Z, Type, Tag, Time) */}
+          {mode === 'read' && (
+            <div
+              className="nx-scroll-x mt-3 flex items-center justify-between gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/90 px-2.5 py-1.5"
+              role="region"
+              aria-label="Reading sort options"
+            >
+              <div className="flex items-center gap-1">
+                <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--nx-text-muted)] whitespace-nowrap shrink-0">
+                  <ArrowDownUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sort</span>
+                </span>
+                {(
+                  [
+                    { id: 'default', label: 'Default' },
+                    { id: 'az', label: 'A–Z' },
+                    { id: 'type', label: 'Type' },
+                    { id: 'tag', label: 'Tag' },
+                    { id: 'time', label: 'Time' },
+                  ] as { id: ReadSortMode; label: string }[]
+                ).map((opt) => {
+                  const active = (note.readSortMode ?? 'default') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        commitNote(
+                          (cur) => ({
+                            ...cur,
+                            readSortMode: opt.id,
+                            readSortDir: cur.readSortDir ?? (opt.id === 'time' ? 'desc' : 'asc'),
+                          }),
+                          true,
+                        )
+                      }
+                      className={`nx-press min-h-[36px] shrink-0 rounded-md px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] shadow-sm'
+                          : 'text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(note.readSortMode ?? 'default') !== 'default' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitNote(
+                      (cur) => ({
+                        ...cur,
+                        readSortDir: (cur.readSortDir ?? 'asc') === 'asc' ? 'desc' : 'asc',
+                      }),
+                      true,
+                    )
+                  }
+                  aria-label="Toggle sort order"
+                  className="nx-press inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] whitespace-nowrap cursor-pointer"
+                >
+                  {(note.readSortDir ?? 'asc') === 'asc' ? (
+                    <>
+                      <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Asc</span>
+                    </>
+                  ) : (
+                    <>
+                      <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Desc</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Blocks Canvas (Flow, Freeform Canvas, or Fixed Row×Col Grid) */}
+        {/* Blocks Area (Flow or Fixed Row×Col Grid) */}
         <div
           className={
-            isGridMode || isFixedMode
+            isFixedMode
               ? 'mt-2.5 flex min-h-0 flex-1 flex-col'
               : 'mt-6'
           }
         >
           {(() => {
+            const readSortMode: ReadSortMode = note.readSortMode ?? 'default';
+            const readSortDir: ReadSortDirection = note.readSortDir ?? 'asc';
+            const displayedBlocks =
+              mode === 'read'
+                ? sortBlocksForReading(note.blocks, readSortMode, readSortDir)
+                : note.blocks;
+
             const renderBlockBody = (block: NoteBlock) => {
               if (block.type === 'text') {
                 return mode === 'read' ? (
@@ -1637,60 +1812,17 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               }
 
               if (block.type === 'box') {
-                const hex = block.backgroundColor.replace('#', '');
-                let boxTextColor = '#1f1e1b';
-                if (/^[0-9a-fA-F]{6}$/.test(hex)) {
-                  const r = parseInt(hex.slice(0, 2), 16);
-                  const g = parseInt(hex.slice(2, 4), 16);
-                  const b = parseInt(hex.slice(4, 6), 16);
-                  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-                  boxTextColor = luminance < 0.5 ? '#f4f4f5' : '#1f1e1b';
-                }
                 return (
-                  <div
-                    className={`nx-item-enter min-w-0 p-3 sm:p-4 ${
-                      isFixedMode ? 'flex h-full flex-col' : ''
-                    }`}
-                    style={{
-                      backgroundColor: block.backgroundColor,
-                      border: `1px solid ${block.borderColor}`,
-                      borderRadius: block.borderRadius,
-                      color: boxTextColor,
-                    }}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      {block.title && <h3 className="text-sm font-semibold">{block.title}</h3>}
-                      {mode === 'edit' && (
-                        <button
-                          type="button"
-                          onClick={() => setBoxPopup({ mode: 'edit', block })}
-                          className="ml-auto shrink-0 min-h-[44px] rounded-md px-3 py-2 text-xs font-medium opacity-85 hover:bg-black/10 cursor-pointer"
-                        >
-                          Edit style
-                        </button>
-                      )}
-                    </div>
-                    {mode === 'read' ? (
-                      <div className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed">
-                        {block.text}
-                      </div>
-                    ) : (
-                      <AdaptiveBoxTextarea
-                        value={block.text}
-                        placeholder="Write inside this box…"
-                        ariaLabel={block.title || 'Box text'}
-                        fontFamily={editorFontStack}
-                        onChange={(nextText) =>
-                          updateBlock(block.id, { ...block, text: nextText }, true)
-                        }
-                      />
-                    )}
-                    {block.tags && block.tags.length > 0 && (
-                      <p className="mt-2 text-[11px] opacity-75">
-                        {block.tags.map((t) => `#${t}`).join(' · ')}
-                      </p>
-                    )}
-                  </div>
+                  <BoxCardBlock
+                    block={block}
+                    readOnly={mode === 'read'}
+                    inGrid={isFixedMode}
+                    fontFamily={editorFontStack}
+                    onChangeText={(nextText) =>
+                      updateBlock(block.id, { ...block, text: nextText }, true)
+                    }
+                    onOpenFullScreen={() => setBoxPopup({ mode: 'edit', block })}
+                  />
                 );
               }
 
@@ -1718,7 +1850,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     customFonts={customFonts}
                     allTags={allTags}
                     readOnly={mode === 'read'}
-                    inGrid={isGridMode || isFixedMode}
+                    inGrid={isFixedMode}
                     onChange={(updated) => updateBlock(block.id, updated, true)}
                     onSaveTemplate={onSavePosterTemplate}
                     onDeleteTemplate={onDeletePosterTemplate}
@@ -1727,28 +1859,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               );
             };
 
-            if (isGridMode) {
-              return (
-                <GridCanvas
-                  blocks={note.blocks}
-                  readOnly={mode === 'read'}
-                  initialZoom={note.canvasZoom}
-                  onZoomChange={(zoom) =>
-                    commitNote((cur) => ({ ...cur, canvasZoom: zoom }), true)
-                  }
-                  onLayoutChange={(nextBlocks) =>
-                    commitNote((cur) => ({ ...cur, blocks: nextBlocks }), false)
-                  }
-                  onDeleteBlock={deleteBlock}
-                  renderBlock={(block) => renderBlockBody(block)}
-                />
-              );
-            }
-
             if (isFixedMode) {
               return (
                 <FixedGridView
-                  blocks={note.blocks}
+                  blocks={displayedBlocks}
                   config={note.fixedGrid ?? { rows: 2, cols: 2 }}
                   readOnly={mode === 'read'}
                   onConfigChange={(nextCfg) =>
@@ -1778,7 +1892,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
             return (
               <div className="space-y-5">
-                {note.blocks.map((block, index) => (
+                {displayedBlocks.map((block, index) => (
                   <div key={block.id} className="group relative">
                     {mode === 'edit' && (
                       <div className="mb-1 flex items-center justify-end gap-1 opacity-80">
@@ -1834,7 +1948,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           onChange={handleWallpaperFile}
         />
 
-        {/* Modals */}
+        {/* Full-Screen Box Studio */}
         {boxPopup && (
           <BoxPopup
             initial={boxPopup.block}

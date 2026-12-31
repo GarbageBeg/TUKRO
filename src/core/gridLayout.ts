@@ -1,102 +1,4 @@
-import type { BlockGridLayout, NoteBlock } from '../types/document';
-
-export const GRID_COLUMNS = 12;
-export const GRID_MIN_COL_SPAN = 2;
-export const GRID_ROW_UNIT_PX = 88;
-export const GRID_GAP_PX = 16;
-
-// Free-position X/Y snap-to-grid canvas constants
-export const CANVAS_SNAP_PX = 20;
-export const CANVAS_MIN_WIDTH_PX = 180;
-export const CANVAS_MAX_WIDTH_PX = 1200;
-
-export function snapPx(value: number, enabled: boolean, step = CANVAS_SNAP_PX): number {
-  if (!enabled) return Math.round(value);
-  return Math.round(value / step) * step;
-}
-
-export function getDefaultCanvasWidth(block: NoteBlock, boardWidth: number): number {
-  const safeBoard = Math.max(300, boardWidth - 24);
-  if (block.type === 'poster') {
-    return Math.min(safeBoard, safeBoard < 520 ? safeBoard : Math.max(340, Math.round(safeBoard * 0.48)));
-  }
-  if (block.type === 'box' || block.type === 'image') {
-    return Math.min(safeBoard, safeBoard < 520 ? safeBoard : Math.max(260, Math.round(safeBoard * 0.46)));
-  }
-  return Math.min(safeBoard, Math.round(safeBoard));
-}
-
-function estimateBlockHeight(block: NoteBlock): number {
-  if (block.grid?.height && block.grid.height > 40) return block.grid.height;
-  if (block.type === 'poster') return (block.height ?? 280) + 64;
-  if (block.type === 'image') return 260;
-  if (block.type === 'box') return Math.max(120, Math.ceil(block.text.length / 40) * 26 + 80);
-  const textLen = block.spans.map((s) => s.text).join('').length;
-  return Math.max(92, Math.ceil(textLen / 55) * 26 + 60);
-}
-
-/**
- * Ensures every block has valid free-position X/Y coordinates and width.
- * Blocks without coordinates are arranged neatly inside `boardWidth` without overlapping.
- */
-export function ensureCanvasLayout(blocks: NoteBlock[], boardWidth: number): NoteBlock[] {
-  const pad = 12;
-  const gap = 16;
-  const usable = Math.max(300, boardWidth - pad * 2);
-  let cursorX = pad;
-  let cursorY = pad;
-  let rowHeight = 0;
-
-  return blocks.map((block) => {
-    const existing = block.grid;
-    if (
-      existing &&
-      typeof existing.x === 'number' &&
-      typeof existing.y === 'number' &&
-      typeof existing.width === 'number'
-    ) {
-      return block;
-    }
-
-    const w = snapPx(
-      Math.max(CANVAS_MIN_WIDTH_PX, existing?.width ?? getDefaultCanvasWidth(block, boardWidth)),
-      true,
-    );
-    const estH = estimateBlockHeight(block);
-
-    if (cursorX > pad && cursorX + w > pad + usable) {
-      cursorX = pad;
-      cursorY += rowHeight + gap;
-      rowHeight = 0;
-    }
-
-    const nextGrid: BlockGridLayout = {
-      col: existing?.col ?? 1,
-      colSpan: existing?.colSpan ?? 6,
-      row: existing?.row ?? 1,
-      rowSpan: existing?.rowSpan,
-      x: snapPx(Math.max(0, cursorX), true),
-      y: snapPx(Math.max(0, cursorY), true),
-      width: w,
-      height: existing?.height,
-    };
-
-    cursorX += w + gap;
-    rowHeight = Math.max(rowHeight, estH);
-    return { ...block, grid: nextGrid };
-  });
-}
-
-/** Neatly packs all blocks left-to-right into non-overlapping snapped rows. */
-export function autoArrangeCanvas(blocks: NoteBlock[], boardWidth: number): NoteBlock[] {
-  const cleared = blocks.map((b) => ({
-    ...b,
-    grid: b.grid
-      ? { ...b.grid, x: undefined, y: undefined }
-      : undefined,
-  }));
-  return ensureCanvasLayout(cleared, boardWidth);
-}
+import type { NoteBlock, ReadSortDirection, ReadSortMode } from '../types/document';
 
 export const FIXED_GRID_PRESETS: { label: string; rows: number; cols: number }[] = [
   { label: '2×2', rows: 2, cols: 2 },
@@ -104,6 +6,12 @@ export const FIXED_GRID_PRESETS: { label: string; rows: number; cols: number }[]
   { label: '2×3', rows: 2, cols: 3 },
   { label: '4×2', rows: 4, cols: 2 },
 ];
+
+/** Normalizes any stored note layoutMode (migrating legacy 'grid' Canvas notes to Fixed Grid 'fixed'). */
+export function normalizeNoteLayoutMode(mode?: string): 'flow' | 'fixed' {
+  if (mode === 'fixed' || mode === 'grid') return 'fixed';
+  return 'flow';
+}
 
 /** Ensures each block in Fixed Grid mode has clamped colSpan / rowSpan fitting within `cols`. */
 export function normalizeFixedGridBlocks(
@@ -122,10 +30,6 @@ export function normalizeFixedGridBlocks(
       grid: {
         col: existing?.col ?? 1,
         row: existing?.row ?? 1,
-        x: existing?.x,
-        y: existing?.y,
-        width: existing?.width,
-        height: existing?.height,
         cellRow: existing?.cellRow,
         cellCol: existing?.cellCol,
         colSpan,
@@ -135,3 +39,108 @@ export function normalizeFixedGridBlocks(
   });
 }
 
+function getBlockSortLabel(block: NoteBlock): string {
+  if (block.type === 'poster') {
+    return (block.title?.trim() || block.text.trim() || 'Poster').toLowerCase();
+  }
+  if (block.type === 'box') {
+    return (block.title?.trim() || block.text.trim() || 'Box').toLowerCase();
+  }
+  if (block.type === 'image') {
+    return (block.caption?.trim() || block.alt?.trim() || 'Image').toLowerCase();
+  }
+  const plain = block.spans
+    .map((s) => s.text)
+    .join('')
+    .replace(/[#*_`~>\[\]]/g, '')
+    .trim();
+  return (plain || 'Note text').toLowerCase();
+}
+
+function getBlockTypeRank(block: NoteBlock): number {
+  switch (block.type) {
+    case 'poster':
+      return 0;
+    case 'box':
+      return 1;
+    case 'image':
+      return 2;
+    case 'text':
+      return 3;
+    default:
+      return 4;
+  }
+}
+
+function getBlockPrimaryTag(block: NoteBlock): string {
+  if ((block.type === 'box' || block.type === 'poster') && block.tags && block.tags.length > 0) {
+    return block.tags.map((t) => t.toLowerCase()).sort()[0] ?? '';
+  }
+  return '';
+}
+
+function getBlockSortTime(block: NoteBlock, fallbackIndex: number): number {
+  if (typeof block.updatedAt === 'number' && block.updatedAt > 0) return block.updatedAt;
+  if (typeof block.createdAt === 'number' && block.createdAt > 0) return block.createdAt;
+  if (block.type === 'box' && block.date) {
+    const parsed = Date.parse(block.date);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return fallbackIndex;
+}
+
+/**
+ * Non-destructive sorter for Reading mode across Grid cells, Posters, Boxes, and Text blocks.
+ */
+export function sortBlocksForReading(
+  blocks: NoteBlock[],
+  mode: ReadSortMode = 'default',
+  direction: ReadSortDirection = 'asc',
+): NoteBlock[] {
+  if (mode === 'default' || blocks.length <= 1) {
+    return blocks;
+  }
+
+  const dir = direction === 'desc' ? -1 : 1;
+  const indexed = blocks.map((block, index) => ({ block, index }));
+
+  indexed.sort((a, b) => {
+    let cmp = 0;
+
+    if (mode === 'az') {
+      cmp = getBlockSortLabel(a.block).localeCompare(getBlockSortLabel(b.block), undefined, {
+        sensitivity: 'base',
+        numeric: true,
+      });
+    } else if (mode === 'type') {
+      cmp = getBlockTypeRank(a.block) - getBlockTypeRank(b.block);
+      if (cmp === 0) {
+        cmp = getBlockSortLabel(a.block).localeCompare(getBlockSortLabel(b.block), undefined, {
+          sensitivity: 'base',
+          numeric: true,
+        });
+      }
+    } else if (mode === 'tag') {
+      const tagA = getBlockPrimaryTag(a.block);
+      const tagB = getBlockPrimaryTag(b.block);
+      if (tagA && !tagB) return -1;
+      if (!tagA && tagB) return 1;
+      if (tagA && tagB) {
+        cmp = tagA.localeCompare(tagB, undefined, { sensitivity: 'base', numeric: true });
+      }
+      if (cmp === 0) {
+        cmp = getBlockSortLabel(a.block).localeCompare(getBlockSortLabel(b.block), undefined, {
+          sensitivity: 'base',
+          numeric: true,
+        });
+      }
+    } else if (mode === 'time') {
+      cmp = getBlockSortTime(a.block, a.index) - getBlockSortTime(b.block, b.index);
+    }
+
+    if (cmp !== 0) return cmp * dir;
+    return a.index - b.index;
+  });
+
+  return indexed.map((item) => item.block);
+}

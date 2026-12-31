@@ -268,6 +268,7 @@ export interface PosterTemplate {
   addonId?: string;
   panelSide: import('./document').PosterPanelSide;
   panelWidth: number;
+  autoAdaptText?: boolean;
   height?: number;
   widthPct?: number;
   backgroundColor: string;

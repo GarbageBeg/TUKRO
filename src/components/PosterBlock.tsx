@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -6,14 +6,20 @@ import {
   ArrowUp,
   BookmarkPlus,
   Check,
+  Image as ImageIcon,
   ImagePlus,
   Layers,
+  LayoutPanelTop,
+  Maximize2,
   Move,
+  Palette,
+  Pencil,
   Plus,
   RotateCcw,
-  SlidersHorizontal,
+  Sparkles,
   Tag,
   Trash2,
+  Type,
   Upload,
   X,
 } from 'lucide-react';
@@ -29,6 +35,7 @@ import { useBackHandler } from '../core/backStack';
 import { resolveFontStack, SYSTEM_FONTS } from '../core/constants';
 import { createId } from '../core/dates';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
+import { useLongPress } from '../core/longPress';
 import { buildPosterTextureStyle, POSTER_TEXTURES } from '../core/textures';
 import { ResizableBox } from './ResizableBox';
 
@@ -48,6 +55,8 @@ interface PosterBlockProps {
   onDeleteTemplate?: (templateId: string) => Promise<void>;
 }
 
+type PosterStudioTab = 'content' | 'layout' | 'style' | 'media' | 'texture' | 'tags';
+
 const DEFAULT_POSTER_HEIGHT = 280;
 
 const IMAGE_FIT_OPTIONS: Array<{ id: PosterImageFit; label: string }> = [
@@ -58,8 +67,49 @@ const IMAGE_FIT_OPTIONS: Array<{ id: PosterImageFit; label: string }> = [
   { id: 'crop', label: 'Crop' },
 ];
 
+const POSTER_COLOR_PALETTES: Array<{
+  name: string;
+  bg: string;
+  panelBg: string;
+  border: string;
+  text: string;
+}> = [
+  { name: 'Editorial Cream', bg: '#f1ece2', panelBg: '#fbf8f2', border: '#d8cfbe', text: '#24201b' },
+  { name: 'Midnight Gold', bg: '#141821', panelBg: '#1c222e', border: '#353e4f', text: '#f4efe6' },
+  { name: 'Sage Linen', bg: '#e3ece6', panelBg: '#f4f8f5', border: '#bdd0c3', text: '#1d2d24' },
+  { name: 'Terracotta Ink', bg: '#f3e5dd', panelBg: '#fbf4ef', border: '#dfc2b2', text: '#3a221a' },
+  { name: 'Slate Blueprint', bg: '#182436', panelBg: '#1e2e45', border: '#385073', text: '#e7f0fc' },
+  { name: 'Gallery Crisp', bg: '#f4f5f7', panelBg: '#ffffff', border: '#dcdfe6', text: '#18191c' },
+];
+
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
+}
+
+function computeAdaptedTextSize(
+  baseSize: number,
+  text: string,
+  panelSide: PosterPanelSide,
+  inGrid: boolean,
+  autoAdapt: boolean,
+): number {
+  if (!autoAdapt) return baseSize;
+  const len = text.trim().length;
+  const lines = text.split('\n').length;
+  let scale = 1;
+
+  if (inGrid) {
+    scale *= 0.9;
+  }
+  if (panelSide === 'top' || panelSide === 'bottom') {
+    if (len > 220 || lines > 6) scale *= 0.82;
+    else if (len > 120 || lines > 3) scale *= 0.9;
+  } else {
+    if (len > 260 || lines > 8) scale *= 0.84;
+    else if (len > 160 || lines > 5) scale *= 0.92;
+  }
+
+  return clamp(Math.round(baseSize * scale), 12, baseSize);
 }
 
 export const PosterBlock: React.FC<PosterBlockProps> = ({
@@ -73,7 +123,8 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   onSaveTemplate,
   onDeleteTemplate,
 }) => {
-  const [controlsOpen, setControlsOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState<PosterStudioTab>('content');
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [tagDraft, setTagDraft] = useState('');
@@ -84,7 +135,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   const [error, setError] = useState('');
   const [panning, setPanning] = useState(false);
 
-  useBackHandler(!readOnly && controlsOpen, () => setControlsOpen(false));
+  useBackHandler(!readOnly && studioOpen, () => setStudioOpen(false));
   useBackHandler(!readOnly && saveModalOpen, () => setSaveModalOpen(false));
 
   const fileRef = useRef<HTMLInputElement>(null);
@@ -103,6 +154,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   const customTextureUrl = useMediaBlobUrl(block.customTextureBlobId);
 
   const fontStack = resolveFontStack(block.font, customFonts);
+  const autoAdapt = block.autoAdaptText ?? true;
   const posterHeight = block.height ?? DEFAULT_POSTER_HEIGHT;
   const posterWidthPct = inGrid ? 100 : (block.widthPct ?? 100);
   const isCustomSized =
@@ -116,18 +168,43 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
   const customTemplates = templates.filter((t) => !t.builtIn && !t.addonId);
   const posterTags = block.tags ?? [];
-  const tagSuggestions = allTags.filter((t) => !posterTags.includes(t)).slice(0, 8);
+  const tagSuggestions = allTags.filter((t) => !posterTags.includes(t)).slice(0, 10);
+
+  const adaptedFontSize = useMemo(
+    () =>
+      computeAdaptedTextSize(
+        block.textSize,
+        `${block.title ? `${block.title}\n` : ''}${block.text}`,
+        block.panelSide,
+        inGrid,
+        autoAdapt,
+      ),
+    [autoAdapt, block.panelSide, block.text, block.textSize, block.title, inGrid],
+  );
+
+  const longPress = useLongPress({
+    enabled: !readOnly && !studioOpen,
+    onLongPress: () => setStudioOpen(true),
+  });
+
+  const patchBlock = (patch: Partial<PosterBlockData>) => {
+    onChange({
+      ...block,
+      ...patch,
+      updatedAt: Date.now(),
+    });
+  };
 
   const addPosterTag = (raw: string) => {
     const clean = raw.trim().toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-');
     if (!clean || posterTags.includes(clean)) return;
-    onChange({ ...block, tags: [...posterTags, clean] });
+    patchBlock({ tags: [...posterTags, clean] });
     setTagDraft('');
   };
 
   const removePosterTag = (tag: string) => {
     const next = posterTags.filter((t) => t !== tag);
-    onChange({ ...block, tags: next.length > 0 ? next : undefined });
+    patchBlock({ tags: next.length > 0 ? next : undefined });
   };
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -139,7 +216,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
     setError('');
     try {
       const stored = await compressAndStoreImage(file);
-      onChange({ ...block, imageBlobId: stored.id });
+      patchBlock({ imageBlobId: stored.id });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not import image.');
     } finally {
@@ -159,8 +236,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
         maxHeight: 640,
         quality: 0.85,
       });
-      onChange({
-        ...block,
+      patchBlock({
         textureId: 'custom',
         customTextureBlobId: stored.id,
         textureOpacity: block.textureOpacity ?? 34,
@@ -175,11 +251,11 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
   const applyTemplate = (tpl: PosterTemplate) => {
     if (readOnly) return;
-    onChange({
-      ...block,
+    patchBlock({
       templateId: tpl.id,
       panelSide: tpl.panelSide,
       panelWidth: tpl.panelWidth,
+      autoAdaptText: tpl.autoAdaptText ?? block.autoAdaptText ?? true,
       height: tpl.height ?? block.height,
       widthPct: tpl.widthPct ?? block.widthPct,
       backgroundColor: tpl.backgroundColor,
@@ -226,6 +302,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
         builtIn: false,
         panelSide: block.panelSide,
         panelWidth: block.panelWidth,
+        autoAdaptText: autoAdapt,
         height: block.height,
         widthPct: block.widthPct,
         backgroundColor: block.backgroundColor,
@@ -251,7 +328,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
         includeImage && Boolean(block.imageBlobId),
         block.imageBlobId,
       );
-      onChange({ ...block, templateId: tpl.id });
+      patchBlock({ templateId: tpl.id });
       setTemplateMsg({ kind: 'ok', text: `Saved “${cleanName}” to your templates.` });
       window.setTimeout(() => {
         setSaveModalOpen(false);
@@ -300,8 +377,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
       0,
       100,
     );
-    onChange({
-      ...block,
+    patchBlock({
       imageFit: 'crop',
       imagePositionX: nextX,
       imagePositionY: nextY,
@@ -334,9 +410,11 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
     };
   };
 
-  const renderPosterCard = (liveHeight: number) => {
+  const renderPosterCard = (liveHeight: number, forceStage = false) => {
     const isVerticalSplit = block.panelSide === 'top' || block.panelSide === 'bottom';
     const tightPadding = imageFit === 'cover' || imageFit === 'fill' || imageFit === 'crop';
+    const useAutoVerticalPanel = isVerticalSplit && autoAdapt;
+
     const textureInput = {
       textureId: block.textureId,
       customTextureUrl,
@@ -352,8 +430,8 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
       <div
         ref={imageFrameRef}
         className={`relative flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center overflow-hidden ${
-          isVerticalSplit ? 'min-h-[80px]' : 'min-h-[110px]'
-        } ${tightPadding ? 'p-0' : inGrid ? 'p-1.5 sm:p-2' : 'p-3'}`}
+          isVerticalSplit ? 'min-h-[100px]' : 'min-h-[120px]'
+        } ${tightPadding ? 'p-0' : inGrid && !forceStage ? 'p-1.5 sm:p-2' : 'p-3'}`}
         style={{ backgroundColor: block.backgroundColor }}
       >
         {imageUrl ? (
@@ -387,19 +465,19 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
               </div>
             )}
             {!readOnly && (
-              <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
+              <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="min-h-[44px] rounded-md bg-black/65 px-3 py-2 text-xs font-medium text-white hover:bg-black/80 cursor-pointer"
+                  className="min-h-[38px] rounded-md bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80 cursor-pointer"
                 >
                   Replace
                 </button>
                 <button
                   type="button"
-                  onClick={() => onChange({ ...block, imageBlobId: undefined })}
+                  onClick={() => patchBlock({ imageBlobId: undefined })}
                   aria-label="Remove poster image"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md bg-black/65 text-white hover:bg-black/80 cursor-pointer"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-md bg-black/65 text-white hover:bg-black/80 cursor-pointer"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -418,7 +496,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
             type="button"
             onClick={() => fileRef.current?.click()}
             className={`flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed text-center transition hover:opacity-90 cursor-pointer ${
-              inGrid ? 'm-2 px-3 py-4' : 'm-3 px-6 py-8'
+              inGrid && !forceStage ? 'm-2 px-3 py-4' : 'm-3 px-6 py-7'
             }`}
             style={{
               borderColor: block.borderColor,
@@ -433,15 +511,6 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
             <span className="text-xs opacity-75">Compressed and stored locally</span>
           </button>
         )}
-        {!readOnly && (
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={handleImagePick}
-          />
-        )}
         {imageTextureStyle && (
           <div
             aria-hidden="true"
@@ -454,11 +523,13 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
     const sidePanel = (
       <div
-        className="relative flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden"
+        className={`relative flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden ${
+          useAutoVerticalPanel ? 'max-h-[58%]' : ''
+        }`}
         style={{
           backgroundColor: block.panelBackgroundColor,
           color: block.textColor,
-          flexBasis: `${block.panelWidth}%`,
+          flexBasis: useAutoVerticalPanel ? 'auto' : `${block.panelWidth}%`,
           borderLeft: block.panelSide === 'right' ? `1px solid ${block.borderColor}` : 'none',
           borderRight: block.panelSide === 'left' ? `1px solid ${block.borderColor}` : 'none',
           borderTop: block.panelSide === 'bottom' ? `1px solid ${block.borderColor}` : 'none',
@@ -474,35 +545,57 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
         )}
         <div
           className={`relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto ${
-            inGrid ? 'p-2.5 sm:p-3.5' : 'p-4 sm:p-5'
+            useAutoVerticalPanel
+              ? inGrid && !forceStage
+                ? 'px-3 py-2.5'
+                : 'px-4 py-3.5 sm:px-5 sm:py-4'
+              : inGrid && !forceStage
+                ? 'p-2.5 sm:p-3.5'
+                : 'p-4 sm:p-5'
           }`}
         >
-          {readOnly ? (
-            <div
-              className="w-full flex-1 whitespace-pre-wrap break-words leading-relaxed"
-              style={{
-                fontFamily: fontStack,
-                fontSize: block.textSize,
-                color: block.textColor,
-              }}
-            >
-              {block.text}
-            </div>
-          ) : (
-            <textarea
-              value={block.text}
-              onChange={(e) => onChange({ ...block, text: e.target.value })}
-              placeholder="Write poster text…"
-              rows={isVerticalSplit ? 2 : 4}
-              aria-label="Poster text"
-              className="h-full w-full flex-1 resize-none border-0 bg-transparent outline-none focus:outline-none leading-relaxed"
-              style={{
-                fontFamily: fontStack,
-                fontSize: block.textSize,
-                color: block.textColor,
-              }}
-            />
-          )}
+          <div className="min-w-0 flex-1 flex flex-col">
+            {block.title && (
+              <div
+                className="mb-1 font-semibold leading-snug tracking-tight"
+                style={{
+                  fontFamily: fontStack,
+                  fontSize: Math.max(13, Math.round(adaptedFontSize * 1.08)),
+                  color: block.textColor,
+                }}
+              >
+                {block.title}
+              </div>
+            )}
+
+            {readOnly || forceStage ? (
+              <div
+                className="w-full flex-1 whitespace-pre-wrap break-words leading-relaxed"
+                style={{
+                  fontFamily: fontStack,
+                  fontSize: adaptedFontSize,
+                  color: block.textColor,
+                }}
+              >
+                {block.text}
+              </div>
+            ) : (
+              <textarea
+                value={block.text}
+                onChange={(e) => patchBlock({ text: e.target.value })}
+                placeholder="Write poster text…"
+                rows={useAutoVerticalPanel ? Math.min(5, Math.max(1, block.text.split('\n').length)) : 4}
+                aria-label="Poster text"
+                className="w-full flex-1 resize-none border-0 bg-transparent outline-none focus:outline-none leading-relaxed"
+                style={{
+                  fontFamily: fontStack,
+                  fontSize: adaptedFontSize,
+                  color: block.textColor,
+                }}
+              />
+            )}
+          </div>
+
           {posterTags.length > 0 && (
             <div
               className="mt-2 pt-2 text-[11px] opacity-75"
@@ -519,6 +612,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
     );
 
     const panelFirst = block.panelSide === 'left' || block.panelSide === 'top';
+    const useMinHeight = useAutoVerticalPanel && !inGrid && block.height === undefined && !forceStage;
 
     return (
       <div
@@ -531,7 +625,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
               ? 'flex flex-col items-stretch'
               : 'flex flex-col sm:flex-row sm:items-stretch'
           }
-          style={{ height: liveHeight }}
+          style={useMinHeight ? { minHeight: liveHeight } : { height: liveHeight }}
         >
           {panelFirst ? (
             <>
@@ -550,7 +644,32 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   };
 
   return (
-    <div className="nx-item-enter space-y-2">
+    <div
+      className={`nx-item-enter space-y-2 transition-transform duration-150 ${
+        longPress.pressing ? 'scale-[0.985]' : ''
+      }`}
+      {...longPress.handlers}
+    >
+      {/* Hidden file inputs */}
+      {!readOnly && (
+        <>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={handleImagePick}
+          />
+          <input
+            ref={textureFileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={handleCustomTexturePick}
+          />
+        </>
+      )}
+
       <ResizableBox
         height={posterHeight}
         widthPct={posterWidthPct}
@@ -561,21 +680,20 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
         resizable={!readOnly}
         showReset={!readOnly && isCustomSized}
         onResizeCommit={({ height, widthPct }) =>
-          onChange({
-            ...block,
+          patchBlock({
             height,
             widthPct: inGrid ? block.widthPct : widthPct,
           })
         }
-        onReset={() => onChange({ ...block, height: undefined, widthPct: undefined })}
+        onReset={() => patchBlock({ height: undefined, widthPct: undefined })}
       >
         {({ height }) => renderPosterCard(height)}
       </ResizableBox>
 
-      {/* Editing action bar (completely hidden in Reading mode) */}
+      {/* Compact Inline Action Row (Edit mode only) */}
       {!readOnly && (
-        <>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
             <div
               className="inline-flex overflow-hidden rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)]"
               role="group"
@@ -597,8 +715,8 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
                     aria-pressed={active}
                     aria-label={`Move poster panel to ${label}`}
                     title={`Panel on ${label}`}
-                    onClick={() => onChange({ ...block, panelSide: side })}
-                    className={`nx-press inline-flex min-h-[42px] items-center gap-1 px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                    onClick={() => patchBlock({ panelSide: side })}
+                    className={`nx-press inline-flex min-h-[40px] items-center gap-1 px-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
                       active
                         ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
                         : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
@@ -613,583 +731,819 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
             <button
               type="button"
-              onClick={() => setControlsOpen((v) => !v)}
-              aria-expanded={controlsOpen}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md border px-3 py-2 font-medium whitespace-nowrap cursor-pointer ${
-                controlsOpen
-                  ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
-                  : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
-              }`}
+              onClick={() => setStudioOpen(true)}
+              aria-label="Edit poster full screen"
+              title="Open full-screen poster editor (or long press poster)"
+              className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-[var(--nx-accent)]/60 bg-[var(--nx-surface)] px-3 text-xs font-semibold text-[var(--nx-accent)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap cursor-pointer"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              Customize poster
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Edit poster</span>
+              <Maximize2 className="h-3 w-3 opacity-75" aria-hidden="true" />
             </button>
-
-            {onSaveTemplate && (
-              <button
-                type="button"
-                onClick={handleOpenSaveModal}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
-              >
-                <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                Save as template
-              </button>
-            )}
-
-            {error && <span className="text-red-600">{error}</span>}
           </div>
 
-          {controlsOpen && (
-            <div className="nx-popover-enter nx-surface-card space-y-4 rounded-[var(--nx-radius)] p-4">
-              {/* Image Fit & Crop Controls */}
-              <div className="space-y-2.5 border-b border-[var(--nx-border)] pb-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--nx-text)]">Image fit</span>
-                  <span className="text-[11px] text-[var(--nx-text-muted)]">
-                    {imageFit === 'crop'
-                      ? 'Drag the image to pan focus'
-                      : 'Choose how the photo fills the frame'}
-                  </span>
-                </div>
-                <div
-                  className="flex flex-wrap gap-1.5"
-                  role="group"
-                  aria-label="Poster image fit mode"
-                >
-                  {IMAGE_FIT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => onChange({ ...block, imageFit: opt.id })}
-                      aria-pressed={imageFit === opt.id}
-                      className={`min-h-[38px] rounded-md border px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
-                        imageFit === opt.id
-                          ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+          {error && <span className="text-red-600">{error}</span>}
+        </div>
+      )}
 
-                {imageFit === 'crop' && (
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <label className="flex flex-1 min-w-[160px] items-center gap-2 text-xs text-[var(--nx-text-muted)]">
-                      <span className="whitespace-nowrap tabular-nums">
-                        Zoom {zoom.toFixed(1)}×
+      {/* Full-Screen Modern Poster Studio */}
+      {studioOpen && !readOnly && (
+        <div
+          className="nx-view-enter fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col bg-[var(--nx-bg)] text-[var(--nx-text)]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full-screen poster studio"
+        >
+          {/* Studio Top Bar */}
+          <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-3 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStudioOpen(false)}
+                aria-label="Close full-screen poster editor"
+                className="nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+              <h2
+                className="truncate text-base font-semibold tracking-tight text-[var(--nx-text)]"
+                style={{ fontFamily: 'var(--nx-font-display)' }}
+              >
+                Poster studio
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {onSaveTemplate && (
+                <button
+                  type="button"
+                  onClick={handleOpenSaveModal}
+                  className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Save template</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setStudioOpen(false)}
+                className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] whitespace-nowrap cursor-pointer"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                <span>Done</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Studio Body */}
+          <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6">
+            {/* Live Poster Preview Stage */}
+            <section aria-label="Live poster stage" className="shrink-0">
+              {renderPosterCard(Math.min(posterHeight, 260), true)}
+            </section>
+
+            {/* Modern Tab Switcher */}
+            <nav
+              aria-label="Poster studio sections"
+              className="nx-scroll-x mt-4 flex shrink-0 items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1"
+            >
+              {(
+                [
+                  { id: 'content', label: 'Content', Icon: Type },
+                  { id: 'layout', label: 'Layout', Icon: LayoutPanelTop },
+                  { id: 'style', label: 'Style', Icon: Palette },
+                  { id: 'media', label: 'Media', Icon: ImageIcon },
+                  { id: 'texture', label: 'Texture', Icon: Layers },
+                  { id: 'tags', label: 'Templates & Tags', Icon: Tag },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = studioTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setStudioTab(id)}
+                    aria-pressed={active}
+                    className={`nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-[calc(var(--nx-radius)-3px)] px-3 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] shadow-sm'
+                        : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Tab Panels */}
+            <div className="mt-4 flex-1 space-y-4 pb-6">
+              {studioTab === 'content' && (
+                <div className="space-y-4">
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Poster title (optional)
+                    </span>
+                    <input
+                      type="text"
+                      value={block.title ?? ''}
+                      onChange={(e) => patchBlock({ title: e.target.value || undefined })}
+                      placeholder="Headline or caption title…"
+                      className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 text-sm font-medium text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Poster text
+                    </span>
+                    <textarea
+                      value={block.text}
+                      onChange={(e) => patchBlock({ text: e.target.value })}
+                      rows={5}
+                      placeholder="Write poster text…"
+                      className="mt-1 w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3.5 text-base leading-relaxed text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+                      <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                        Font family
+                      </span>
+                      <select
+                        value={block.font}
+                        onChange={(e) => patchBlock({ font: e.target.value })}
+                        className="mt-1.5 w-full min-h-[42px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                      >
+                        {SYSTEM_FONTS.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.label}
+                          </option>
+                        ))}
+                        {customFonts.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name} (Custom)
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Base text size</span>
+                        <span className="font-mono text-[var(--nx-text)]">{block.textSize}px</span>
                       </span>
                       <input
                         type="range"
-                        min={1}
-                        max={3}
-                        step={0.05}
-                        value={zoom}
-                        onChange={(e) =>
-                          onChange({
-                            ...block,
-                            imageFit: 'crop',
-                            imageZoom: Number(e.target.value),
-                            imagePositionX: posX,
-                            imagePositionY: posY,
-                          })
-                        }
-                        className="w-full accent-[var(--nx-accent)]"
+                        min={12}
+                        max={30}
+                        value={block.textSize}
+                        onChange={(e) => patchBlock({ textSize: Number(e.target.value) })}
+                        className="mt-3 w-full accent-[var(--nx-accent)]"
                       />
                     </label>
-                    <span className="text-[11px] tabular-nums text-[var(--nx-text-muted)]">
-                      Focus {Math.round(posX)}% × {Math.round(posY)}%
+                  </div>
+                </div>
+              )}
+
+              {studioTab === 'layout' && (
+                <div className="space-y-4">
+                  {/* Auto-Adapt Text Panel Toggle */}
+                  <label className="flex items-center justify-between gap-4 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 cursor-pointer">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--nx-text)]">
+                        <Sparkles className="h-4 w-4 text-[var(--nx-accent)]" aria-hidden="true" />
+                        <span>Auto-adapt poster text</span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        Automatically fits top and bottom text panels to content and scales dense copy inside grids.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={autoAdapt}
+                      onChange={(e) => patchBlock({ autoAdaptText: e.target.checked })}
+                      className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+                    />
+                  </label>
+
+                  {/* 4-Side Panel Placement */}
+                  <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2.5">
+                    <span className="text-xs font-semibold text-[var(--nx-text)]">
+                      Text panel placement
+                    </span>
+                    <div className="grid grid-cols-4 gap-2" role="group" aria-label="Panel side">
+                      {(
+                        [
+                          { side: 'top', label: 'Top', Icon: ArrowUp },
+                          { side: 'right', label: 'Right', Icon: ArrowRight },
+                          { side: 'bottom', label: 'Bottom', Icon: ArrowDown },
+                          { side: 'left', label: 'Left', Icon: ArrowLeft },
+                        ] as { side: PosterPanelSide; label: string; Icon: React.ComponentType<{ className?: string }> }[]
+                      ).map(({ side, label, Icon }) => {
+                        const active = block.panelSide === side;
+                        return (
+                          <button
+                            key={side}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => patchBlock({ panelSide: side })}
+                            className={`nx-press flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
+                              active
+                                ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                                : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Proportions */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3.5">
+                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        <span>
+                          {block.panelSide === 'top' || block.panelSide === 'bottom'
+                            ? 'Manual panel height'
+                            : 'Panel width'}
+                        </span>
+                        <span className="font-mono text-[var(--nx-text)]">{block.panelWidth}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={25}
+                        max={60}
+                        value={block.panelWidth}
+                        onChange={(e) => patchBlock({ panelWidth: Number(e.target.value) })}
+                        className="mt-3 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3.5">
+                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Poster height</span>
+                        <span className="font-mono text-[var(--nx-text)]">{posterHeight}px</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={160}
+                        max={640}
+                        step={10}
+                        value={posterHeight}
+                        onChange={(e) => patchBlock({ height: Number(e.target.value) })}
+                        className="mt-3 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {studioTab === 'style' && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <span className="text-xs font-semibold text-[var(--nx-text)]">
+                      Modern poster palettes
+                    </span>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {POSTER_COLOR_PALETTES.map((pal) => (
+                        <button
+                          key={pal.name}
+                          type="button"
+                          onClick={() =>
+                            patchBlock({
+                              backgroundColor: pal.bg,
+                              panelBackgroundColor: pal.panelBg,
+                              borderColor: pal.border,
+                              textColor: pal.text,
+                            })
+                          }
+                          className="nx-press flex min-h-[48px] items-center gap-2.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-left text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="flex h-6 w-6 shrink-0 overflow-hidden rounded border"
+                            style={{ borderColor: pal.border }}
+                          >
+                            <span className="w-1/2 h-full" style={{ backgroundColor: pal.bg }} />
+                            <span className="w-1/2 h-full" style={{ backgroundColor: pal.panelBg }} />
+                          </span>
+                          <span className="truncate">{pal.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {(
+                      [
+                        ['textColor', 'Text color'],
+                        ['panelBackgroundColor', 'Panel bg'],
+                        ['backgroundColor', 'Frame bg'],
+                        ['borderColor', 'Border color'],
+                      ] as const
+                    ).map(([field, label]) => (
+                      <label
+                        key={field}
+                        className="block rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3"
+                      >
+                        <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                          {label}
+                        </span>
+                        <div className="mt-2 flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={block[field]}
+                            onChange={(e) => patchBlock({ [field]: e.target.value })}
+                            className="h-9 w-11 cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
+                          />
+                          <span className="truncate font-mono text-[11px] text-[var(--nx-text-muted)]">
+                            {block[field]}
+                          </span>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {studioTab === 'media' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3.5">
+                    <button
+                      type="button"
+                      onClick={() => fileRef.current?.click()}
+                      className="nx-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                    >
+                      <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                      <span>{block.imageBlobId ? 'Replace poster image' : 'Choose poster image'}</span>
+                    </button>
+                    {block.imageBlobId && (
+                      <button
+                        type="button"
+                        onClick={() => patchBlock({ imageBlobId: undefined })}
+                        className="nx-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Remove image</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--nx-text)]">Image fit</span>
+                      <span className="text-[11px] text-[var(--nx-text-muted)]">
+                        {imageFit === 'crop'
+                          ? 'Drag preview image above to pan focus'
+                          : 'Choose how the photo fills the frame'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Poster image fit mode">
+                      {IMAGE_FIT_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => patchBlock({ imageFit: opt.id })}
+                          aria-pressed={imageFit === opt.id}
+                          className={`min-h-[40px] rounded-md border px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                            imageFit === opt.id
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {imageFit === 'crop' && (
+                      <div className="flex flex-wrap items-center gap-3 pt-2">
+                        <label className="flex flex-1 min-w-[180px] items-center gap-2 text-xs text-[var(--nx-text-muted)]">
+                          <span className="whitespace-nowrap tabular-nums">
+                            Zoom {zoom.toFixed(1)}×
+                          </span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={3}
+                            step={0.05}
+                            value={zoom}
+                            onChange={(e) =>
+                              patchBlock({
+                                imageFit: 'crop',
+                                imageZoom: Number(e.target.value),
+                                imagePositionX: posX,
+                                imagePositionY: posY,
+                              })
+                            }
+                            className="w-full accent-[var(--nx-accent)]"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            patchBlock({
+                              imagePositionX: 50,
+                              imagePositionY: 50,
+                              imageZoom: 1,
+                            })
+                          }
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs text-[var(--nx-text)] cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Reset crop</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {studioTab === 'texture' && (
+                <div className="space-y-4 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--nx-text)]">
+                      <Layers className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                      Surface texture
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        onChange({
-                          ...block,
-                          imagePositionX: 50,
-                          imagePositionY: 50,
-                          imageZoom: 1,
-                        })
-                      }
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--nx-border)] px-2.5 text-xs text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      Reset crop
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Style & Typography Grid */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">Template</span>
-                  <select
-                    value={block.templateId ?? ''}
-                    onChange={(e) => {
-                      const tpl = templates.find((t) => t.id === e.target.value);
-                      if (tpl) applyTemplate(tpl);
-                    }}
-                    className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
-                  >
-                    <option value="">Custom</option>
-                    {templates.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>
-                        {tpl.name}
-                        {!tpl.builtIn && !tpl.addonId ? ' (Saved)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">Font</span>
-                  <select
-                    value={block.font}
-                    onChange={(e) => onChange({ ...block, font: e.target.value })}
-                    className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
-                  >
-                    {SYSTEM_FONTS.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.label}
-                      </option>
-                    ))}
-                    {customFonts.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name} (Custom)
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
-                    Text size ({block.textSize}px)
-                  </span>
-                  <input
-                    type="range"
-                    min={12}
-                    max={28}
-                    value={block.textSize}
-                    onChange={(e) => onChange({ ...block, textSize: Number(e.target.value) })}
-                    className="mt-2.5 w-full accent-[var(--nx-accent)]"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
-                    {block.panelSide === 'top' || block.panelSide === 'bottom'
-                      ? `Panel height (${block.panelWidth}%)`
-                      : `Panel width (${block.panelWidth}%)`}
-                  </span>
-                  <input
-                    type="range"
-                    min={25}
-                    max={60}
-                    value={block.panelWidth}
-                    onChange={(e) => onChange({ ...block, panelWidth: Number(e.target.value) })}
-                    className="mt-2.5 w-full accent-[var(--nx-accent)]"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">Text color</span>
-                  <input
-                    type="color"
-                    value={block.textColor}
-                    onChange={(e) => onChange({ ...block, textColor: e.target.value })}
-                    className="mt-1 h-9 w-full cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                    Panel background
-                  </span>
-                  <input
-                    type="color"
-                    value={block.panelBackgroundColor}
-                    onChange={(e) => onChange({ ...block, panelBackgroundColor: e.target.value })}
-                    className="mt-1 h-9 w-full cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                    Frame background
-                  </span>
-                  <input
-                    type="color"
-                    value={block.backgroundColor}
-                    onChange={(e) => onChange({ ...block, backgroundColor: e.target.value })}
-                    className="mt-1 h-9 w-full cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">Border color</span>
-                  <input
-                    type="color"
-                    value={block.borderColor}
-                    onChange={(e) => onChange({ ...block, borderColor: e.target.value })}
-                    className="mt-1 h-9 w-full cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
-                  />
-                </label>
-              </div>
-
-              {/* Surface Texture & Custom Texture Upload */}
-              <div className="space-y-3 border-t border-[var(--nx-border)] pt-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--nx-text)]">
-                    <Layers className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
-                    Surface texture
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
                       onClick={() => textureFileRef.current?.click()}
-                      className="nx-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                      className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
                     >
-                      <Upload className="h-3 w-3" aria-hidden="true" />
-                      {block.customTextureBlobId ? 'Replace custom texture' : 'Upload custom texture'}
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {block.customTextureBlobId ? 'Replace custom texture' : 'Upload custom texture'}
+                      </span>
                     </button>
-                    <input
-                      ref={textureFileRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleCustomTexturePick}
-                    />
                   </div>
-                </div>
 
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Poster texture presets">
-                  {POSTER_TEXTURES.map((tex) => {
-                    const active = (block.textureId ?? 'none') === tex.id;
-                    return (
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Poster texture presets">
+                    {POSTER_TEXTURES.map((tex) => {
+                      const active = (block.textureId ?? 'none') === tex.id;
+                      return (
+                        <button
+                          key={tex.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            patchBlock({
+                              textureId: tex.id,
+                              textureOpacity: block.textureOpacity ?? 30,
+                              textureScale: block.textureScale ?? 1,
+                              textureTarget: block.textureTarget ?? 'both',
+                              textureBlend: block.textureBlend ?? 'soft-light',
+                            })
+                          }
+                          className={`nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-md border px-3 text-xs font-medium cursor-pointer ${
+                            active
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                          }`}
+                        >
+                          {tex.dataUri && (
+                            <span
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 rounded border border-black/15 bg-[var(--nx-surface)]"
+                              style={{
+                                backgroundImage: tex.dataUri,
+                                backgroundSize: `${Math.min(18, tex.baseTilePx)}px ${Math.min(18, tex.baseTilePx)}px`,
+                              }}
+                            />
+                          )}
+                          <span>{tex.label}</span>
+                        </button>
+                      );
+                    })}
+
+                    {block.customTextureBlobId && (
                       <button
-                        key={tex.id}
                         type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          onChange({
-                            ...block,
-                            textureId: tex.id,
-                            textureOpacity: block.textureOpacity ?? 30,
-                            textureScale: block.textureScale ?? 1,
-                            textureTarget: block.textureTarget ?? 'both',
-                            textureBlend: block.textureBlend ?? 'soft-light',
-                          })
-                        }
-                        className={`nx-press inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
-                          active
+                        aria-pressed={block.textureId === 'custom'}
+                        onClick={() => patchBlock({ textureId: 'custom' })}
+                        className={`nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-md border px-3 text-xs font-medium cursor-pointer ${
+                          block.textureId === 'custom'
                             ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
                             : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
                         }`}
                       >
-                        {tex.dataUri && (
-                          <span
+                        {customTextureUrl && (
+                          <img
+                            src={customTextureUrl}
+                            alt=""
                             aria-hidden="true"
-                            className="h-3.5 w-3.5 rounded border border-black/15 bg-[var(--nx-surface)]"
-                            style={{
-                              backgroundImage: tex.dataUri,
-                              backgroundSize: `${Math.min(18, tex.baseTilePx)}px ${Math.min(18, tex.baseTilePx)}px`,
-                            }}
+                            className="h-4 w-4 rounded object-cover"
                           />
                         )}
-                        <span>{tex.label}</span>
+                        <span>Custom</span>
                       </button>
-                    );
-                  })}
+                    )}
+                  </div>
 
-                  {block.customTextureBlobId && (
-                    <button
-                      type="button"
-                      aria-pressed={block.textureId === 'custom'}
-                      onClick={() => onChange({ ...block, textureId: 'custom' })}
-                      className={`nx-press inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
-                        block.textureId === 'custom'
-                          ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
-                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
-                      }`}
-                    >
-                      {customTextureUrl && (
-                        <img
-                          src={customTextureUrl}
-                          alt=""
-                          aria-hidden="true"
-                          className="h-3.5 w-3.5 rounded object-cover"
+                  {block.textureId && block.textureId !== 'none' && (
+                    <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-4">
+                      <label className="block">
+                        <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                          <span>Opacity</span>
+                          <span className="font-mono text-[var(--nx-text)]">
+                            {block.textureOpacity ?? 30}%
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={5}
+                          max={85}
+                          step={1}
+                          value={block.textureOpacity ?? 30}
+                          onChange={(e) => patchBlock({ textureOpacity: Number(e.target.value) })}
+                          className="mt-2 w-full accent-[var(--nx-accent)]"
                         />
-                      )}
-                      <span>Custom</span>
-                    </button>
-                  )}
-                </div>
+                      </label>
 
-                {block.textureId && block.textureId !== 'none' && (
-                  <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 lg:grid-cols-4">
-                    <label className="block">
-                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
-                        <span>Opacity</span>
-                        <span className="font-mono text-[var(--nx-text)]">
-                          {block.textureOpacity ?? 30}%
+                      <label className="block">
+                        <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                          <span>Scale</span>
+                          <span className="font-mono text-[var(--nx-text)]">
+                            {(block.textureScale ?? 1).toFixed(1)}×
+                          </span>
                         </span>
-                      </span>
-                      <input
-                        type="range"
-                        min={5}
-                        max={85}
-                        step={1}
-                        value={block.textureOpacity ?? 30}
-                        onChange={(e) =>
-                          onChange({ ...block, textureOpacity: Number(e.target.value) })
-                        }
-                        className="mt-2 w-full accent-[var(--nx-accent)]"
-                      />
-                    </label>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={2.5}
+                          step={0.1}
+                          value={block.textureScale ?? 1}
+                          onChange={(e) => patchBlock({ textureScale: Number(e.target.value) })}
+                          className="mt-2 w-full accent-[var(--nx-accent)]"
+                        />
+                      </label>
 
-                    <label className="block">
-                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
-                        <span>Scale</span>
-                        <span className="font-mono text-[var(--nx-text)]">
-                          {(block.textureScale ?? 1).toFixed(1)}×
-                        </span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0.5}
-                        max={2.5}
-                        step={0.1}
-                        value={block.textureScale ?? 1}
-                        onChange={(e) =>
-                          onChange({ ...block, textureScale: Number(e.target.value) })
-                        }
-                        className="mt-2 w-full accent-[var(--nx-accent)]"
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="text-xs font-medium text-[var(--nx-text-muted)]">Apply to</span>
-                      <select
-                        value={block.textureTarget ?? 'both'}
-                        onChange={(e) =>
-                          onChange({
-                            ...block,
-                            textureTarget: e.target.value as PosterTextureTarget,
-                          })
-                        }
-                        className="mt-1 w-full min-h-[38px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-xs text-[var(--nx-text)]"
-                      >
-                        <option value="both">Whole poster</option>
-                        <option value="panel">Text panel only</option>
-                        <option value="image">Image frame only</option>
-                      </select>
-                    </label>
-
-                    <label className="block">
-                      <span className="text-xs font-medium text-[var(--nx-text-muted)]">Blend</span>
-                      <select
-                        value={block.textureBlend ?? 'soft-light'}
-                        onChange={(e) =>
-                          onChange({
-                            ...block,
-                            textureBlend: e.target.value as PosterTextureBlend,
-                          })
-                        }
-                        className="mt-1 w-full min-h-[38px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-xs text-[var(--nx-text)]"
-                      >
-                        <option value="soft-light">Soft light</option>
-                        <option value="multiply">Multiply</option>
-                        <option value="overlay">Overlay</option>
-                        <option value="normal">Normal</option>
-                      </select>
-                    </label>
-                  </div>
-                )}
-              </div>
-
-              {/* Poster Tags */}
-              <div className="space-y-2 border-t border-[var(--nx-border)] pt-3.5">
-                <span className="block text-xs font-semibold text-[var(--nx-text)]">
-                  Poster tags
-                </span>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={tagDraft}
-                    onChange={(e) => setTagDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addPosterTag(tagDraft);
-                      }
-                    }}
-                    placeholder="Add tag to poster (e.g. travel, mood)…"
-                    aria-label="New poster tag"
-                    className="min-h-[38px] min-w-0 flex-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => addPosterTag(tagDraft)}
-                    disabled={!tagDraft.trim()}
-                    className="nx-press inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] disabled:opacity-40 cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Add
-                  </button>
-                </div>
-                {posterTags.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {posterTags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => removePosterTag(tag)}
-                        aria-label={`Remove poster tag ${tag}`}
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)] cursor-pointer"
-                      >
-                        <Tag className="h-3 w-3 text-[var(--nx-text-muted)]" aria-hidden="true" />
-                        #{tag}
-                        <X className="h-3 w-3 text-[var(--nx-text-muted)]" aria-hidden="true" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {tagSuggestions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[var(--nx-text-muted)]">Existing tags:</span>
-                    {tagSuggestions.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => addPosterTag(tag)}
-                        className="min-h-[30px] rounded border border-[var(--nx-border)] px-2 text-[11px] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
-                      >
-                        + {tag}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Save as Poster Template Dialog */}
-          {saveModalOpen && (
-            <div
-              className="nx-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Save poster as template"
-              onClick={() => setSaveModalOpen(false)}
-            >
-              <div
-                className="nx-popover-enter nx-surface-card w-full max-w-md rounded-[var(--nx-radius)] p-5 shadow-xl"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">
-                    Save poster as template
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setSaveModalOpen(false)}
-                    aria-label="Close"
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <form onSubmit={handleConfirmSaveTemplate} className="mt-3 space-y-3">
-                  <label className="block">
-                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                      Template name
-                    </span>
-                    <input
-                      type="text"
-                      value={templateName}
-                      onChange={(e) => setTemplateName(e.target.value)}
-                      placeholder="e.g. Travel Journal Spread"
-                      autoFocus
-                      className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
-                    />
-                  </label>
-
-                  {block.imageBlobId && (
-                    <label className="flex min-h-[44px] items-center gap-2.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2 text-xs text-[var(--nx-text)] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={includeImage}
-                        onChange={(e) => setIncludeImage(e.target.checked)}
-                        className="h-4 w-4 accent-[var(--nx-accent)]"
-                      />
-                      <span>Include a saved copy of the current image</span>
-                    </label>
-                  )}
-
-                  <p className="text-[11px] leading-relaxed text-[var(--nx-text-muted)]">
-                    Saves colors, typography, panel side &amp; width, saved size, image fit ({imageFit}), and crop framing locally on this device.
-                  </p>
-
-                  {templateMsg && (
-                    <p
-                      className={`flex items-center gap-1.5 text-xs ${
-                        templateMsg.kind === 'ok' ? 'text-[var(--nx-accent)]' : 'text-red-600'
-                      }`}
-                      role="status"
-                    >
-                      {templateMsg.kind === 'ok' && <Check className="h-3.5 w-3.5" />}
-                      {templateMsg.text}
-                    </p>
-                  )}
-
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setSaveModalOpen(false)}
-                      className="nx-press min-h-[42px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingTemplate}
-                      className="nx-press min-h-[42px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] disabled:opacity-50 cursor-pointer"
-                    >
-                      {savingTemplate ? 'Saving…' : 'Save template'}
-                    </button>
-                  </div>
-                </form>
-
-                {onDeleteTemplate && customTemplates.length > 0 && (
-                  <div className="mt-4 border-t border-[var(--nx-border)] pt-3">
-                    <p className="text-xs font-semibold text-[var(--nx-text)]">
-                      Your saved templates
-                    </p>
-                    <ul className="mt-2 max-h-36 space-y-1.5 overflow-y-auto">
-                      {customTemplates.map((tpl) => (
-                        <li
-                          key={tpl.id}
-                          className="flex items-center justify-between gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 py-1.5 text-xs"
+                      <label className="block">
+                        <span className="text-xs font-medium text-[var(--nx-text-muted)]">Apply to</span>
+                        <select
+                          value={block.textureTarget ?? 'both'}
+                          onChange={(e) =>
+                            patchBlock({ textureTarget: e.target.value as PosterTextureTarget })
+                          }
+                          className="mt-1 w-full min-h-[40px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-xs text-[var(--nx-text)]"
                         >
-                          <span className="truncate text-[var(--nx-text)]">{tpl.name}</span>
+                          <option value="both">Whole poster</option>
+                          <option value="panel">Text panel only</option>
+                          <option value="image">Image frame only</option>
+                        </select>
+                      </label>
+
+                      <label className="block">
+                        <span className="text-xs font-medium text-[var(--nx-text-muted)]">Blend</span>
+                        <select
+                          value={block.textureBlend ?? 'soft-light'}
+                          onChange={(e) =>
+                            patchBlock({ textureBlend: e.target.value as PosterTextureBlend })
+                          }
+                          className="mt-1 w-full min-h-[40px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-xs text-[var(--nx-text)]"
+                        >
+                          <option value="soft-light">Soft light</option>
+                          <option value="multiply">Multiply</option>
+                          <option value="overlay">Overlay</option>
+                          <option value="normal">Normal</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {studioTab === 'tags' && (
+                <div className="space-y-4">
+                  {/* Template Selector */}
+                  <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--nx-text)]">
+                        Poster template
+                      </span>
+                      {onSaveTemplate && (
+                        <button
+                          type="button"
+                          onClick={handleOpenSaveModal}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                        >
+                          <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Save current style</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {templates.map((tpl) => {
+                        const selected = block.templateId === tpl.id;
+                        return (
                           <button
+                            key={tpl.id}
                             type="button"
-                            onClick={() => onDeleteTemplate(tpl.id)}
-                            aria-label={`Delete template ${tpl.name}`}
-                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                            onClick={() => applyTemplate(tpl)}
+                            className={`min-h-[38px] rounded-md border px-3 text-xs font-medium cursor-pointer ${
+                              selected
+                                ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                                : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                            }`}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            {tpl.name}
                           </button>
-                        </li>
-                      ))}
-                    </ul>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
-              </div>
+
+                  {/* Poster Tags */}
+                  <div className="rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-3">
+                    <span className="block text-xs font-semibold text-[var(--nx-text)]">
+                      Poster tags
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={tagDraft}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addPosterTag(tagDraft);
+                          }
+                        }}
+                        placeholder="Add tag to poster (e.g. travel, mood)…"
+                        aria-label="New poster tag"
+                        className="min-h-[42px] min-w-0 flex-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addPosterTag(tagDraft)}
+                        disabled={!tagDraft.trim()}
+                        className="nx-press inline-flex min-h-[42px] shrink-0 items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] disabled:opacity-40 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                    {posterTags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {posterTags.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => removePosterTag(tag)}
+                            aria-label={`Remove poster tag ${tag}`}
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)] cursor-pointer"
+                          >
+                            <Tag className="h-3 w-3 text-[var(--nx-text-muted)]" aria-hidden="true" />
+                            #{tag}
+                            <X className="h-3 w-3 text-[var(--nx-text-muted)]" aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {tagSuggestions.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] text-[var(--nx-text-muted)]">Existing tags:</span>
+                        {tagSuggestions.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => addPosterTag(tag)}
+                            className="min-h-[34px] rounded border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-[11px] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+                          >
+                            + {tag}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </>
+          </div>
+        </div>
+      )}
+
+      {/* Save as Poster Template Dialog */}
+      {saveModalOpen && (
+        <div
+          className="nx-backdrop-enter fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Save poster as template"
+          onClick={() => setSaveModalOpen(false)}
+        >
+          <div
+            className="nx-popover-enter nx-surface-card w-full max-w-md rounded-[var(--nx-radius)] p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                Save poster as template
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSaveModalOpen(false)}
+                aria-label="Close"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmSaveTemplate} className="mt-3 space-y-3">
+              <label className="block">
+                <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                  Template name
+                </span>
+                <input
+                  type="text"
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  placeholder="e.g. Travel Journal Spread"
+                  autoFocus
+                  className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+                />
+              </label>
+
+              {block.imageBlobId && (
+                <label className="flex min-h-[44px] items-center gap-2.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeImage}
+                    onChange={(e) => setIncludeImage(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--nx-accent)]"
+                  />
+                  <span>Include a saved copy of the current image</span>
+                </label>
+              )}
+
+              <p className="text-[11px] leading-relaxed text-[var(--nx-text-muted)]">
+                Saves colors, typography, panel side &amp; width, auto-adapt text, textures, and crop framing locally on this device.
+              </p>
+
+              {templateMsg && (
+                <p
+                  className={`flex items-center gap-1.5 text-xs ${
+                    templateMsg.kind === 'ok' ? 'text-[var(--nx-accent)]' : 'text-red-600'
+                  }`}
+                  role="status"
+                >
+                  {templateMsg.kind === 'ok' && <Check className="h-3.5 w-3.5" />}
+                  {templateMsg.text}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSaveModalOpen(false)}
+                  className="nx-press min-h-[42px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTemplate}
+                  className="nx-press min-h-[42px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] disabled:opacity-50 cursor-pointer"
+                >
+                  {savingTemplate ? 'Saving…' : 'Save template'}
+                </button>
+              </div>
+            </form>
+
+            {onDeleteTemplate && customTemplates.length > 0 && (
+              <div className="mt-4 border-t border-[var(--nx-border)] pt-3">
+                <p className="text-xs font-semibold text-[var(--nx-text)]">
+                  Your saved templates
+                </p>
+                <ul className="mt-2 max-h-36 space-y-1.5 overflow-y-auto">
+                  {customTemplates.map((tpl) => (
+                    <li
+                      key={tpl.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="truncate text-[var(--nx-text)]">{tpl.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTemplate(tpl.id)}
+                        aria-label={`Delete template ${tpl.name}`}
+                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
