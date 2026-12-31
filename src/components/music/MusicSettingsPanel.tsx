@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -34,7 +34,8 @@ import {
   type MusicThemeMode,
   type MusicVisibilityScope,
 } from '../../types/music';
-import { isExternalMediaBridgeAvailable } from '../../core/externalMediaBridge';
+import { getExternalMediaBridge, isExternalMediaBridgeAvailable } from '../../core/externalMediaBridge';
+import { isNativePlatform } from '../../core/native';
 import { createId } from '../../core/dates';
 
 interface MusicSettingsPanelProps {
@@ -60,7 +61,33 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
   onClose,
 }) => {
   const [presetName, setPresetName] = useState('');
+  const [notifAccessGranted, setNotifAccessGranted] = useState<boolean | null>(null);
   const bridgeReady = isExternalMediaBridgeAvailable();
+  const isNative = isNativePlatform();
+
+  useEffect(() => {
+    if (settings.mediaSource !== 'external-android') {
+      setNotifAccessGranted(null);
+      return;
+    }
+    const bridge = getExternalMediaBridge();
+    if (!bridge?.hasPermission) {
+      setNotifAccessGranted(bridge ? true : null);
+      return;
+    }
+    let mounted = true;
+    const check = () => {
+      void bridge.hasPermission?.().then((granted) => {
+        if (mounted) setNotifAccessGranted(granted);
+      });
+    };
+    check();
+    window.addEventListener('focus', check);
+    return () => {
+      mounted = false;
+      window.removeEventListener('focus', check);
+    };
+  }, [settings.mediaSource]);
 
   const moveButton = (idx: number, delta: -1 | 1) => {
     const nextIdx = idx + delta;
@@ -237,6 +264,10 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
                     ♪ Soft rain falls across the late night
                   </div>
                 </>
+              ) : settings.barLyricsMode === 'lyrics-only-1line' ? (
+                <div className="truncate text-[11px] font-medium" style={{ color: palette.accent }}>
+                  ♪ Soft rain falls across the late night
+                </div>
               ) : (
                 <>
                   <div className="truncate text-[11px] font-semibold" style={{ color: palette.text }}>
@@ -685,7 +716,7 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
           <div className="text-[11px] font-semibold" style={{ color: palette.muted }}>
             Inline lyrics beside album art
           </div>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
             {MUSIC_BAR_LYRICS_MODE_META.map((opt) => {
               const active = settings.barLyricsMode === opt.id;
               return (
@@ -850,11 +881,29 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
             ))}
           </div>
           {settings.mediaSource === 'external-android' && (
-            <p className="rounded-md border px-2.5 py-2 text-[11px] leading-relaxed" style={{ borderColor: palette.border, color: palette.muted }}>
-              {bridgeReady
-                ? 'Native Android Media Bridge detected. Background app controls are active.'
-                : 'Standard web browsers block controlling other apps’ music (OS sandbox). Package with the Capacitor Android NotificationListenerService plugin to control Spotify, YouTube, or other apps directly.'}
-            </p>
+            <div className="space-y-2 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed" style={{ borderColor: palette.border, color: palette.muted }}>
+              <p>
+                {bridgeReady
+                  ? notifAccessGranted === false
+                    ? 'Android External Media plugin is active. Grant Notification Access so NOTESxFAST can read and control Spotify, YouTube, or other music apps.'
+                    : 'Native Android Media Bridge is active. Background app controls are ready.'
+                  : 'Standard web browsers block controlling other apps’ music (OS sandbox). Install the native Android APK build to control Spotify, YouTube, or other apps directly.'}
+              </p>
+              {isNative && bridgeReady && (
+                <button
+                  type="button"
+                  onClick={() => void getExternalMediaBridge()?.openSettings?.()}
+                  className="inline-flex min-h-[34px] items-center rounded-md border px-3 text-[11px] font-medium cursor-pointer"
+                  style={{
+                    borderColor: palette.accent,
+                    color: palette.accent,
+                    backgroundColor: `color-mix(in srgb, ${palette.accent} 10%, transparent)`,
+                  }}
+                >
+                  {notifAccessGranted ? 'Manage Notification Access' : 'Grant Notification Access'}
+                </button>
+              )}
+            </div>
           )}
         </div>
 

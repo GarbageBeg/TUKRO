@@ -27,7 +27,8 @@ export type MusicBarLyricsMode =
   | 'off'
   | 'replace-artist'
   | 'together'
-  | 'current-next';
+  | 'current-next'
+  | 'lyrics-only-1line';
 
 export type MusicGestureSurface =
   | 'non-slider'
@@ -132,6 +133,7 @@ export interface MusicTrack {
   folder?: string;
   fileName?: string;
   mimeType?: string;
+  codecHint?: string;
   durationSec?: number;
   sourceType: 'local' | 'stream';
   audioBlobId?: string;
@@ -189,6 +191,7 @@ export const MUSIC_BAR_LYRICS_MODE_META: {
   { id: 'replace-artist', label: 'Replace artist', desc: 'Title + live lyric line' },
   { id: 'together', label: 'Title + lyric', desc: 'Title · artist & live lyric' },
   { id: 'current-next', label: '2-line lyrics', desc: 'Current & upcoming line' },
+  { id: 'lyrics-only-1line', label: '1 line only', desc: 'No title; 1-line lyric only' },
   { id: 'off', label: 'Off', desc: 'Show title & artist only' },
 ];
 

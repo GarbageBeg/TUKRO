@@ -30,6 +30,17 @@ import {
   type EmbeddedAudioMetadata,
 } from '../../core/embeddedLyrics';
 import { getExternalMediaBridge, type ExternalMediaSnapshot } from '../../core/externalMediaBridge';
+import {
+  isNativeAudioAvailable,
+  nativeAudioLoad,
+  nativeAudioPause,
+  nativeAudioPlay,
+  nativeAudioRelease,
+  nativeAudioSeekTo,
+  nativeAudioSetVolume,
+  resolveNativeAudioUri,
+  subscribeNativeAudioEvents,
+} from '../../core/nativeAudioBridge';
 import { findActiveLyricIndex, formatAudioTime, parseLyrics } from '../../core/lrcParser';
 import {
   MUSIC_SETTINGS_EVENT,
@@ -121,6 +132,13 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   const pendingResumeTimeRef = useRef<number | null>(loadMusicPlayback().lastTimeSec || null);
   const pendingAutoPlayRef = useRef(false);
   const suppressClickUntilRef = useRef(0);
+  const useNativeAudio = isNativeAudioAvailable();
+  const nativeLoadedTrackIdRef = useRef<string | null>(null);
+  const nativeLastSyncRef = useRef<{ posSec: number; timestampMs: number; isPlaying: boolean }>({
+    posSec: loadMusicPlayback().lastTimeSec || 0,
+    timestampMs: Date.now(),
+    isPlaying: false,
+  });
   const gestureStartRef = useRef<{
     pointerId: number;
     x: number;
@@ -244,11 +262,15 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   }, [activeFolder, activeTrack?.id, currentTimeSec]);
 
   useEffect(() => {
+    const targetVolume = settings.muted ? 0 : settings.volume;
+    if (useNativeAudio) {
+      void nativeAudioSetVolume(targetVolume).catch(() => {});
+    }
     const el = audioRef.current;
     if (!el) return;
-    el.volume = settings.muted ? 0 : settings.volume;
+    el.volume = targetVolume;
     el.muted = settings.muted;
-  }, [settings.muted, settings.volume]);
+  }, [settings.muted, settings.volume, useNativeAudio]);
 
   const updateSettings = useCallback((patch: Partial<MusicPlayerSettings>) => {
     setSettings((prev) => {
@@ -273,7 +295,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   const activeTrackRef = useRef<MusicTrack | null>(activeTrack);
   activeTrackRef.current = activeTrack;
 
-  // Resolve active audio source URL with normalized M4A/FLAC MIME types
+  // Resolve active audio source URL (or native Media3 ExoPlayer URI on Android)
   useEffect(() => {
     let cancelled = false;
     const track = activeTrackRef.current;
@@ -288,9 +310,86 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
       if (!track || settings.mediaSource === 'external-android') {
         cleanupAudioUrl();
         setAudioSrc(null);
+        nativeLoadedTrackIdRef.current = null;
+        if (useNativeAudio) {
+          void nativeAudioRelease().catch(() => {});
+        }
         if (!track) setIsPlaying(false);
         return;
       }
+
+      if (useNativeAudio) {
+        cleanupAudioUrl();
+        setAudioSrc(null);
+        try {
+          let nativeUri: string | null = null;
+          if (track.sourceType === 'stream') {
+            if (settings.onlineEnabled && track.streamUrl) {
+              nativeUri = track.streamUrl;
+            }
+          } else {
+            const memFile = sessionAudioFilesRef.current.get(track.id);
+            const sourceBlob =
+              memFile ??
+              (track.audioBlobId
+                ? await getMusicMediaBlob(track.audioBlobId).catch(() => null)
+                : null);
+            if (cancelled) return;
+            if (sourceBlob) {
+              const playable = ensurePlayableAudioBlob(
+                sourceBlob,
+                track.fileName,
+                track.mimeType,
+              );
+              nativeUri = await resolveNativeAudioUri(track.id, playable, track.fileName);
+            }
+          }
+
+          if (cancelled) return;
+          if (!nativeUri) {
+            nativeLoadedTrackIdRef.current = null;
+            return;
+          }
+
+          const shouldAutoPlay = pendingAutoPlayRef.current;
+          pendingAutoPlayRef.current = false;
+          const startPos = pendingResumeTimeRef.current ?? 0;
+          pendingResumeTimeRef.current = null;
+          nativeLastSyncRef.current = {
+            posSec: startPos,
+            timestampMs: Date.now(),
+            isPlaying: shouldAutoPlay,
+          };
+
+          const dur = await nativeAudioLoad({
+            uri: nativeUri,
+            autoPlay: shouldAutoPlay,
+            volume: settings.muted ? 0 : settings.volume,
+            startPositionSec: startPos,
+            title: track.title,
+            artist: track.artist,
+            album: track.album || track.folder || 'NOTESxFAST',
+          });
+          if (cancelled) return;
+          nativeLoadedTrackIdRef.current = track.id;
+          if (dur > 0) {
+            setDurationSec(dur);
+            if (!track.durationSec || Math.abs(track.durationSec - dur) > 1) {
+              setTracks((prev) =>
+                prev.map((t) => (t.id === track.id ? { ...t, durationSec: dur } : t)),
+              );
+            }
+          }
+        } catch (err) {
+          if (!cancelled) {
+            nativeLoadedTrackIdRef.current = null;
+            const msg = err instanceof Error ? err.message : 'Native playback error.';
+            showToast(msg);
+          }
+        }
+        return;
+      }
+
       if (track.sourceType === 'stream') {
         if (!settings.onlineEnabled || !track.streamUrl) {
           cleanupAudioUrl();
@@ -339,20 +438,27 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeAudioSourceKey, settings.mediaSource, settings.onlineEnabled]);
+  }, [activeAudioSourceKey, settings.mediaSource, settings.onlineEnabled, useNativeAudio]);
 
-  // Reload HTML audio element & trigger queued auto-play when audioSrc swaps
+  // Reload HTML audio element & trigger queued auto-play when audioSrc swaps (web/PWA path)
   useEffect(() => {
+    if (useNativeAudio) return;
     const el = audioRef.current;
     if (!el || !audioSrc) return;
     el.load();
     if (pendingAutoPlayRef.current && el.readyState >= 2) {
       pendingAutoPlayRef.current = false;
       void el.play().catch(() => {
-        showToast(diagnoseAudioMediaError(el.error, activeTrackRef.current?.fileName));
+        showToast(
+          diagnoseAudioMediaError(
+            el.error,
+            activeTrackRef.current?.fileName,
+            activeTrackRef.current?.codecHint,
+          ),
+        );
       });
     }
-  }, [audioSrc, showToast]);
+  }, [audioSrc, showToast, useNativeAudio]);
 
   const activeCoverSourceKey = activeTrack
     ? `${activeTrack.id}|${activeTrack.artBlobId ?? ''}|${activeTrack.artUrl ?? ''}`
@@ -415,9 +521,12 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     return () => {
       if (activeAudioUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(activeAudioUrlRef.current);
       if (activeCoverUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(activeCoverUrlRef.current);
+      if (useNativeAudio) {
+        void nativeAudioRelease().catch(() => {});
+      }
       document.documentElement.style.removeProperty('--nx-music-offset');
     };
-  }, []);
+  }, [useNativeAudio]);
 
   const isVisible = settings.enabled && (settings.visibilityScope === 'always' || isInNote);
 
@@ -501,10 +610,48 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     settings.barLyricsMode,
   ]);
 
+  // Smooth 60fps progress ticker while playing so rounded pill fills never lag behind track end
+  useEffect(() => {
+    if (!isPlaying || isExternalMode) return;
+    let rafId = 0;
+    const tick = () => {
+      if (useNativeAudio) {
+        const snap = nativeLastSyncRef.current;
+        if (snap.isPlaying) {
+          const elapsed = Math.max(0, (Date.now() - snap.timestampMs) / 1000);
+          const nextPos = durationSec > 0 ? Math.min(durationSec, snap.posSec + elapsed) : snap.posSec + elapsed;
+          setCurrentTimeSec(nextPos);
+        }
+      } else if (audioRef.current) {
+        setCurrentTimeSec(audioRef.current.currentTime);
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [durationSec, isExternalMode, isPlaying, useNativeAudio]);
+
   const handlePlay = useCallback(async () => {
     if (isExternalMode) {
       if (extBridge) await extBridge.play();
       else showToast('Android external media bridge is not available in this browser.');
+      return;
+    }
+    if (useNativeAudio) {
+      if (!activeTrack) {
+        setOpenDrawer('playlist');
+        return;
+      }
+      if (!nativeLoadedTrackIdRef.current) {
+        pendingAutoPlayRef.current = true;
+        showToast('Preparing track in Media3 engine...');
+        return;
+      }
+      try {
+        await nativeAudioPlay();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Native playback failed.');
+      }
       return;
     }
     const el = audioRef.current;
@@ -519,9 +666,9 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     try {
       await el.play();
     } catch {
-      showToast(diagnoseAudioMediaError(el.error, activeTrack?.fileName));
+      showToast(diagnoseAudioMediaError(el.error, activeTrack?.fileName, activeTrack?.codecHint));
     }
-  }, [activeTrack, audioSrc, extBridge, isExternalMode, showToast]);
+  }, [activeTrack, audioSrc, extBridge, isExternalMode, showToast, useNativeAudio]);
 
   const handlePause = useCallback(async () => {
     pendingAutoPlayRef.current = false;
@@ -529,8 +676,12 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
       if (extBridge) await extBridge.pause();
       return;
     }
+    if (useNativeAudio) {
+      await nativeAudioPause().catch(() => {});
+      return;
+    }
     audioRef.current?.pause();
-  }, [extBridge, isExternalMode]);
+  }, [extBridge, isExternalMode, useNativeAudio]);
 
   const handleTogglePlay = useCallback(() => {
     if (displayedPlaying) void handlePause();
@@ -542,11 +693,20 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
       void extBridge?.seekTo?.(timeSec);
       return;
     }
-    const el = audioRef.current;
     const clamped = Math.max(0, Math.min(durationSec || timeSec, timeSec));
     setCurrentTimeSec(clamped);
+    if (useNativeAudio) {
+      nativeLastSyncRef.current = {
+        posSec: clamped,
+        timestampMs: Date.now(),
+        isPlaying: isPlaying,
+      };
+      void nativeAudioSeekTo(clamped).catch(() => {});
+      return;
+    }
+    const el = audioRef.current;
     if (el && Number.isFinite(clamped)) el.currentTime = clamped;
-  }, [durationSec, extBridge, isExternalMode]);
+  }, [durationSec, extBridge, isExternalMode, isPlaying, useNativeAudio]);
 
   const handleStepTrack = useCallback((delta: -1 | 1) => {
     if (isExternalMode) {
@@ -562,17 +722,48 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     pendingResumeTimeRef.current = 0;
     pendingAutoPlayRef.current = true;
     setCurrentTimeSec(0);
-    setDurationSec(0);
     if (nextTrack.id === activeTrack?.id) {
+      if (useNativeAudio) {
+        nativeLastSyncRef.current = { posSec: 0, timestampMs: Date.now(), isPlaying: true };
+        void nativeAudioSeekTo(0).then(() => nativeAudioPlay()).catch(() => {});
+        return;
+      }
       const el = audioRef.current;
       if (el) {
         el.currentTime = 0;
         void el.play().catch(() => undefined);
       }
     } else {
+      setDurationSec(0);
       setActiveTrackId(nextTrack.id);
     }
-  }, [activeTrack?.id, extBridge, isExternalMode, queueTracks, tracks]);
+  }, [activeTrack?.id, extBridge, isExternalMode, queueTracks, tracks, useNativeAudio]);
+
+  // Subscribe to native Android Media3 ExoPlayer events
+  const handleStepTrackRef = useRef(handleStepTrack);
+  handleStepTrackRef.current = handleStepTrack;
+  useEffect(() => {
+    if (!useNativeAudio) return;
+    return subscribeNativeAudioEvents({
+      onState: (st) => {
+        setIsPlaying(st.isPlaying);
+        setCurrentTimeSec(st.positionSec);
+        if (st.durationSec > 0) setDurationSec(st.durationSec);
+        nativeLastSyncRef.current = {
+          posSec: st.positionSec,
+          timestampMs: Date.now(),
+          isPlaying: st.isPlaying,
+        };
+      },
+      onEnded: () => {
+        handleStepTrackRef.current(1);
+      },
+      onError: (msg) => {
+        setIsPlaying(false);
+        showToast(msg);
+      },
+    });
+  }, [showToast, useNativeAudio]);
 
   // Media Session API for in-app playback
   useEffect(() => {
@@ -685,6 +876,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         folder,
         fileName: file.name,
         mimeType,
+        codecHint: meta.audioCodec,
         sourceType: 'local',
         audioBlobId,
         artBlobId,
@@ -786,14 +978,19 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     pendingResumeTimeRef.current = 0;
     pendingAutoPlayRef.current = true;
     setCurrentTimeSec(0);
-    setDurationSec(0);
     if (first.id === activeTrack?.id) {
+      if (useNativeAudio) {
+        nativeLastSyncRef.current = { posSec: 0, timestampMs: Date.now(), isPlaying: true };
+        void nativeAudioSeekTo(0).then(() => nativeAudioPlay()).catch(() => {});
+        return;
+      }
       const el = audioRef.current;
       if (el) {
         el.currentTime = 0;
         void el.play().catch(() => undefined);
       }
     } else {
+      setDurationSec(0);
       setActiveTrackId(first.id);
     }
   };
@@ -973,14 +1170,26 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         if (pendingAutoPlayRef.current) {
           pendingAutoPlayRef.current = false;
           void e.currentTarget.play().catch(() => {
-            showToast(diagnoseAudioMediaError(e.currentTarget.error, activeTrackRef.current?.fileName));
+            showToast(
+              diagnoseAudioMediaError(
+                e.currentTarget.error,
+                activeTrackRef.current?.fileName,
+                activeTrackRef.current?.codecHint,
+              ),
+            );
           });
         }
       }}
       onError={(e) => {
         pendingAutoPlayRef.current = false;
         if (audioSrc) {
-          showToast(diagnoseAudioMediaError(e.currentTarget.error, activeTrackRef.current?.fileName));
+          showToast(
+            diagnoseAudioMediaError(
+              e.currentTarget.error,
+              activeTrackRef.current?.fileName,
+              activeTrackRef.current?.codecHint,
+            ),
+          );
         }
       }}
       onTimeUpdate={(e) => setCurrentTimeSec(e.currentTarget.currentTime)}
@@ -1106,6 +1315,17 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         ? activeTrack.artist
         : 'Tap to add files or folder';
 
+    if (settings.barLyricsMode === 'lyrics-only-1line') {
+      return (
+        <div
+          className="truncate text-xs font-medium"
+          style={{ color: inlineLyricLines.current ? palette.accent : palette.text }}
+        >
+          {inlineLyricLines.current || titleStr}
+        </div>
+      );
+    }
+
     if (settings.barLyricsMode === 'current-next' && inlineLyricLines.current) {
       return (
         <>
@@ -1206,10 +1426,11 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
               pendingResumeTimeRef.current = 0;
               pendingAutoPlayRef.current = true;
               setCurrentTimeSec(0);
-              setDurationSec(0);
               if (id === activeTrack?.id) {
+                handleSeek(0);
                 void handlePlay();
               } else {
+                setDurationSec(0);
                 setActiveTrackId(id);
               }
             }}
@@ -1258,28 +1479,62 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
               e.preventDefault();
             }
           }}
-          className={`relative ${barPadding} space-y-1.5 select-none`}
-          style={{ touchAction: settings.gestures.enabled ? 'none' : 'manipulation' }}
+          className="relative overflow-hidden select-none"
+          style={{
+            borderRadius: 'inherit',
+            touchAction: settings.gestures.enabled ? 'none' : 'manipulation',
+          }}
         >
-          {/* Full-Bar Progress Fill */}
-          {settings.progressStyle === 'full-bar' && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 transition-[width] duration-150"
-              style={{
-                width: `${progressPct}%`,
-                backgroundColor: `color-mix(in srgb, ${palette.progress} 24%, transparent)`,
-              }}
-            />
-          )}
+          {/* Isolated edge-to-edge overlay layer so pill corners fill cleanly with zero gap */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+            style={{ borderRadius: 'inherit' }}
+          >
+            {settings.progressStyle === 'full-bar' && (
+              <div
+                className="absolute inset-y-0 left-0"
+                style={{
+                  width: `${progressPct}%`,
+                  backgroundColor: `color-mix(in srgb, ${palette.progress} 24%, transparent)`,
+                }}
+              />
+            )}
 
-          {/* Top Hairline Progress */}
-          {settings.progressStyle === 'top-hairline' && (
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[3px]" style={{ backgroundColor: palette.border }}>
-              <div className="h-full transition-[width] duration-150" style={{ width: `${progressPct}%`, backgroundColor: palette.progress }} />
-            </div>
-          )}
+            {settings.progressStyle === 'top-hairline' && (
+              <div
+                className="absolute inset-x-0 top-0 h-[3px]"
+                style={{ backgroundColor: palette.border }}
+              >
+                <div
+                  className="h-full"
+                  style={{ width: `${progressPct}%`, backgroundColor: palette.progress }}
+                />
+              </div>
+            )}
 
+            {(settings.progressStyle === 'bottom-hairline' ||
+              settings.progressStyle === 'glow-edge') && (
+              <div
+                className="absolute inset-x-0 bottom-0 h-[3px]"
+                style={{ backgroundColor: palette.border }}
+              >
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${progressPct}%`,
+                    backgroundColor: palette.progress,
+                    boxShadow:
+                      settings.progressStyle === 'glow-edge'
+                        ? `0 0 8px ${palette.progress}`
+                        : undefined,
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className={`relative flex flex-col gap-1.5 ${barPadding}`}>
           <div className="relative flex min-w-0 flex-wrap items-center justify-between gap-2">
             {/* Album art + Track / Inline Lyrics info */}
             <div
@@ -1398,20 +1653,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
               <span>{formatAudioTime(displayedDuration)}</span>
             </div>
           )}
-
-          {/* Bottom Hairline / Glow Edge Progress */}
-          {(settings.progressStyle === 'bottom-hairline' || settings.progressStyle === 'glow-edge') && (
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px]" style={{ backgroundColor: palette.border }}>
-              <div
-                className="h-full transition-[width] duration-150"
-                style={{
-                  width: `${progressPct}%`,
-                  backgroundColor: palette.progress,
-                  boxShadow: settings.progressStyle === 'glow-edge' ? `0 0 8px ${palette.progress}` : undefined,
-                }}
-              />
-            </div>
-          )}
+          </div>
         </div>
       </div>
     </>

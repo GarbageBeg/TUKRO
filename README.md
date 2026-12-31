@@ -20,10 +20,10 @@ A fast, offline-first notes Progressive Web App built with **React 19**, **TypeS
 ### Built-In Music & Lyrics Player
 Configured natively under **Settings → Music**:
 - **Non-Overlapping Smart Docking**: Automatically stacks above the Home bottom tray and soft keyboard (`Auto`, `Above keys`, or `Bottom`), or scopes visibility to notes only.
-- **Broad Audio & Folder Sub-Playlists**: Plays **MP3, M4A, FLAC, WAV, OGG, OPUS, AAC, WEBM, AIFF** and more (with normalized MIME handling and stable offline IndexedDB audio caching). Import single files, drag-and-drop folders, or pick entire folders to create selectable folder sub-playlists with matching `.lrc` pairing.
-- **Embedded & Live Inline Lyrics**: Reads offline embedded lyrics and cover artwork from **MP3 (ID3v2 `USLT`/`SYLT`/`APIC`)**, **M4A/MP4 (`©lyr`/`covr`)**, and **FLAC/OGG Vorbis (`LYRICS`/`SYNCEDLYRICS`/`METADATA_BLOCK_PICTURE`)**, attaches `.lrc`/`.txt` files, optionally queries an **LRCLIB**-compatible endpoint when toggled on, and shows live lyrics directly beside album art (*Replace artist*, *Title + lyric*, *2-line lyrics*, or *Off*).
-- **Customizable Layout, Presets & Gestures**: Reorder, hide, or align bar buttons, switch **6 progress bar styles** (including **Full-bar scrub**), save/apply custom presets, and remap swipe **Left / Right / Up / Down** gestures with selectable touch zones.
-- **Media Session & External Bridge**: Integrates with OS lock-screen/notification controls via the Web Media Session API, plus an optional `window.NOTESxFASTExternalMedia` bridge contract when packaged in Android Capacitor with a native NotificationListener plugin.
+- **Broad Audio & Folder Sub-Playlists**: Plays **MP3, M4A, FLAC, WAV, OGG, OPUS, AAC, WEBM, AIFF** and more (with normalized MIME handling and stable offline IndexedDB audio caching). On native Android builds, **NotesAudio** routes playback through **AndroidX Media3 ExoPlayer** for hardware/OS codec decoding including **Dolby Atmos (`E-AC-3` / `AC-3` / `AC-4`)**, **ALAC**, and high-res lossless **M4A/FLAC**. Import single files, drag-and-drop folders, or pick entire folders to create selectable folder sub-playlists with matching `.lrc` pairing.
+- **Embedded & Live Inline Lyrics**: Reads offline embedded lyrics and cover artwork from **MP3 (ID3v2 `USLT`/`SYLT`/`APIC`)**, **M4A/MP4 (`©lyr`/`covr`)**, and **FLAC/OGG Vorbis (`LYRICS`/`SYNCEDLYRICS`/`METADATA_BLOCK_PICTURE`)**, attaches `.lrc`/`.txt` files, optionally queries an **LRCLIB**-compatible endpoint when toggled on, and shows live lyrics directly beside album art (*Replace artist*, *Title + lyric*, *2-line lyrics*, *1 line only*, or *Off*).
+- **Customizable Layout, Presets & Gestures**: Reorder, hide, or align bar buttons, switch **6 edge-to-edge progress bar styles** (including **Full-bar scrub** and **Minimal Pill**), save/apply custom presets, and remap swipe **Left / Right / Up / Down** gestures with selectable touch zones.
+- **Media Session & Native External Bridge**: Integrates with OS lock-screen/notification controls via the Web Media Session API, plus a built-in native Android **ExternalMedia** plugin (`MediaSessionManager` + `NotificationListenerService`) to read and control Spotify, YouTube, and other media apps in Android builds.
 
 ---
 
@@ -102,13 +102,14 @@ npm run build    # Build production bundle + offline Workbox service worker in d
 npm run preview  # Preview the production dist/ build locally
 ```
 
-### 2. Android APK Build (Capacitor)
+### 2. Android APK Build (Native Capacitor + Media3)
+
+The `android/` native project (`com.notesxfast.app`) is committed with pre-wired **NotesAudio** (AndroidX Media3 `ExoPlayer`) and **ExternalMedia** (`MediaSessionManager` + `NotificationListenerService`) Java plugins:
 
 ```bash
 npm install
 npm run build
-npx cap add android     # First time only (creates android/ project)
-npx cap sync android    # Copies dist/ assets into the Capacitor Android shell
+npx cap sync android    # Syncs dist/ web bundle & plugins into android/
 cd android && ./gradlew assembleDebug
 ```
 

@@ -69,8 +69,15 @@ export function ensurePlayableAudioBlob(
 }
 
 /** Produces a helpful offline error message when an audio element fails to decode a track. */
-export function diagnoseAudioMediaError(err: MediaError | null, fileName?: string): string {
+export function diagnoseAudioMediaError(
+  err: MediaError | null,
+  fileName?: string,
+  codecHint?: string,
+): string {
   const ext = fileName?.split('.').pop()?.toUpperCase();
+  if (codecHint && /dolby|atmos|e-ac-3|ac-3|ac-4|alac/i.test(codecHint)) {
+    return `${codecHint} cannot be decoded in a web browser — use the native Android app (Media3 ExoPlayer) for playback.`;
+  }
   if (!err) {
     return ext
       ? `Browser could not play this ${ext} file.`
@@ -79,11 +86,11 @@ export function diagnoseAudioMediaError(err: MediaError | null, fileName?: strin
   switch (err.code) {
     case MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
       if (ext === 'M4A') {
-        return 'This M4A stream or codec (such as Apple Lossless ALAC) is unsupported in this browser.';
+        return 'This M4A codec (such as Dolby Atmos E-AC-3 or Apple Lossless ALAC) is unsupported in web browsers; Android native uses Media3.';
       }
       return ext
         ? `This ${ext} codec is not supported by your browser.`
-        : 'Audio format or codec is not supported by this browser.';
+        : 'Audio format or codec is not supported by your browser.';
     case MediaError.MEDIA_ERR_DECODE:
       return ext
         ? `Failed to decode ${ext} audio frames (file may be corrupted or uses an unsupported codec).`
@@ -101,6 +108,7 @@ export interface EmbeddedAudioMetadata {
   artist?: string;
   album?: string;
   artworkBlob?: Blob;
+  audioCodec?: string;
 }
 
 function decodeText(bytes: Uint8Array, encoding: number): string {
@@ -328,6 +336,37 @@ function parseMp4Atoms(data: Uint8Array, out: EmbeddedAudioMetadata): void {
       out.artworkBlob = new Blob([payload.slice()], { type: mime });
       return true;
     });
+  }
+
+  // Inspect stsd sample entry FourCC for Dolby Atmos / AC-3 / ALAC / AAC detection
+  if (!out.audioCodec) {
+    for (let i = 4; i + 24 <= data.length; i++) {
+      if (
+        data[i] === 0x73 && // s
+        data[i + 1] === 0x74 && // t
+        data[i + 2] === 0x73 && // s
+        data[i + 3] === 0x64 // d
+      ) {
+        const codecPos = i + 16;
+        if (codecPos + 4 <= data.length) {
+          const fourcc = String.fromCharCode(
+            data[codecPos],
+            data[codecPos + 1],
+            data[codecPos + 2],
+            data[codecPos + 3],
+          );
+          if (fourcc === 'ec-3') out.audioCodec = 'Dolby Digital Plus / Atmos (E-AC-3)';
+          else if (fourcc === 'ac-3') out.audioCodec = 'Dolby Digital (AC-3)';
+          else if (fourcc === 'ac-4') out.audioCodec = 'Dolby AC-4';
+          else if (fourcc === 'mlpa') out.audioCodec = 'Dolby TrueHD / MLP';
+          else if (fourcc === 'alac') out.audioCodec = 'Apple Lossless (ALAC)';
+          else if (fourcc === 'mp4a') out.audioCodec = 'AAC (mp4a)';
+          else if (fourcc === 'fLaC') out.audioCodec = 'FLAC in MP4';
+          else if (fourcc === 'Opus' || fourcc === 'opus') out.audioCodec = 'Opus in MP4';
+          if (out.audioCodec) break;
+        }
+      }
+    }
   }
 }
 

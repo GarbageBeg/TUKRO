@@ -16,12 +16,13 @@ export function isNativePlatform(): boolean {
 export async function applyImmersiveMode(enabled: boolean, isDark: boolean): Promise<void> {
   if (!isNativePlatform()) return;
   try {
+    await StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
+    await StatusBar.setBackgroundColor({ color: isDark ? '#131417' : '#f7f5f0' });
     if (enabled) {
       await StatusBar.setOverlaysWebView({ overlay: true });
       await StatusBar.hide();
     } else {
       await StatusBar.setOverlaysWebView({ overlay: false });
-      await StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
       await StatusBar.show();
     }
   } catch {
