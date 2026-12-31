@@ -140,6 +140,10 @@ export const SCROLL_ANIMATION_META: {
   { id: 'bounce-settle', label: 'Spring Settle', desc: 'Playful tactile overshoot' },
   { id: 'blur-soft', label: 'Soft Focus', desc: 'Gentle focus-in reveal' },
   { id: 'focus-dim', label: 'Spotlight', desc: 'Emphasizes centered items' },
+  { id: 'slide-up-skew', label: 'Kinetic Skew', desc: 'Subtle slant straighten' },
+  { id: 'zoom-out-settle', label: 'Pull-Back', desc: 'Gentle scale-down settle' },
+  { id: 'horizon-wipe', label: 'Horizon Wipe', desc: 'Clean clip-path reveal' },
+  { id: 'flip-card', label: 'Page Flip', desc: 'Perspective card unfold' },
 ];
 
 export function resolveFontStack(

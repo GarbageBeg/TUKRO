@@ -46,6 +46,8 @@ export const ALLOWED_EXTENSION_PERMISSIONS = new Set<ExtensionPermission>([
   'note:read',
   'note:insert',
   'storage:widget',
+  'audio:playback',
+  'storage:local',
 ]);
 const MAX_WIDGET_HTML_BYTES = 250_000;
 const MAX_STORAGE_KEY_LEN = 120;

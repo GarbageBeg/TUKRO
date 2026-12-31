@@ -13,6 +13,10 @@ export type AnimationPresetStyle =
   | 'glide-left'
   | 'flip-in'
   | 'gentle'
+  | 'zoom-fade'
+  | 'slide-down'
+  | 'ribbon-sweep'
+  | 'drift-up'
   | 'none';
 export type TitleAlign = 'left' | 'center' | 'right';
 export type NoteOpenMode = 'read-non-empty' | 'always-edit';
@@ -61,7 +65,11 @@ export type ScrollAnimationStyle =
   | 'card-stack'
   | 'bounce-settle'
   | 'blur-soft'
-  | 'focus-dim';
+  | 'focus-dim'
+  | 'slide-up-skew'
+  | 'zoom-out-settle'
+  | 'horizon-wipe'
+  | 'flip-card';
 
 export interface ScrollAnimationConfig {
   style: ScrollAnimationStyle;
@@ -105,7 +113,9 @@ export type BlurStyleId =
 export type ExtensionPermission =
   | 'note:read'
   | 'note:insert'
-  | 'storage:widget';
+  | 'storage:widget'
+  | 'audio:playback'
+  | 'storage:local';
 
 export type HomeToolbarItemId =
   | 'newNote'
@@ -233,7 +243,15 @@ export type WallpaperAnimationId =
   | 'fireflies'
   | 'starfield'
   | 'waves'
-  | 'confetti';
+  | 'confetti'
+  | 'nebula'
+  | 'embers'
+  | 'constellation'
+  | 'dust'
+  | 'sunbeams'
+  | 'ripples'
+  | 'matrix'
+  | 'shootingStars';
 
 export interface WallpaperEffectsConfig {
   blur: number; // 0–24 px

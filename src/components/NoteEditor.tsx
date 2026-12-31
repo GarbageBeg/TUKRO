@@ -137,6 +137,14 @@ const PERMISSION_LABELS: Record<ExtensionPermission, { label: string; desc: stri
     label: 'Private widget storage',
     desc: 'Allows the widget to save its own local history or state offline.',
   },
+  'audio:playback': {
+    label: 'Audio playback',
+    desc: 'Plays local audio files or optional streams with lock-screen controls.',
+  },
+  'storage:local': {
+    label: 'Local storage',
+    desc: 'Saves playlist metadata, lyrics, customization settings, and optional cached audio.',
+  },
 };
 
 function hasUnapprovedPermissions(addon: AddonRecord): boolean {

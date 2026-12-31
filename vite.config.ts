@@ -26,8 +26,8 @@ export default defineConfig(() => {
           short_name: 'NOTESxFAST',
           description:
             'Fully offline, local-first block notes app stored privately in IndexedDB.',
-          theme_color: '#F7F5F0',
-          background_color: '#F7F5F0',
+          theme_color: '#131417',
+          background_color: '#131417',
           display: 'standalone',
           orientation: 'any',
           categories: ['productivity', 'utilities'],

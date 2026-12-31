@@ -878,7 +878,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       Top-layer wallpaper animations
                     </h4>
                     <p className="text-[11px] text-[var(--nx-text-muted)]">
-                      Renders ambient drifting bokeh, fireflies, starfield, silk waves, rain, snow, grid, or aurora directly on top of your wallpaper.
+                      GPU-composited layers (Nebula Drift, Light Rays) plus half-res soft canvas effects (Embers, Constellations, Dust Motes, Ocean Ripples, Matrix Rain, Shooting Stars, Bokeh, Fireflies, Aurora, and more) that auto-pause while scrolling or typing.
                     </p>
                   </div>
 
@@ -2537,11 +2537,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         { id: 'blur-in', label: 'Blur Dissolve', desc: 'Soft optical focus' },
                         { id: 'glide-left', label: 'Glide Lateral', desc: 'Sleek side slide' },
                         { id: 'flip-in', label: 'Editorial Tilt', desc: '3D perspective lift' },
+                        { id: 'zoom-fade', label: 'Zoom Fade', desc: 'Subtle depth pull-in' },
+                        { id: 'slide-down', label: 'Drop Curtain', desc: 'Calm top-down reveal' },
+                        { id: 'ribbon-sweep', label: 'Ribbon Sweep', desc: 'Clean clip-path wipe' },
+                        { id: 'drift-up', label: 'Soft Drift', desc: 'Whisper-gentle rise' },
                         { id: 'gentle', label: 'Gentle Fade', desc: 'Opacity dissolve' },
                         { id: 'none', label: 'Off', desc: 'Instant snaps' },
                       ] as { id: AnimationPresetStyle; label: string; desc: string }[]
                     ).map((opt) => {
-                      const active = (settings.animation.style ?? 'fade-lift') === opt.id;
+                      const active = (settings.animation.style ?? 'blur-in') === opt.id;
                       return (
                         <button
                           key={opt.id}
@@ -2849,7 +2853,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         Card {idx + 1}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[var(--nx-text-muted)] tabular-nums">
-                        {settings.animation.style ?? 'fade-lift'} ·{' '}
+                        {settings.animation.style ?? 'blur-in'} ·{' '}
                         {settings.animation.customDurationMs ??
                           ANIMATION_DURATION_MS[settings.animation.speed]}
                         ms

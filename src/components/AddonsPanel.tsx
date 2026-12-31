@@ -26,6 +26,8 @@ import {
 } from '../core/extensionExport';
 import { STARTER_EXTENSION_EXAMPLE_JSON } from '../core/prebuiltExtensions';
 import { EXTENSION_PERMISSION_META } from '../core/surfaces';
+import { MUSIC_ADDON_ID } from '../types/music';
+import { MusicPlayerBar } from './music/MusicPlayerBar';
 import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
 
@@ -185,120 +187,137 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
         : `${perms.length} permission${perms.length === 1 ? '' : 's'}`;
 
     return (
-      <li key={addon.id} className="p-4 space-y-2.5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="truncate max-w-full text-sm font-semibold text-[var(--nx-text)]">
-                {addon.name}
-              </span>
-              <span className="shrink-0 text-xs text-[var(--nx-text-muted)] tabular-nums">
-                v{addon.version}
-                {addon.builtIn ? ' · Built-in' : ' · Custom'}
-              </span>
-            </div>
-            {addon.description && (
-              <p
-                className={`mt-0.5 break-words text-xs leading-relaxed text-[var(--nx-text-muted)] ${
-                  isDetailsOpen ? '' : 'line-clamp-2'
-                }`}
-              >
-                {addon.description}
-              </p>
-            )}
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--nx-text-muted)]">
-              <span className="truncate max-w-full">
-                {summaryParts.length > 0 ? summaryParts.join(' · ') : 'Extension package'} · {permSummary}
-              </span>
-              {descIsLong && (
-                <button
-                  type="button"
-                  onClick={() => setExpandedId(isDetailsOpen ? null : addon.id)}
-                  className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[var(--nx-accent)] hover:underline cursor-pointer"
-                >
-                  <span>{isDetailsOpen ? 'Less' : 'Details'}</span>
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform duration-150 ${isDetailsOpen ? 'rotate-180' : ''}`}
-                    aria-hidden="true"
-                  />
-                </button>
-              )}
-            </div>
-            {isDetailsOpen && perms.length > 0 && (
-              <ul className="mt-2 space-y-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2 text-[11px] text-[var(--nx-text-muted)]">
-                {perms.map((perm) => {
-                  const meta = EXTENSION_PERMISSION_META[perm];
-                  return (
-                    <li key={perm} className="leading-snug">
-                      <span className="font-medium text-[var(--nx-text)]">
-                        {meta?.label ?? perm}
-                      </span>
-                      {meta?.detail ? ` — ${meta.detail}` : ''}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {addon.enabled && addon.widgetHtml && (
-              <button
-                type="button"
-                onClick={() => setPreviewId(isPreviewOpen ? null : addon.id)}
-                className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
-              >
-                {isPreviewOpen ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                {isPreviewOpen ? 'Hide' : 'Preview'}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => handleExportAddon(addon, 'json')}
-              title={`Export ${addon.name} as .json`}
-              aria-label={`Export ${addon.name} as JSON`}
-              className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              .json
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleExportAddon(addon, 'zip')}
-              title={`Export ${addon.name} as .zip bundle`}
-              aria-label={`Export ${addon.name} as ZIP`}
-              className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              .zip
-            </button>
-
-            <label className="inline-flex min-h-[40px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={addon.enabled}
-                onChange={(e) => handleToggleRequest(addon, e.target.checked)}
-                className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
-              />
-              {addon.enabled ? 'On' : 'Off'}
-            </label>
-
-            {!addon.builtIn && (
-              <button
-                type="button"
-                onClick={() => handleDelete(addon)}
-                aria-label={`Remove ${addon.name}`}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+      <li key={addon.id} className="w-full min-w-0 p-4 space-y-3">
+        {/* Title & version row */}
+        <div className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="max-w-full truncate text-sm font-semibold text-[var(--nx-text)]">
+            {addon.name}
+          </span>
+          <span className="shrink-0 text-xs text-[var(--nx-text-muted)] tabular-nums">
+            v{addon.version}
+            {addon.builtIn ? ' · Built-in' : ' · Custom'}
+          </span>
         </div>
 
-        {isPreviewOpen && addon.enabled && addon.widgetHtml && (
+        {/* Full-width description & expandable permissions */}
+        <div className="w-full min-w-0 space-y-2">
+          {addon.description && (
+            <p
+              className={`w-full min-w-0 text-xs leading-relaxed text-[var(--nx-text-muted)] [overflow-wrap:anywhere] ${
+                isDetailsOpen ? '' : 'line-clamp-2'
+              }`}
+            >
+              {addon.description}
+            </p>
+          )}
+
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--nx-text-muted)]">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {summaryParts.length > 0 ? summaryParts.join(' · ') : 'Extension package'} · {permSummary}
+            </span>
+            {descIsLong && (
+              <button
+                type="button"
+                aria-expanded={isDetailsOpen}
+                onClick={() => setExpandedId(isDetailsOpen ? null : addon.id)}
+                className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[var(--nx-accent)] hover:underline cursor-pointer"
+              >
+                <span>{isDetailsOpen ? 'Less' : 'Details'}</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${isDetailsOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+          </div>
+
+          {isDetailsOpen && perms.length > 0 && (
+            <ul
+              aria-label="Requested permissions"
+              className="flex w-full min-w-0 flex-wrap gap-1.5 pt-0.5"
+            >
+              {perms.map((perm) => {
+                const meta = EXTENSION_PERMISSION_META[perm];
+                return (
+                  <li
+                    key={perm}
+                    className="max-w-full min-w-0 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 py-1.5 text-[11px] leading-snug text-[var(--nx-text-muted)] [overflow-wrap:anywhere]"
+                  >
+                    <span className="font-medium text-[var(--nx-text)]">
+                      {meta?.label ?? perm}
+                    </span>
+                    {meta?.detail ? ` — ${meta.detail}` : ''}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        {/* Dedicated full-width action row */}
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 border-t border-[var(--nx-border)] pt-3">
+          {((addon.enabled && addon.widgetHtml) || addon.id === MUSIC_ADDON_ID) && (
+            <button
+              type="button"
+              onClick={() => setPreviewId(isPreviewOpen ? null : addon.id)}
+              className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+            >
+              {isPreviewOpen ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              {isPreviewOpen ? 'Hide' : 'Preview'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => handleExportAddon(addon, 'json')}
+            title={`Export ${addon.name} as .json`}
+            aria-label={`Export ${addon.name} as JSON`}
+            className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            .json
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleExportAddon(addon, 'zip')}
+            title={`Export ${addon.name} as .zip bundle`}
+            aria-label={`Export ${addon.name} as ZIP`}
+            className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            .zip
+          </button>
+
+          {!addon.builtIn && (
+            <button
+              type="button"
+              onClick={() => handleDelete(addon)}
+              aria-label={`Remove ${addon.name}`}
+              className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-500/10 hover:text-red-500 cursor-pointer"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+
+          <label className="ml-auto inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={addon.enabled}
+              onChange={(e) => handleToggleRequest(addon, e.target.checked)}
+              className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+            />
+            {addon.enabled ? 'On' : 'Off'}
+          </label>
+        </div>
+
+        {isPreviewOpen && addon.id === MUSIC_ADDON_ID && (
+          <div className="w-full min-w-0 pt-1">
+            <MusicPlayerBar preview />
+          </div>
+        )}
+
+        {isPreviewOpen && addon.id !== MUSIC_ADDON_ID && addon.enabled && addon.widgetHtml && (
           <ResizableBox
             height={addon.widgetHeight ?? 180}
             widthPct={100}
@@ -412,7 +431,7 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
             <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nx-text-muted)]">
               Prebuilt extensions
             </h4>
-            <ul className="divide-y divide-[var(--nx-border)] rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+            <ul className="w-full min-w-0 divide-y divide-[var(--nx-border)] rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]">
               {builtInAddons.map(renderAddonRow)}
             </ul>
           </div>
@@ -426,7 +445,7 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
                 No custom extensions imported yet. Try downloading the starter example in the “How to build one” tab and importing it back!
               </div>
             ) : (
-              <ul className="divide-y divide-[var(--nx-border)] rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+              <ul className="w-full min-w-0 divide-y divide-[var(--nx-border)] rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]">
                 {customAddons.map(renderAddonRow)}
               </ul>
             )}

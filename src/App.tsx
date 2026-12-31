@@ -25,6 +25,7 @@ import { DEFAULT_POSTER_TEMPLATES, DEFAULT_SETTINGS, DEFAULT_THEMES } from './co
 import { mergePrebuiltWithInstalled } from './core/extensionHost';
 import { configureHaptics, triggerHaptic } from './core/haptics';
 import { useMediaBlobUrl } from './core/imageUtils';
+import { signalMotionPause } from './core/motionGuard';
 import {
   applyImmersiveMode,
   exitNativeApp,
@@ -39,6 +40,8 @@ import { PinVaultModal } from './components/PinVaultModal';
 import { QuickScratchpadModal } from './components/QuickScratchpadModal';
 import { TrashBinModal } from './components/TrashBinModal';
 import { WallpaperBackdrop } from './components/WallpaperBackdrop';
+import { MusicPlayerBar } from './components/music/MusicPlayerBar';
+import { MUSIC_ADDON_ID } from './types/music';
 
 // Lazy-load secondary modules so the home screen boots instantaneously.
 const LazyNoteEditor = React.lazy(() => import('./components/NoteEditor'));
@@ -194,7 +197,7 @@ export default function App() {
     const { filter: cardBlurFilter } = computeBlurFilter(cardBlurOpts);
 
     const anim = settings.animation;
-    const animStyle = anim.style ?? 'fade-lift';
+    const animStyle = anim.style ?? 'blur-in';
     const isAnimOff = anim.speed === 'off' || animStyle === 'none';
     const durationMs = isAnimOff
       ? 0
@@ -291,6 +294,11 @@ export default function App() {
     settings.performanceMode,
     settings.scrollAnimation,
   ]);
+
+  // Briefly pause ambient wallpaper canvas during route/view transitions for crisp frame pacing
+  useEffect(() => {
+    signalMotionPause(460);
+  }, [route.name]);
 
   // Register daily mode chooser modal on back/Escape stack
   useBackHandler(dailyModalOpen, () => setDailyModalOpen(false));
@@ -680,7 +688,7 @@ export default function App() {
     async (themeId: string) => {
       await db.themes.delete(themeId);
       if (settings.activeThemeId === themeId) {
-        await saveSettings({ activeThemeId: 'editorial-paper' });
+        await saveSettings({ activeThemeId: 'midnight-ink' });
       }
       await reloadAll();
     },
@@ -1125,6 +1133,10 @@ export default function App() {
             }
           }}
         />
+      )}
+
+      {addons.some((a) => a.id === MUSIC_ADDON_ID && a.enabled) && (
+        <MusicPlayerBar isInNote={route.name === 'editor'} />
       )}
 
       <OfflineIndicator />

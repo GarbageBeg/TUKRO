@@ -33,7 +33,21 @@ export const WALLPAPER_ANIMATION_OPTIONS: {
   { id: 'starfield', label: 'Starfield', desc: 'Twinkling cosmic drift' },
   { id: 'waves', label: 'Silk Waves', desc: 'Layered flowing ribbons' },
   { id: 'confetti', label: 'Soft Petals', desc: 'Gentle tumbling shapes' },
+  { id: 'nebula', label: 'Nebula Drift', desc: 'GPU color cloud veil' },
+  { id: 'sunbeams', label: 'Light Rays', desc: 'GPU diagonal sunbeams' },
+  { id: 'embers', label: 'Floating Embers', desc: 'Warm rising glow sparks' },
+  { id: 'constellation', label: 'Constellations', desc: 'Linked drifting stars' },
+  { id: 'dust', label: 'Dust Motes', desc: 'Quiet backlit specks' },
+  { id: 'ripples', label: 'Ocean Ripples', desc: 'Expanding water rings' },
+  { id: 'matrix', label: 'Matrix Rain', desc: 'Falling accent glyphs' },
+  { id: 'shootingStars', label: 'Shooting Stars', desc: 'Twilight meteor trails' },
 ];
+
+/** Ambient wallpaper layers rendered strictly with GPU-composited CSS keyframes (zero JS frame loop). */
+export const CSS_AMBIENT_ANIMATIONS: ReadonlySet<WallpaperAnimationId> = new Set([
+  'nebula',
+  'sunbeams',
+]);
 
 export function normalizeWallpaperEffects(
   raw?: Partial<WallpaperEffectsConfig> | null,

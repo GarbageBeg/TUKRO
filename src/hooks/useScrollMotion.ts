@@ -157,14 +157,21 @@ export function useScrollMotion({
 
     registerElements();
 
-    // Watch for dynamically appended cards/blocks
-    const mo = new MutationObserver(() => {
-      registerElements();
-    });
+    // Watch for dynamically appended cards/blocks — batched into a single rAF to avoid layout thrash
+    let mutRafId = 0;
+    const scheduleRegister = () => {
+      if (mutRafId !== 0) return;
+      mutRafId = window.requestAnimationFrame(() => {
+        mutRafId = 0;
+        registerElements();
+      });
+    };
+    const mo = new MutationObserver(scheduleRegister);
     const observeTarget = rootEl ?? document.body;
     mo.observe(observeTarget, { childList: true, subtree: true });
 
     return () => {
+      if (mutRafId !== 0) window.cancelAnimationFrame(mutRafId);
       observer.disconnect();
       mo.disconnect();
     };

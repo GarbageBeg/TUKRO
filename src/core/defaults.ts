@@ -69,7 +69,7 @@ export const DEFAULT_THEMES: ThemeDefinition[] = [
     fontDisplay: 'editorial-serif',
     spacingScale: 1,
     cornerRadius: 12,
-    animationSpeed: 'normal',
+    animationSpeed: 'slow',
     animationEasing: 'ease-out',
   },
   {
@@ -317,7 +317,7 @@ export const DEFAULT_NOTE_TEMPLATES: NoteTemplateRecord[] = [
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'app-settings',
-  activeThemeId: 'editorial-paper',
+  activeThemeId: 'midnight-ink',
   homeView: 'cards',
   homeToolbarPosition: 'top',
   homeWallpaper: undefined,
@@ -439,10 +439,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     frequency: 'daily',
   },
   animation: {
-    speed: 'normal',
+    speed: 'slow',
     easing: 'ease-out',
     respectReducedMotion: true,
-    style: 'fade-lift',
+    style: 'blur-in',
     intensity: 1,
     staggerCards: true,
     interactiveMotion: true,

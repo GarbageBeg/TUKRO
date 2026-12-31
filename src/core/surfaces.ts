@@ -117,4 +117,12 @@ export const EXTENSION_PERMISSION_META = {
     label: 'Save private widget data',
     detail: 'Can save small key-value data locally for this extension only.',
   },
+  'audio:playback': {
+    label: 'Play audio & lock-screen controls',
+    detail: 'Plays local audio files (or optional streams) and integrates with Media Session controls.',
+  },
+  'storage:local': {
+    label: 'Save playlist, lyrics & settings',
+    detail: 'Stores playlist metadata, attached lyrics, preferences, and optional cached audio locally.',
+  },
 } as const;
