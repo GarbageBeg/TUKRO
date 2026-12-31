@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Blocks,
@@ -12,16 +12,22 @@ import {
   Images,
   LayoutGrid,
   List,
+  Lock,
   Palette,
+  Pin,
+  PinOff,
   Quote,
   RotateCcw,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Type,
+  Unlock,
   Upload,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   AddonRecord,
@@ -32,6 +38,7 @@ import type {
   BlurCustomOptions,
   CustomFontRecord,
   ExtensionPermission,
+  HapticStrength,
   HomeToolbarPosition,
   HomeViewMode,
   NoteOpenMode,
@@ -48,6 +55,7 @@ import { ANIMATION_DURATION_MS, SYSTEM_FONTS } from '../core/constants';
 import { createId } from '../core/dates';
 import { db, registerCustomFont } from '../core/db';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
+import { configureHaptics, triggerHaptic } from '../core/haptics';
 import {
   blurOptionsFromPreset,
   SURFACE_STYLES,
@@ -111,8 +119,8 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
     id: 'surfaces',
     section: 'appearance',
     title: 'Wallpaper effects, top animations, styles & blur',
-    summary: 'Add Bokeh/Rain/Snow/Grid/Aurora wallpaper animations, blur/vignette/grain/tint effects, and Surface Styles.',
-    keywords: 'surface style expand drawer blur slider radius saturation brightness contrast vignette grain tint bokeh rain snow grid aurora wallpaper animation',
+    summary: 'Add Bokeh, Rain, Snow, Grid, Aurora, Fireflies, Starfield, Waves & Petals overlays, blur/vignette/grain/tint effects, and Surface Styles.',
+    keywords: 'surface style expand drawer blur slider radius saturation brightness contrast vignette grain tint bokeh rain snow grid aurora fireflies starfield waves confetti petals wallpaper animation',
   },
   {
     id: 'home-view',
@@ -159,9 +167,9 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'animations',
     section: 'animations',
-    title: 'Whole-app animations & motion',
-    summary: 'Customize animation style, duration ms, intensity, stagger, press feedback, and easing.',
-    keywords: 'animation motion style speed duration intensity stagger interactive hover press easing reduced snappy smooth',
+    title: 'Whole-app animations, motion & tactile haptics',
+    summary: 'Customize animation style, duration ms, intensity, easing, and calibrated haptic vibrations.',
+    keywords: 'animation motion style speed duration intensity stagger interactive hover press easing reduced snappy smooth haptics vibration tactile',
   },
   {
     id: 'custom-fonts',
@@ -176,6 +184,13 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
     title: 'Extensions, widgets & developer guide',
     summary: 'Enable built-in tools, install ZIP/JSON packs, and view extension guide.',
     keywords: 'extension addon widget plugin zip json guide pack studio color converter',
+  },
+  {
+    id: 'pin-vault',
+    section: 'data',
+    title: 'Private PIN Vault & auto-lock',
+    summary: 'Protect individual notes offline with a salted SHA-256 PIN, recovery phrase, and auto-lock timer.',
+    keywords: 'pin lock vault security privacy password recovery unlock auto-lock',
   },
   {
     id: 'backup-install',
@@ -208,6 +223,10 @@ interface SettingsViewProps {
   ) => Promise<void>;
   onDataChanged: () => Promise<void>;
   onDailyOrderChange: (order: 'newest' | 'oldest') => Promise<void>;
+  isVaultUnlocked?: boolean;
+  onOpenPinSetup?: () => void;
+  onOpenPinRemove?: () => void;
+  onLockVaultNow?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -228,17 +247,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onToggleAddon,
   onDataChanged,
   onDailyOrderChange,
+  isVaultUnlocked = false,
+  onOpenPinSetup,
+  onOpenPinRemove,
+  onLockVaultNow,
 }) => {
   const [section, setSection] = useState<SettingsSection>('appearance');
   const [searchQuery, setSearchQuery] = useState('');
   const [stylesExpanded, setStylesExpanded] = useState(false);
+  const [pinnedPreview, setPinnedPreview] = useState(true);
+  const [stickyHeaderHeight, setStickyHeaderHeight] = useState(112);
   const [animPreviewKey, setAnimPreviewKey] = useState(0);
   const [fontError, setFontError] = useState('');
   const [fontMessage, setFontMessage] = useState('');
   const [wallError, setWallError] = useState('');
   const fontInputRef = useRef<HTMLInputElement>(null);
   const homeWallpaperInputRef = useRef<HTMLInputElement>(null);
+  const stickyHeaderRef = useRef<HTMLDivElement>(null);
   const homeWallpaperUrl = useMediaBlobUrl(settings.homeWallpaper);
+
+  useEffect(() => {
+    const el = stickyHeaderRef.current;
+    if (!el) return;
+    const updateHeight = () => {
+      setStickyHeaderHeight(Math.round(el.getBoundingClientRect().height));
+    };
+    updateHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const blurOptions: BlurCustomOptions = useMemo(
     () => settings.blurOptions ?? blurOptionsFromPreset(settings.blurStyle),
@@ -336,7 +375,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="nx-view-enter mx-auto w-full max-w-6xl px-4 pb-24 pt-3 sm:px-6 lg:px-8">
       {/* Sticky Modern Header + Integrated Search */}
-      <div className="nx-sticky-bar nx-blur-bar -mx-4 border-b border-[var(--nx-border)] px-4 py-2.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+      <div
+        ref={stickyHeaderRef}
+        className="nx-sticky-bar nx-blur-bar -mx-4 border-b border-[var(--nx-border)] px-4 py-2.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <button
@@ -481,7 +523,67 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <main className="mt-6 min-w-0 space-y-6">
           {section === 'appearance' && (
             <section key="appearance" className="nx-tab-enter space-y-5">
-              <h2 className="text-base font-semibold text-[var(--nx-text)]">Appearance &amp; Themes</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-[var(--nx-text)]">Appearance &amp; Themes</h2>
+                <button
+                  type="button"
+                  onClick={() => setPinnedPreview((v) => !v)}
+                  aria-pressed={pinnedPreview}
+                  className="nx-press inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap cursor-pointer"
+                >
+                  {pinnedPreview ? (
+                    <>
+                      <Pin className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                      <span>Preview pinned</span>
+                    </>
+                  ) : (
+                    <>
+                      <PinOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Pin preview</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Sticky Live Surface, Wallpaper Effects & Top-Layer Animation Preview */}
+              <div
+                className={
+                  pinnedPreview
+                    ? 'sticky z-20 -mx-1 rounded-[calc(var(--nx-radius)+4px)] border border-[var(--nx-border)] bg-[var(--nx-bg)]/92 p-1.5 shadow-lg backdrop-blur-md'
+                    : ''
+                }
+                style={pinnedPreview ? { top: stickyHeaderHeight + 8 } : undefined}
+              >
+                <div className="relative flex min-h-[124px] sm:min-h-[144px] items-center justify-center overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-3.5 sm:p-4">
+                  <WallpaperBackdrop
+                    imageUrl={homeWallpaperUrl}
+                    fit={settings.homeWallpaperFit}
+                    scrimPct={settings.homeWallpaperScrim}
+                    isDark={activeTheme.isDark}
+                    accentColor={activeTheme.colors.accent}
+                    effects={wallpaperFx}
+                    contained={true}
+                    respectReducedMotion={settings.animation.respectReducedMotion}
+                  />
+                  <div className="nx-surface-card relative z-10 mx-auto w-full max-w-md rounded-[var(--nx-radius)] p-3.5 sm:p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-sm font-semibold text-[var(--nx-text)]">
+                        Live Style &amp; Wallpaper Preview
+                      </div>
+                      <span className="rounded border border-[var(--nx-border)] bg-[var(--nx-bg)]/75 px-1.5 py-0.5 text-[10px] font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        {blurOptions.radius === 0 ? 'No blur' : `${blurOptions.radius}px glass`}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--nx-text-muted)] tabular-nums">
+                      App: {SURFACE_STYLES.find((s) => s.id === settings.appSurface)?.label ?? settings.appSurface} · Note:{' '}
+                      {SURFACE_STYLES.find((s) => s.id === settings.noteSurface)?.label ?? settings.noteSurface} ·{' '}
+                      {wallpaperFx.animation === 'none'
+                        ? 'Anim off'
+                        : `${WALLPAPER_ANIMATION_OPTIONS.find((a) => a.id === wallpaperFx.animation)?.label ?? wallpaperFx.animation} overlay`}
+                    </p>
+                  </div>
+                </div>
+              </div>
 
               {/* Immersive mode */}
               <div className={cardBg}>
@@ -574,32 +676,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <option value="contain">Fit whole image</option>
                     </select>
                   </label>
-                </div>
-
-                {/* Live Surface, Wallpaper Effects & Top-Layer Animation Preview */}
-                <div className="relative min-h-[168px] overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-5 flex items-center justify-center">
-                  <WallpaperBackdrop
-                    imageUrl={homeWallpaperUrl}
-                    fit={settings.homeWallpaperFit}
-                    scrimPct={settings.homeWallpaperScrim}
-                    isDark={activeTheme.isDark}
-                    accentColor={activeTheme.colors.accent}
-                    effects={wallpaperFx}
-                    contained={true}
-                    respectReducedMotion={settings.animation.respectReducedMotion}
-                  />
-                  <div className="nx-surface-card relative z-10 mx-auto w-full max-w-sm rounded-[var(--nx-radius)] p-4">
-                    <div className="text-sm font-semibold text-[var(--nx-text)]">
-                      Wallpaper, Surface &amp; Blur Preview
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--nx-text-muted)] tabular-nums">
-                      {SURFACE_STYLES.find((s) => s.id === settings.noteSurface)?.label ?? settings.noteSurface} ·{' '}
-                      {blurOptions.radius === 0 ? 'Glass off' : `${blurOptions.radius}px glass`} ·{' '}
-                      {wallpaperFx.animation === 'none'
-                        ? 'Anim off'
-                        : `${WALLPAPER_ANIMATION_OPTIONS.find((a) => a.id === wallpaperFx.animation)?.label ?? wallpaperFx.animation} overlay`}
-                    </p>
-                  </div>
                 </div>
 
                 {/* Wallpaper Effects (Blur, Filters, Vignette, Grain, Tint) */}
@@ -782,11 +858,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       Top-layer wallpaper animations
                     </h4>
                     <p className="text-[11px] text-[var(--nx-text-muted)]">
-                      Renders ambient drifting particles, rain, snow, grid, or aurora directly on top of your wallpaper.
+                      Renders ambient drifting bokeh, fireflies, starfield, silk waves, rain, snow, grid, or aurora directly on top of your wallpaper.
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                     {WALLPAPER_ANIMATION_OPTIONS.map((opt) => {
                       const active = wallpaperFx.animation === opt.id;
                       return (
@@ -1951,12 +2027,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <span className="text-xs font-medium text-[var(--nx-text-muted)]">
                     Animation style
                   </span>
-                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {(
                       [
                         { id: 'fade-lift', label: 'Fade & Lift', desc: 'Crisp upward settle' },
                         { id: 'scale-pop', label: 'Scale & Pop', desc: 'Centered zoom bloom' },
                         { id: 'slide-up', label: 'Slide Up', desc: 'Pronounced travel' },
+                        { id: 'spring-bounce', label: 'Spring Bounce', desc: 'Elastic overshoot' },
+                        { id: 'blur-in', label: 'Blur Dissolve', desc: 'Soft optical focus' },
+                        { id: 'glide-left', label: 'Glide Lateral', desc: 'Sleek side slide' },
+                        { id: 'flip-in', label: 'Editorial Tilt', desc: '3D perspective lift' },
                         { id: 'gentle', label: 'Gentle Fade', desc: 'Opacity dissolve' },
                         { id: 'none', label: 'Off', desc: 'Instant snaps' },
                       ] as { id: AnimationPresetStyle; label: string; desc: string }[]
@@ -2006,9 +2086,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       }}
                       className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
                     >
+                      <option value="ultra-slow">Ultra slow (600ms)</option>
                       <option value="slow">Slow (420ms)</option>
                       <option value="normal">Normal (260ms)</option>
                       <option value="fast">Fast (150ms)</option>
+                      <option value="snappiest">Snappiest (95ms)</option>
                       <option value="off">Off (0ms)</option>
                     </select>
                   </label>
@@ -2031,6 +2113,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <option value="ease-out">Calm ease-out</option>
                       <option value="smooth">Smooth ease-in-out</option>
                       <option value="snappy">Snappy</option>
+                      <option value="spring">Spring overshoot</option>
+                      <option value="decelerate">Sharp decelerate</option>
                       <option value="linear">Linear</option>
                     </select>
                   </label>
@@ -2164,6 +2248,81 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
+              {/* Tactile Haptics Engine */}
+              <div className={`${cardBg} space-y-4`}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--nx-text)]">Tactile Haptics</h3>
+                    <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                      Calibrated physical pulses on Android and supported devices for taps, grid snaps, and confirmations.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      configureHaptics(
+                        settings.hapticsEnabled ?? true,
+                        settings.hapticStrength ?? 'medium',
+                      );
+                      triggerHaptic('snap');
+                    }}
+                    className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                  >
+                    <Zap className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                    <span>Test haptic</span>
+                  </button>
+                </div>
+
+                <label className="flex min-h-[44px] items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-sm font-medium text-[var(--nx-text)]">Enable tactile haptics</div>
+                    <div className="text-xs text-[var(--nx-text-muted)]">
+                      Automatically falls back safely when unsupported.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.hapticsEnabled ?? true}
+                    onChange={(e) => {
+                      const nextEnabled = e.target.checked;
+                      configureHaptics(nextEnabled, settings.hapticStrength ?? 'medium');
+                      if (nextEnabled) triggerHaptic('tap');
+                      void onUpdateSettings({ hapticsEnabled: nextEnabled });
+                    }}
+                    className="h-5 w-5 accent-[var(--nx-accent)] cursor-pointer"
+                  />
+                </label>
+
+                <div>
+                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">Pulse strength</span>
+                  <div className="mt-1.5 grid grid-cols-3 gap-2">
+                    {(['light', 'medium', 'crisp'] as HapticStrength[]).map((strength) => {
+                      const active = (settings.hapticStrength ?? 'medium') === strength;
+                      return (
+                        <button
+                          key={strength}
+                          type="button"
+                          aria-pressed={active}
+                          disabled={settings.hapticsEnabled === false}
+                          onClick={() => {
+                            configureHaptics(settings.hapticsEnabled ?? true, strength);
+                            triggerHaptic('snap');
+                            void onUpdateSettings({ hapticStrength: strength });
+                          }}
+                          className={`nx-press min-h-[42px] rounded-[var(--nx-radius)] border text-xs font-medium capitalize disabled:opacity-45 cursor-pointer ${
+                            active
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                          }`}
+                        >
+                          {strength}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               {/* Live Whole-App Animation Preview */}
               <div className={`${cardBg} space-y-3`}>
                 <div className="flex items-center justify-between gap-2">
@@ -2275,7 +2434,92 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {section === 'data' && (
             <section key="data" className="nx-tab-enter space-y-6">
-              <h2 className="text-base font-semibold text-[var(--nx-text)]">Data, install &amp; backups</h2>
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Security, install &amp; backups</h2>
+
+              {/* Private PIN Vault */}
+              <div className={`${cardBg} space-y-4`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--nx-radius)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                      {settings.pinHash && settings.pinSalt ? (
+                        <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                      ) : (
+                        <Lock className="h-5 w-5" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">Private PIN Vault</h3>
+                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        {settings.pinHash && settings.pinSalt
+                          ? 'PIN protection is active locally using salted SHA-256 hashing.'
+                          : 'Set an offline PIN to lock individual notes and mask their previews on Home.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onOpenPinSetup && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          onOpenPinSetup();
+                        }}
+                        className="nx-press min-h-[42px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                      >
+                        {settings.pinHash ? 'Change PIN' : 'Set PIN'}
+                      </button>
+                    )}
+                    {settings.pinHash && settings.pinSalt && isVaultUnlocked && onLockVaultNow && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('snap');
+                          onLockVaultNow();
+                        }}
+                        className="nx-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                      >
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Lock now</span>
+                      </button>
+                    )}
+                    {settings.pinHash && settings.pinSalt && onOpenPinRemove && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('warning');
+                          onOpenPinRemove();
+                        }}
+                        className="nx-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3 text-xs font-medium text-red-600 hover:border-red-400 cursor-pointer"
+                      >
+                        <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Remove PIN</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {settings.pinHash && settings.pinSalt && (
+                  <label className="block max-w-xs border-t border-[var(--nx-border)] pt-3">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Auto-lock vault timeout
+                    </span>
+                    <select
+                      value={String(settings.autoLockMinutes ?? 5)}
+                      onChange={(e) =>
+                        onUpdateSettings({ autoLockMinutes: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
+                    >
+                      <option value="0">Immediately when backgrounded</option>
+                      <option value="5">After 5 minutes</option>
+                      <option value="15">After 15 minutes</option>
+                      <option value="-1">Manual lock only</option>
+                    </select>
+                  </label>
+                )}
+              </div>
+
               <div className={cardBg}>
                 <PWAInstallCard />
               </div>

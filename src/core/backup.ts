@@ -1,5 +1,11 @@
 import JSZip from 'jszip';
-import type { FolderRecord, NoteDocument } from '../types/document';
+import type {
+  BoxStylePreset,
+  FolderRecord,
+  NoteDocument,
+  NoteSnapshotRecord,
+  NoteTemplateRecord,
+} from '../types/document';
 import type {
   AddonRecord,
   AppSettings,
@@ -25,6 +31,9 @@ export interface BackupPreview {
   raw: {
     notes: NoteDocument[];
     folders: FolderRecord[];
+    snapshots: NoteSnapshotRecord[];
+    boxPresets: BoxStylePreset[];
+    noteTemplates: NoteTemplateRecord[];
     settings: AppSettings | null;
     themes: ThemeDefinition[];
     quotes: QuoteItem[];
@@ -56,22 +65,41 @@ function mimeFromExt(name: string): string {
 /** Exports notes.json, settings.json, themes.json, quotes.json, images/, and fonts/ into a single .zip. */
 export async function exportBackupZip(): Promise<Blob> {
   const zip = new JSZip();
-  const [notes, folders, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, mediaBlobs, fontBlobs] =
-    await Promise.all([
-      db.notes.toArray(),
-      db.folders.toArray(),
-      db.settings.get('app-settings'),
-      db.themes.toArray(),
-      db.quotes.toArray(),
-      db.posterTemplates.toArray(),
-      db.addons.toArray(),
-      db.toolbarLayouts.toArray(),
-      db.mediaBlobs.toArray(),
-      db.fontBlobs.toArray(),
-    ]);
+  const [
+    notes,
+    folders,
+    snapshots,
+    boxPresets,
+    noteTemplates,
+    settings,
+    themes,
+    quotes,
+    posterTemplates,
+    addons,
+    toolbarLayouts,
+    mediaBlobs,
+    fontBlobs,
+  ] = await Promise.all([
+    db.notes.toArray(),
+    db.folders.toArray(),
+    db.snapshots.toArray(),
+    db.boxPresets.toArray(),
+    db.noteTemplates.toArray(),
+    db.settings.get('app-settings'),
+    db.themes.toArray(),
+    db.quotes.toArray(),
+    db.posterTemplates.toArray(),
+    db.addons.toArray(),
+    db.toolbarLayouts.toArray(),
+    db.mediaBlobs.toArray(),
+    db.fontBlobs.toArray(),
+  ]);
 
   zip.file('notes.json', JSON.stringify(notes, null, 2));
   zip.file('folders.json', JSON.stringify(folders, null, 2));
+  zip.file('snapshots.json', JSON.stringify(snapshots, null, 2));
+  zip.file('boxPresets.json', JSON.stringify(boxPresets, null, 2));
+  zip.file('noteTemplates.json', JSON.stringify(noteTemplates, null, 2));
   zip.file('settings.json', JSON.stringify(settings ?? {}, null, 2));
   zip.file('themes.json', JSON.stringify(themes, null, 2));
   zip.file('quotes.json', JSON.stringify(quotes, null, 2));
@@ -123,6 +151,9 @@ export async function previewBackupZip(file: File): Promise<BackupPreview> {
 
   const notes = await readJson<NoteDocument[]>('notes.json', []);
   const folders = await readJson<FolderRecord[]>('folders.json', []);
+  const snapshots = await readJson<NoteSnapshotRecord[]>('snapshots.json', []);
+  const boxPresets = await readJson<BoxStylePreset[]>('boxPresets.json', []);
+  const noteTemplates = await readJson<NoteTemplateRecord[]>('noteTemplates.json', []);
   const settings = await readJson<AppSettings | null>('settings.json', null);
   const themes = await readJson<ThemeDefinition[]>('themes.json', []);
   const quotes = await readJson<QuoteItem[]>('quotes.json', []);
@@ -192,22 +223,66 @@ export async function previewBackupZip(file: File): Promise<BackupPreview> {
     imagesCount: images.length,
     fontsCount: fonts.length,
     replaceSettings: Boolean(settings && typeof settings === 'object' && 'activeThemeId' in settings),
-    raw: { notes, folders, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, images, fonts },
+    raw: {
+      notes,
+      folders,
+      snapshots,
+      boxPresets,
+      noteTemplates,
+      settings,
+      themes,
+      quotes,
+      posterTemplates,
+      addons,
+      toolbarLayouts,
+      images,
+      fonts,
+    },
   };
 }
 
 /** Applies a previously previewed backup into IndexedDB. */
 export async function applyBackupPreview(preview: BackupPreview): Promise<void> {
-  const { notes, folders, settings, themes, quotes, posterTemplates, addons, toolbarLayouts, images, fonts } =
-    preview.raw;
+  const {
+    notes,
+    folders,
+    snapshots,
+    boxPresets,
+    noteTemplates,
+    settings,
+    themes,
+    quotes,
+    posterTemplates,
+    addons,
+    toolbarLayouts,
+    images,
+    fonts,
+  } = preview.raw;
   const now = Date.now();
 
   await db.transaction(
     'rw',
-    [db.notes, db.folders, db.settings, db.themes, db.quotes, db.posterTemplates, db.addons, db.toolbarLayouts, db.mediaBlobs, db.fontBlobs],
+    [
+      db.notes,
+      db.folders,
+      db.snapshots,
+      db.boxPresets,
+      db.noteTemplates,
+      db.settings,
+      db.themes,
+      db.quotes,
+      db.posterTemplates,
+      db.addons,
+      db.toolbarLayouts,
+      db.mediaBlobs,
+      db.fontBlobs,
+    ],
     async () => {
       if (notes.length) await db.notes.bulkPut(notes);
       if (folders.length) await db.folders.bulkPut(folders);
+      if (snapshots.length) await db.snapshots.bulkPut(snapshots);
+      if (boxPresets.length) await db.boxPresets.bulkPut(boxPresets);
+      if (noteTemplates.length) await db.noteTemplates.bulkPut(noteTemplates);
       if (themes.length) await db.themes.bulkPut(themes);
       if (quotes.length) await db.quotes.bulkPut(quotes);
       if (posterTemplates.length) await db.posterTemplates.bulkPut(posterTemplates);

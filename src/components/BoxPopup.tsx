@@ -1,6 +1,11 @@
-import React, { useState } from 'react';
-import { Calendar, Check, Palette, Pencil, Plus, Tag, X } from 'lucide-react';
-import type { BoxBlock } from '../types/document';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { BookmarkPlus, Calendar, Check, Palette, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import type { BoxBlock, BoxStylePreset } from '../types/document';
+import { createId } from '../core/dates';
+import { db } from '../core/db';
+import { DEFAULT_BOX_PRESETS } from '../core/defaults';
+import { triggerHaptic } from '../core/haptics';
 
 interface BoxPopupProps {
   initial?: Partial<BoxBlock>;
@@ -13,22 +18,6 @@ interface BoxPopupProps {
 }
 
 type BoxEditorTab = 'write' | 'style' | 'tags';
-
-const BOX_STYLE_PRESETS: Array<{
-  name: string;
-  bg: string;
-  border: string;
-  radius?: number;
-}> = [
-  { name: 'Warm Paper', bg: '#f6f2ea', border: '#dcd4c6' },
-  { name: 'Sage Mist', bg: '#eaf3ee', border: '#bdd4c7' },
-  { name: 'Sky Slate', bg: '#ebf2fa', border: '#bfd2ea' },
-  { name: 'Amber Sand', bg: '#fcf3e1', border: '#e8cfa1' },
-  { name: 'Rose Clay', bg: '#faeef0', border: '#e3c0c6' },
-  { name: 'Obsidian', bg: '#1c1f24', border: '#353a44' },
-  { name: 'Midnight Ink', bg: '#161b26', border: '#2e384d' },
-  { name: 'Deep Forest', bg: '#18241f', border: '#2e453b' },
-];
 
 function normalizeTag(raw: string): string {
   return raw.trim().toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-');
@@ -64,6 +53,48 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
   const [backgroundColor, setBackgroundColor] = useState(initial?.backgroundColor ?? defaultBg);
   const [borderColor, setBorderColor] = useState(initial?.borderColor ?? defaultBorder);
   const [borderRadius, setBorderRadius] = useState(initial?.borderRadius ?? defaultRadius);
+  const [presets, setPresets] = useState<BoxStylePreset[]>(DEFAULT_BOX_PRESETS);
+  const [savingPresetOpen, setSavingPresetOpen] = useState(false);
+  const [presetNameDraft, setPresetNameDraft] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    db.boxPresets
+      .orderBy('createdAt')
+      .toArray()
+      .then((rows) => {
+        if (active && rows.length > 0) setPresets(rows);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveCustomPreset = async () => {
+    const clean = presetNameDraft.trim();
+    if (!clean) return;
+    const rec: BoxStylePreset = {
+      id: createId('boxpre'),
+      name: clean,
+      builtIn: false,
+      backgroundColor,
+      borderColor,
+      borderRadius,
+      createdAt: Date.now(),
+    };
+    await db.boxPresets.put(rec);
+    triggerHaptic('success');
+    setPresets((prev) => [...prev, rec]);
+    setPresetNameDraft('');
+    setSavingPresetOpen(false);
+  };
+
+  const handleDeleteCustomPreset = async (id: string) => {
+    await db.boxPresets.delete(id);
+    triggerHaptic('warning');
+    setPresets((prev) => prev.filter((p) => p.id !== id));
+  };
 
   const addTag = (raw: string) => {
     const clean = normalizeTag(raw);
@@ -95,10 +126,10 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
     });
   };
 
-  return (
+  const content = (
     <form
       onSubmit={handleSubmit}
-      className="nx-view-enter fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col bg-[var(--nx-bg)] text-[var(--nx-text)]"
+      className="nx-backdrop-enter fixed inset-0 z-[70] flex h-[100dvh] w-screen flex-col bg-[var(--nx-bg)] pt-[var(--safe-top)] pb-[var(--safe-bottom)] text-[var(--nx-text)]"
       role="dialog"
       aria-modal="true"
       aria-label={initial ? 'Full-screen box editor' : 'Create box'}
@@ -132,7 +163,7 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
       </header>
 
       {/* Main Full-Screen Workspace */}
-      <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+      <div className="nx-tab-enter mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
         {/* Live Interactive Box Preview */}
         <section aria-label="Box preview" className="shrink-0">
           <div
@@ -243,38 +274,96 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
 
           {activeTab === 'style' && (
             <div className="space-y-5">
-              {/* Quick Theme Swatches */}
-              <div className="space-y-2">
-                <span className="block text-xs font-semibold text-[var(--nx-text)]">
-                  Curated palettes
-                </span>
+              {/* Quick Theme Swatches & Custom Saved Presets */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--nx-text)]">
+                    Box presets ({presets.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      setSavingPresetOpen((v) => !v);
+                    }}
+                    className="nx-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                  >
+                    <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Save current style</span>
+                  </button>
+                </div>
+
+                {savingPresetOpen && (
+                  <div className="flex items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5">
+                    <input
+                      type="text"
+                      value={presetNameDraft}
+                      onChange={(e) => setPresetNameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleSaveCustomPreset();
+                        }
+                      }}
+                      placeholder="Preset name (e.g. Warm Highlight)…"
+                      aria-label="New box preset name"
+                      className="min-h-[38px] min-w-0 flex-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveCustomPreset()}
+                      disabled={!presetNameDraft.trim()}
+                      className="nx-press min-h-[38px] rounded-md bg-[var(--nx-accent)] px-3 text-xs font-semibold text-[var(--nx-accent-contrast)] disabled:opacity-40 cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {BOX_STYLE_PRESETS.map((preset) => {
+                  {presets.map((preset) => {
                     const selected =
-                      backgroundColor.toLowerCase() === preset.bg.toLowerCase() &&
-                      borderColor.toLowerCase() === preset.border.toLowerCase();
+                      backgroundColor.toLowerCase() === preset.backgroundColor.toLowerCase() &&
+                      borderColor.toLowerCase() === preset.borderColor.toLowerCase();
                     return (
-                      <button
-                        key={preset.name}
-                        type="button"
-                        onClick={() => {
-                          setBackgroundColor(preset.bg);
-                          setBorderColor(preset.border);
-                        }}
-                        aria-pressed={selected}
-                        className={`nx-press flex min-h-[48px] items-center gap-2.5 rounded-[var(--nx-radius)] border px-3 text-left text-xs font-medium cursor-pointer ${
-                          selected
-                            ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
-                            : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="h-5 w-5 shrink-0 rounded-md border"
-                          style={{ backgroundColor: preset.bg, borderColor: preset.border }}
-                        />
-                        <span className="truncate">{preset.name}</span>
-                      </button>
+                      <div key={preset.id} className="group relative flex items-stretch">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('tick');
+                            setBackgroundColor(preset.backgroundColor);
+                            setBorderColor(preset.borderColor);
+                            setBorderRadius(preset.borderRadius);
+                          }}
+                          aria-pressed={selected}
+                          className={`nx-press flex min-h-[48px] flex-1 items-center gap-2.5 rounded-[var(--nx-radius)] border px-3 text-left text-xs font-medium cursor-pointer ${
+                            selected
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-5 w-5 shrink-0 border"
+                            style={{
+                              backgroundColor: preset.backgroundColor,
+                              borderColor: preset.borderColor,
+                              borderRadius: Math.min(8, Math.max(2, Math.round(preset.borderRadius / 2))),
+                            }}
+                          />
+                          <span className="truncate">{preset.name}</span>
+                        </button>
+                        {!preset.builtIn && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCustomPreset(preset.id)}
+                            aria-label={`Delete preset ${preset.name}`}
+                            className="ml-1 flex min-h-[44px] min-w-[34px] items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -435,4 +524,6 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
       </div>
     </form>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };

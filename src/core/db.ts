@@ -1,9 +1,16 @@
 import Dexie, { type Table } from 'dexie';
-import type { FolderRecord, NoteDocument } from '../types/document';
+import type {
+  BoxStylePreset,
+  FolderRecord,
+  NoteDocument,
+  NoteSnapshotRecord,
+  NoteTemplateRecord,
+} from '../types/document';
 import type {
   AddonRecord,
   AppSettings,
   CustomFontRecord,
+  EditorToolbarItemId,
   MediaBlobRecord,
   PosterTemplate,
   QuoteItem,
@@ -12,19 +19,26 @@ import type {
   WidgetStorageRecord,
 } from '../types/settings';
 import {
+  createFeatureShowcaseNote,
   createStarterNotes,
   createStarterQuotes,
+  DEFAULT_BOX_PRESETS,
+  DEFAULT_NOTE_TEMPLATES,
   DEFAULT_POSTER_TEMPLATES,
+  DEFAULT_READER_TYPOGRAPHY,
   DEFAULT_SETTINGS,
   DEFAULT_THEMES,
 } from './defaults';
 import { EDITOR_TOOLBAR_META } from './constants';
+import { createId } from './dates';
 import { blurOptionsFromPreset } from './surfaces';
-import type { EditorToolbarItemId } from '../types/settings';
 
 export class NotesxFastDB extends Dexie {
   notes!: Table<NoteDocument, string>;
   folders!: Table<FolderRecord, string>;
+  snapshots!: Table<NoteSnapshotRecord, string>;
+  boxPresets!: Table<BoxStylePreset, string>;
+  noteTemplates!: Table<NoteTemplateRecord, string>;
   settings!: Table<AppSettings, string>;
   themes!: Table<ThemeDefinition, string>;
   quotes!: Table<QuoteItem, string>;
@@ -61,6 +75,22 @@ export class NotesxFastDB extends Dexie {
       fontBlobs: 'id, addonId, createdAt',
       widgetStorage: 'key, addonId, updatedAt',
     });
+    this.version(3).stores({
+      notes: 'id, updatedAt, createdAt, dailyDate, isDailyLog, folderId, pinned, trashedAt',
+      folders: 'id, createdAt, name',
+      snapshots: 'id, noteId, savedAt',
+      boxPresets: 'id, createdAt',
+      noteTemplates: 'id, createdAt',
+      settings: 'id',
+      themes: 'id, addonId',
+      quotes: 'id, createdAt, addonId',
+      posterTemplates: 'id, addonId',
+      addons: 'id, enabled, installedAt',
+      toolbarLayouts: 'id, addonId, target',
+      mediaBlobs: 'id, addonId, createdAt',
+      fontBlobs: 'id, addonId, createdAt',
+      widgetStorage: 'key, addonId, updatedAt',
+    });
   }
 }
 
@@ -80,7 +110,15 @@ export async function ensureDbReady(): Promise<AppSettings> {
     if (!existingSettings) {
       await db.transaction(
         'rw',
-        [db.settings, db.themes, db.posterTemplates, db.quotes, db.notes],
+        [
+          db.settings,
+          db.themes,
+          db.posterTemplates,
+          db.boxPresets,
+          db.noteTemplates,
+          db.quotes,
+          db.notes,
+        ],
         async () => {
           const settings: AppSettings = {
             ...DEFAULT_SETTINGS,
@@ -90,6 +128,8 @@ export async function ensureDbReady(): Promise<AppSettings> {
           await db.settings.put(settings);
           await db.themes.bulkPut(DEFAULT_THEMES);
           await db.posterTemplates.bulkPut(DEFAULT_POSTER_TEMPLATES);
+          await db.boxPresets.bulkPut(DEFAULT_BOX_PRESETS);
+          await db.noteTemplates.bulkPut(DEFAULT_NOTE_TEMPLATES);
           await db.quotes.bulkPut(createStarterQuotes(now));
           await db.notes.bulkPut(createStarterNotes(now));
         },
@@ -105,6 +145,17 @@ export async function ensureDbReady(): Promise<AppSettings> {
     if (existingPosterCount === 0) {
       await db.posterTemplates.bulkPut(DEFAULT_POSTER_TEMPLATES);
     }
+    const existingBoxPresetCount = await db.boxPresets.count();
+    if (existingBoxPresetCount === 0) {
+      await db.boxPresets.bulkPut(DEFAULT_BOX_PRESETS);
+    }
+    const existingNoteTplCount = await db.noteTemplates.count();
+    if (existingNoteTplCount === 0) {
+      await db.noteTemplates.bulkPut(DEFAULT_NOTE_TEMPLATES);
+    }
+
+    // Automatically purge notes trashed over 30 days ago
+    await purgeExpiredTrash(30).catch(() => 0);
 
     // Migrate retired Canvas ('grid') notes cleanly to Fixed Grid ('fixed')
     const legacyCanvasNotes = await db.notes.filter((n) => n.layoutMode === 'grid').toArray();
@@ -116,6 +167,14 @@ export async function ensureDbReady(): Promise<AppSettings> {
           fixedGrid: n.fixedGrid ?? { rows: 2, cols: 2 },
         })),
       );
+    }
+
+    // Seed the All Features Showcase note once for existing users upgrading from an earlier build
+    if (!existingSettings.showcaseNoteSeeded) {
+      const existingShowcase = await db.notes.get('feature-showcase-note');
+      if (!existingShowcase) {
+        await db.notes.put(createFeatureShowcaseNote(now));
+      }
     }
 
     const updated: AppSettings = {
@@ -170,6 +229,13 @@ export async function ensureDbReady(): Promise<AppSettings> {
         : DEFAULT_SETTINGS.wallpaperEffects,
       quotes: { ...DEFAULT_SETTINGS.quotes, ...existingSettings.quotes },
       animation: { ...DEFAULT_SETTINGS.animation, ...existingSettings.animation },
+      hapticsEnabled: existingSettings.hapticsEnabled ?? DEFAULT_SETTINGS.hapticsEnabled,
+      hapticStrength: existingSettings.hapticStrength ?? DEFAULT_SETTINGS.hapticStrength,
+      readerTypography: existingSettings.readerTypography
+        ? { ...DEFAULT_READER_TYPOGRAPHY, ...existingSettings.readerTypography }
+        : DEFAULT_READER_TYPOGRAPHY,
+      autoLockMinutes: existingSettings.autoLockMinutes ?? DEFAULT_SETTINGS.autoLockMinutes,
+      showcaseNoteSeeded: true,
       appOpenCount: (existingSettings.appOpenCount || 0) + 1,
       lastOpenedAt: now,
     };
@@ -178,6 +244,66 @@ export async function ensureDbReady(): Promise<AppSettings> {
   })();
 
   return initPromise;
+}
+
+export async function purgeExpiredTrash(maxAgeDays = 30): Promise<number> {
+  const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
+  const expired = await db.notes
+    .filter((n) => typeof n.trashedAt === 'number' && n.trashedAt < cutoff)
+    .toArray();
+  if (expired.length === 0) return 0;
+  await db.notes.bulkDelete(expired.map((n) => n.id));
+  return expired.length;
+}
+
+function countSnapshotWords(note: Pick<NoteDocument, 'title' | 'blocks'>): number {
+  const parts: string[] = [];
+  if (note.title.trim()) parts.push(note.title.trim());
+  for (const b of note.blocks) {
+    if (b.type === 'text') parts.push(b.spans.map((s) => s.text).join(' '));
+    else if (b.type === 'box' || b.type === 'poster') parts.push(`${b.title ?? ''} ${b.text}`);
+    else if (b.type === 'image' && b.caption) parts.push(b.caption);
+  }
+  const combined = parts.join(' ').trim();
+  return combined ? combined.split(/\s+/).filter(Boolean).length : 0;
+}
+
+/** Saves an offline version snapshot of a note (max 15 snapshots retained per note). */
+export async function saveNoteSnapshot(
+  note: NoteDocument,
+  label = 'Checkpoint',
+): Promise<NoteSnapshotRecord | null> {
+  if (isNoteEmpty(note)) return null;
+  const existing = await db.snapshots.where('noteId').equals(note.id).sortBy('savedAt');
+  const serializedCurrent = JSON.stringify({ title: note.title, blocks: note.blocks });
+  const latest = existing[existing.length - 1];
+  if (
+    latest &&
+    label === 'Auto checkpoint' &&
+    JSON.stringify({ title: latest.title, blocks: latest.blocks }) === serializedCurrent
+  ) {
+    return null;
+  }
+
+  const record: NoteSnapshotRecord = {
+    id: createId('snap'),
+    noteId: note.id,
+    savedAt: Date.now(),
+    label,
+    title: note.title,
+    layoutMode: note.layoutMode,
+    fixedGrid: note.fixedGrid,
+    blocks: JSON.parse(JSON.stringify(note.blocks)),
+    wordCount: countSnapshotWords(note),
+  };
+
+  await db.snapshots.put(record);
+  const all = [...existing, record];
+  if (all.length > 15) {
+    const pruneIds = all.slice(0, all.length - 15).map((s) => s.id);
+    await db.snapshots.bulkDelete(pruneIds);
+  }
+  return record;
 }
 
 export async function saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {

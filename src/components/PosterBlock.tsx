@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowLeft,
@@ -6,6 +7,8 @@ import {
   ArrowUp,
   BookmarkPlus,
   Check,
+  Copy,
+  Download,
   Image as ImageIcon,
   ImagePlus,
   Layers,
@@ -37,6 +40,7 @@ import { createId } from '../core/dates';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
 import { useLongPress } from '../core/longPress';
 import { buildPosterTextureStyle, POSTER_TEXTURES } from '../core/textures';
+import { triggerHaptic } from '../core/haptics';
 import { ResizableBox } from './ResizableBox';
 
 interface PosterBlockProps {
@@ -47,6 +51,9 @@ interface PosterBlockProps {
   readOnly?: boolean;
   inGrid?: boolean;
   onChange: (updated: PosterBlockData) => void;
+  onOpenLightbox?: () => void;
+  onDuplicate?: () => void;
+  onExportPng?: () => void;
   onSaveTemplate?: (
     template: PosterTemplate,
     includeImage: boolean,
@@ -120,6 +127,9 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   readOnly = false,
   inGrid = false,
   onChange,
+  onOpenLightbox,
+  onDuplicate,
+  onExportPng,
   onSaveTemplate,
   onDeleteTemplate,
 }) => {
@@ -155,7 +165,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
   const fontStack = resolveFontStack(block.font, customFonts);
   const autoAdapt = block.autoAdaptText ?? true;
-  const posterHeight = block.height ?? DEFAULT_POSTER_HEIGHT;
+  const posterHeight = block.height ?? (inGrid ? 196 : DEFAULT_POSTER_HEIGHT);
   const posterWidthPct = inGrid ? 100 : (block.widthPct ?? 100);
   const isCustomSized =
     block.height !== undefined || (!inGrid && block.widthPct !== undefined && block.widthPct !== 100);
@@ -616,9 +626,36 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
     return (
       <div
-        className="overflow-hidden rounded-[var(--nx-radius)] border shadow-sm"
+        onClick={
+          readOnly && !forceStage && onOpenLightbox
+            ? () => {
+                triggerHaptic('tap');
+                onOpenLightbox();
+              }
+            : undefined
+        }
+        className={`relative overflow-hidden rounded-[var(--nx-radius)] border shadow-sm ${
+          readOnly && !forceStage && onOpenLightbox ? 'cursor-zoom-in' : ''
+        }`}
         style={{ borderColor: block.borderColor }}
       >
+        {!readOnly && !forceStage && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerHaptic('tap');
+              setStudioOpen(true);
+            }}
+            aria-label="Edit poster full screen"
+            title="Edit poster full screen (or long press)"
+            className="nx-press absolute right-2 top-2 z-20 inline-flex min-h-[34px] items-center gap-1 rounded-md border border-black/15 bg-black/60 px-2 text-[11px] font-semibold text-white backdrop-blur-sm hover:bg-black/80 whitespace-nowrap cursor-pointer"
+          >
+            <Pencil className="h-3 w-3" aria-hidden="true" />
+            <span>Edit</span>
+            <Maximize2 className="h-3 w-3 opacity-80" aria-hidden="true" />
+          </button>
+        )}
         <div
           className={
             isVerticalSplit
@@ -731,7 +768,11 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
 
             <button
               type="button"
-              onClick={() => setStudioOpen(true)}
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('tap');
+                setStudioOpen(true);
+              }}
               aria-label="Edit poster full screen"
               title="Open full-screen poster editor (or long press poster)"
               className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-[var(--nx-accent)]/60 bg-[var(--nx-surface)] px-3 text-xs font-semibold text-[var(--nx-accent)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap cursor-pointer"
@@ -740,67 +781,104 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
               <span>Edit poster</span>
               <Maximize2 className="h-3 w-3 opacity-75" aria-hidden="true" />
             </button>
+
+            {onDuplicate && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerHaptic('tap');
+                  onDuplicate();
+                }}
+                aria-label="Duplicate poster"
+                title="Duplicate poster"
+                className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Duplicate</span>
+              </button>
+            )}
+
+            {onExportPng && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerHaptic('tap');
+                  onExportPng();
+                }}
+                aria-label="Export poster as PNG"
+                title="Export poster as PNG"
+                className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">PNG</span>
+              </button>
+            )}
           </div>
 
           {error && <span className="text-red-600">{error}</span>}
         </div>
       )}
 
-      {/* Full-Screen Modern Poster Studio */}
-      {studioOpen && !readOnly && (
-        <div
-          className="nx-view-enter fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col bg-[var(--nx-bg)] text-[var(--nx-text)]"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Full-screen poster studio"
-        >
-          {/* Studio Top Bar */}
-          <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-3 sm:px-6">
-            <div className="flex min-w-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setStudioOpen(false)}
-                aria-label="Close full-screen poster editor"
-                className="nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-              <h2
-                className="truncate text-base font-semibold tracking-tight text-[var(--nx-text)]"
-                style={{ fontFamily: 'var(--nx-font-display)' }}
-              >
-                Poster studio
-              </h2>
-            </div>
+      {/* Full-Screen Modern Poster Studio (Portaled above all containers) */}
+      {studioOpen &&
+        !readOnly &&
+        (() => {
+          const studioNode = (
+            <div
+              className="nx-backdrop-enter fixed inset-0 z-[70] flex h-[100dvh] w-screen flex-col bg-[var(--nx-bg)] pt-[var(--safe-top)] pb-[var(--safe-bottom)] text-[var(--nx-text)]"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Full-screen poster studio"
+            >
+              {/* Studio Top Bar */}
+              <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-3 sm:px-6">
+                <div className="flex min-w-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStudioOpen(false)}
+                    aria-label="Close full-screen poster editor"
+                    className="nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] cursor-pointer"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                  <h2
+                    className="truncate text-base font-semibold tracking-tight text-[var(--nx-text)]"
+                    style={{ fontFamily: 'var(--nx-font-display)' }}
+                  >
+                    Poster studio
+                  </h2>
+                </div>
 
-            <div className="flex items-center gap-2">
-              {onSaveTemplate && (
-                <button
-                  type="button"
-                  onClick={handleOpenSaveModal}
-                  className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
-                >
-                  <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Save template</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setStudioOpen(false)}
-                className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] whitespace-nowrap cursor-pointer"
-              >
-                <Check className="h-4 w-4" aria-hidden="true" />
-                <span>Done</span>
-              </button>
-            </div>
-          </header>
+                <div className="flex items-center gap-2">
+                  {onSaveTemplate && (
+                    <button
+                      type="button"
+                      onClick={handleOpenSaveModal}
+                      className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
+                    >
+                      <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">Save template</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setStudioOpen(false)}
+                    className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] whitespace-nowrap cursor-pointer"
+                  >
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    <span>Done</span>
+                  </button>
+                </div>
+              </header>
 
-          {/* Studio Body */}
-          <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6">
-            {/* Live Poster Preview Stage */}
-            <section aria-label="Live poster stage" className="shrink-0">
-              {renderPosterCard(Math.min(posterHeight, 260), true)}
-            </section>
+              {/* Studio Body */}
+              <div className="nx-tab-enter mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6">
+                {/* Live Poster Preview Stage */}
+                <section aria-label="Live poster stage" className="shrink-0">
+                  {renderPosterCard(Math.min(posterHeight, 260), true)}
+                </section>
 
             {/* Modern Tab Switcher */}
             <nav
@@ -1425,126 +1503,132 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
+              </div>
+            </div>
+          );
+          return typeof document !== 'undefined' ? createPortal(studioNode, document.body) : studioNode;
+        })()}
 
       {/* Save as Poster Template Dialog */}
-      {saveModalOpen && (
-        <div
-          className="nx-backdrop-enter fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Save poster as template"
-          onClick={() => setSaveModalOpen(false)}
-        >
-          <div
-            className="nx-popover-enter nx-surface-card w-full max-w-md rounded-[var(--nx-radius)] p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--nx-text)]">
-                Save poster as template
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSaveModalOpen(false)}
-                aria-label="Close"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+      {saveModalOpen &&
+        (() => {
+          const modalNode = (
+            <div
+              className="nx-backdrop-enter fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Save poster as template"
+              onClick={() => setSaveModalOpen(false)}
+            >
+              <div
+                className="nx-popover-enter nx-surface-card w-full max-w-md rounded-[var(--nx-radius)] p-5 shadow-xl"
+                onClick={(e) => e.stopPropagation()}
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                    Save poster as template
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setSaveModalOpen(false)}
+                    aria-label="Close"
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
 
-            <form onSubmit={handleConfirmSaveTemplate} className="mt-3 space-y-3">
-              <label className="block">
-                <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                  Template name
-                </span>
-                <input
-                  type="text"
-                  value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
-                  placeholder="e.g. Travel Journal Spread"
-                  autoFocus
-                  className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
-                />
-              </label>
+                <form onSubmit={handleConfirmSaveTemplate} className="mt-3 space-y-3">
+                  <label className="block">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Template name
+                    </span>
+                    <input
+                      type="text"
+                      value={templateName}
+                      onChange={(e) => setTemplateName(e.target.value)}
+                      placeholder="e.g. Travel Journal Spread"
+                      autoFocus
+                      className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--nx-accent)]"
+                    />
+                  </label>
 
-              {block.imageBlobId && (
-                <label className="flex min-h-[44px] items-center gap-2.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2 text-xs text-[var(--nx-text)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeImage}
-                    onChange={(e) => setIncludeImage(e.target.checked)}
-                    className="h-4 w-4 accent-[var(--nx-accent)]"
-                  />
-                  <span>Include a saved copy of the current image</span>
-                </label>
-              )}
+                  {block.imageBlobId && (
+                    <label className="flex min-h-[44px] items-center gap-2.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeImage}
+                        onChange={(e) => setIncludeImage(e.target.checked)}
+                        className="h-4 w-4 accent-[var(--nx-accent)]"
+                      />
+                      <span>Include a saved copy of the current image</span>
+                    </label>
+                  )}
 
-              <p className="text-[11px] leading-relaxed text-[var(--nx-text-muted)]">
-                Saves colors, typography, panel side &amp; width, auto-adapt text, textures, and crop framing locally on this device.
-              </p>
+                  <p className="text-[11px] leading-relaxed text-[var(--nx-text-muted)]">
+                    Saves colors, typography, panel side &amp; width, auto-adapt text, textures, and crop framing locally on this device.
+                  </p>
 
-              {templateMsg && (
-                <p
-                  className={`flex items-center gap-1.5 text-xs ${
-                    templateMsg.kind === 'ok' ? 'text-[var(--nx-accent)]' : 'text-red-600'
-                  }`}
-                  role="status"
-                >
-                  {templateMsg.kind === 'ok' && <Check className="h-3.5 w-3.5" />}
-                  {templateMsg.text}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setSaveModalOpen(false)}
-                  className="nx-press min-h-[42px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingTemplate}
-                  className="nx-press min-h-[42px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] disabled:opacity-50 cursor-pointer"
-                >
-                  {savingTemplate ? 'Saving…' : 'Save template'}
-                </button>
-              </div>
-            </form>
-
-            {onDeleteTemplate && customTemplates.length > 0 && (
-              <div className="mt-4 border-t border-[var(--nx-border)] pt-3">
-                <p className="text-xs font-semibold text-[var(--nx-text)]">
-                  Your saved templates
-                </p>
-                <ul className="mt-2 max-h-36 space-y-1.5 overflow-y-auto">
-                  {customTemplates.map((tpl) => (
-                    <li
-                      key={tpl.id}
-                      className="flex items-center justify-between gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 py-1.5 text-xs"
+                  {templateMsg && (
+                    <p
+                      className={`flex items-center gap-1.5 text-xs ${
+                        templateMsg.kind === 'ok' ? 'text-[var(--nx-accent)]' : 'text-red-600'
+                      }`}
+                      role="status"
                     >
-                      <span className="truncate text-[var(--nx-text)]">{tpl.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteTemplate(tpl.id)}
-                        aria-label={`Delete template ${tpl.name}`}
-                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                      {templateMsg.kind === 'ok' && <Check className="h-3.5 w-3.5" />}
+                      {templateMsg.text}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setSaveModalOpen(false)}
+                      className="nx-press min-h-[42px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingTemplate}
+                      className="nx-press min-h-[42px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingTemplate ? 'Saving…' : 'Save template'}
+                    </button>
+                  </div>
+                </form>
+
+                {onDeleteTemplate && customTemplates.length > 0 && (
+                  <div className="mt-4 border-t border-[var(--nx-border)] pt-3">
+                    <p className="text-xs font-semibold text-[var(--nx-text)]">
+                      Your saved templates
+                    </p>
+                    <ul className="mt-2 max-h-36 space-y-1.5 overflow-y-auto">
+                      {customTemplates.map((tpl) => (
+                        <li
+                          key={tpl.id}
+                          className="flex items-center justify-between gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 py-1.5 text-xs"
+                        >
+                          <span className="truncate text-[var(--nx-text)]">{tpl.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTemplate(tpl.id)}
+                            aria-label={`Delete template ${tpl.name}`}
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      )}
+            </div>
+          );
+          return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
+        })()}
     </div>
   );
 };

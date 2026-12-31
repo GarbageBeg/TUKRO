@@ -8,13 +8,17 @@ import {
   FolderPlus,
   Images,
   LayoutGrid,
+  LayoutTemplate,
   List,
+  Lock,
   Pin,
   Plus,
   Search,
   Settings,
   Tag,
+  Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import type { FolderRecord, NoteDocument } from '../types/document';
 import type {
@@ -37,6 +41,7 @@ import {
   isNoteEmpty,
 } from '../core/db';
 import { useMediaBlobUrl } from '../core/imageUtils';
+import { triggerHaptic } from '../core/haptics';
 import { FolderPickerModal, ManageFoldersModal, TagEditorModal } from './FolderTagModals';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SwipeableNoteItem } from './SwipeableNoteItem';
@@ -63,6 +68,13 @@ interface HomeScreenProps {
   onChooseDailyMode: (mode: 'box' | 'note') => void;
   onToggleView: (mode: HomeViewMode) => void;
   onOpenSettings: () => void;
+  trashedCount?: number;
+  hasPinVault?: boolean;
+  isVaultUnlocked?: boolean;
+  onOpenScratchpad?: () => void;
+  onOpenTemplates?: () => void;
+  onOpenTrash?: () => void;
+  onLockVault?: () => void;
 }
 
 function shadowStyle(level: 'none' | 'soft' | 'lifted', isDark: boolean): string {
@@ -84,6 +96,7 @@ interface NoteItemProps {
   settings: AppSettings;
   isDark: boolean;
   index: number;
+  isLockedMasked?: boolean;
   onOpen: (id: string, mode?: 'read' | 'edit') => void;
   onSwipeAction: (note: NoteDocument, action: SwipeActionId) => void;
 }
@@ -95,14 +108,21 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
   settings,
   isDark,
   index,
+  isLockedMasked = false,
   onOpen,
   onSwipeAction,
 }) => {
   const opts = viewMode === 'cards' ? settings.cards : settings.list;
-  const thumbBlobId = opts.showThumbnail ? extractFirstImageBlobId(note) : undefined;
+  const thumbBlobId = !isLockedMasked && opts.showThumbnail ? extractFirstImageBlobId(note) : undefined;
   const thumbUrl = useMediaBlobUrl(thumbBlobId);
-  const wallpaperUrl = useMediaBlobUrl(opts.useWallpaperBackground ? note.wallpaper : undefined);
-  const preview = opts.showPreview ? extractNotePreview(note, viewMode === 'cards' ? 120 : 95) : '';
+  const wallpaperUrl = useMediaBlobUrl(
+    !isLockedMasked && opts.useWallpaperBackground ? note.wallpaper : undefined,
+  );
+  const preview = isLockedMasked
+    ? 'Protected note · Tap to unlock with PIN'
+    : opts.showPreview
+      ? extractNotePreview(note, viewMode === 'cards' ? 120 : 95)
+      : '';
 
   const cardPad =
     viewMode === 'cards'
@@ -162,21 +182,20 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
           </>
         )}
 
-        <div
-          className={`relative z-10 flex ${
+        <button
+          type="button"
+          onClick={() => onOpen(note.id)}
+          className={`relative z-10 flex w-full min-h-[44px] min-w-0 select-none text-left cursor-pointer ${
             viewMode === 'cards'
               ? 'h-full flex-col justify-between gap-3'
               : 'flex-row items-center justify-between gap-3'
           }`}
-          style={{ padding: cardPad }}
+          style={{ padding: cardPad, color: textColor }}
         >
-          <button
-            type="button"
-            onClick={() => onOpen(note.id)}
-            className={`flex min-h-[44px] min-w-0 flex-1 select-none text-left cursor-pointer ${
-              viewMode === 'cards' ? 'flex-col gap-2.5' : 'flex-row items-center gap-3'
+          <div
+            className={`flex min-w-0 flex-1 ${
+              viewMode === 'cards' ? 'w-full flex-col gap-2.5' : 'flex-row items-center gap-3'
             }`}
-            style={{ color: textColor }}
           >
             {opts.showThumbnail && thumbUrl && viewMode === 'cards' && (
               <div
@@ -211,6 +230,13 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
             <div className="min-w-0 flex-1">
               {opts.showTitle && (
                 <div className="flex items-center gap-1.5 min-w-0">
+                  {note.locked && (
+                    <Lock
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: hasWallpaper ? '#fde68a' : 'var(--nx-accent)' }}
+                      aria-label="Locked"
+                    />
+                  )}
                   {note.pinned && (
                     <Pin
                       className="h-3.5 w-3.5 shrink-0"
@@ -230,7 +256,7 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
                 </div>
               )}
 
-              {opts.showPreview && preview && (
+              {(opts.showPreview || isLockedMasked) && preview && (
                 <p
                   className={`mt-1 text-sm leading-relaxed ${
                     viewMode === 'cards'
@@ -254,7 +280,7 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
                 </p>
               )}
             </div>
-          </button>
+          </div>
 
           <div
             className={`flex shrink-0 items-center gap-2 ${
@@ -278,7 +304,7 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
               <span />
             )}
           </div>
-        </div>
+        </button>
       </article>
     </SwipeableNoteItem>
   );
@@ -290,6 +316,7 @@ interface GalleryTileProps {
   settings: AppSettings;
   isDark: boolean;
   index: number;
+  isLockedMasked?: boolean;
   onOpen: (id: string, mode?: 'read' | 'edit') => void;
   onSwipeAction: (note: NoteDocument, action: SwipeActionId) => void;
 }
@@ -300,6 +327,7 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
   settings,
   isDark,
   index,
+  isLockedMasked = false,
   onOpen,
   onSwipeAction,
 }) => {
@@ -307,15 +335,20 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
   const firstContentImage = note.blocks.find(
     (b) => (b.type === 'image' && b.blobId) || (b.type === 'poster' && b.imageBlobId),
   );
-  const effectiveMediaBlobId = g.useWallpaperBackground
-    ? extractFirstImageBlobId(note)
-    : firstContentImage?.type === 'image'
-      ? firstContentImage.blobId
-      : firstContentImage?.type === 'poster'
-        ? firstContentImage.imageBlobId
-        : undefined;
+  const effectiveMediaBlobId = isLockedMasked
+    ? undefined
+    : g.useWallpaperBackground
+      ? extractFirstImageBlobId(note)
+      : firstContentImage?.type === 'image'
+        ? firstContentImage.blobId
+        : firstContentImage?.type === 'poster'
+          ? firstContentImage.imageBlobId
+          : undefined;
   const mediaUrl = useMediaBlobUrl(effectiveMediaBlobId);
-  const preview = useMemo(() => extractNotePreview(note, 90), [note]);
+  const preview = useMemo(
+    () => (isLockedMasked ? 'Protected note · Tap to unlock' : extractNotePreview(note, 90)),
+    [isLockedMasked, note],
+  );
 
   const aspectClass =
     g.aspectRatio === 'square'
@@ -369,6 +402,9 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
               <div className="flex h-full w-full flex-col justify-between p-3.5 sm:p-4">
                 <div className="min-w-0">
                   <div className="flex items-start gap-1">
+                    {note.locked && (
+                      <Lock className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--nx-accent)]" aria-label="Locked" />
+                    )}
                     {note.pinned && (
                       <Pin className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--nx-accent)]" aria-label="Pinned" />
                     )}
@@ -485,6 +521,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onChooseDailyMode,
   onToggleView,
   onOpenSettings,
+  trashedCount = 0,
+  hasPinVault = false,
+  isVaultUnlocked = true,
+  onOpenScratchpad,
+  onOpenTemplates,
+  onOpenTrash,
+  onLockVault,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -510,6 +553,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   );
 
   const openNoteSmart = (noteId: string, forcedMode?: 'read' | 'edit') => {
+    triggerHaptic('tap');
     if (forcedMode) {
       onOpenNote(noteId, forcedMode);
       return;
@@ -614,9 +658,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       if (!q) return true;
       if (n.title.toLowerCase().includes(q)) return true;
       if (combinedTags.some((t) => t.toLowerCase().includes(q))) return true;
+      if (n.locked && !isVaultUnlocked) return false;
       return extractNotePlainText(n).toLowerCase().includes(q);
     });
-  }, [activeFolderFilter, activeTagFilter, notes, query]);
+  }, [activeFolderFilter, activeTagFilter, isVaultUnlocked, notes, query]);
 
   const { regularNotes, dailyGroups } = useMemo(() => {
     if (settings.dailyMode !== 'note') {
@@ -804,6 +849,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const renderNoteCollection = (list: NoteDocument[]) => {
+    const isMasked = (n: NoteDocument) => Boolean(n.locked && hasPinVault && !isVaultUnlocked);
+
     if (settings.homeView === 'gallery') {
       return (
         <div
@@ -819,6 +866,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               settings={settings}
               isDark={activeTheme.isDark}
               index={idx}
+              isLockedMasked={isMasked(n)}
               onOpen={openNoteSmart}
               onSwipeAction={handleSwipeAction}
             />
@@ -843,6 +891,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 settings={settings}
                 isDark={activeTheme.isDark}
                 index={idx}
+                isLockedMasked={isMasked(n)}
                 onOpen={openNoteSmart}
                 onSwipeAction={handleSwipeAction}
               />
@@ -869,6 +918,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               settings={settings}
               isDark={activeTheme.isDark}
               index={idx}
+              isLockedMasked={isMasked(n)}
               onOpen={openNoteSmart}
               onSwipeAction={handleSwipeAction}
             />
@@ -906,6 +956,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   settings={settings}
                   isDark={activeTheme.isDark}
                   index={rowIdx * colCount + colIdx}
+                  isLockedMasked={isMasked(n)}
                   onOpen={openNoteSmart}
                   onSwipeAction={handleSwipeAction}
                 />
@@ -1032,6 +1083,66 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
                 Folders
               </button>
+
+              {onOpenScratchpad && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    onOpenScratchpad();
+                  }}
+                  aria-label="Open quick scratchpad"
+                  className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap cursor-pointer"
+                >
+                  <Zap className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                  Quick
+                </button>
+              )}
+
+              {onOpenTemplates && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    onOpenTemplates();
+                  }}
+                  aria-label="Browse note templates"
+                  className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap cursor-pointer"
+                >
+                  <LayoutTemplate className="h-3.5 w-3.5" aria-hidden="true" />
+                  Templates
+                </button>
+              )}
+
+              {onOpenTrash && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    onOpenTrash();
+                  }}
+                  aria-label={`Open trash (${trashedCount})`}
+                  className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] whitespace-nowrap tabular-nums cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {trashedCount > 0 ? `Trash (${trashedCount})` : 'Trash'}
+                </button>
+              )}
+
+              {hasPinVault && isVaultUnlocked && onLockVault && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('snap');
+                    onLockVault();
+                  }}
+                  aria-label="Lock PIN vault now"
+                  className="nx-press inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 text-xs font-medium text-[var(--nx-accent)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap cursor-pointer"
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  Lock vault
+                </button>
+              )}
             </div>
           </div>
 
@@ -1320,7 +1431,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           className="nx-popover-enter nx-surface-card fixed left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[var(--nx-radius)] px-4 py-2.5 text-sm shadow-xl"
           style={{ bottom: isBottom ? 88 : 24 }}
         >
-          <span className="text-[var(--nx-text)] whitespace-nowrap">Note deleted</span>
+          <span className="text-[var(--nx-text)] whitespace-nowrap">Moved to trash</span>
           <button
             type="button"
             onClick={async () => {

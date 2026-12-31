@@ -257,32 +257,27 @@ button:not(:disabled):active,
 }
 
 .nx-view-enter {
-  animation: nxFadeLift var(--nx-anim-duration) var(--nx-anim-easing) both;
-  will-change: transform, opacity;
+  animation: nxFadeLift var(--nx-anim-duration) var(--nx-anim-easing) backwards;
 }
 
 .nx-item-enter {
-  animation: nxItemIn var(--nx-anim-duration) var(--nx-anim-easing) both;
-  will-change: transform, opacity;
+  animation: nxItemIn var(--nx-anim-duration) var(--nx-anim-easing) backwards;
 }
 
 .nx-popover-enter {
-  animation: nxPopIn var(--nx-anim-duration) var(--nx-anim-easing) both;
-  will-change: transform, opacity;
+  animation: nxPopIn var(--nx-anim-duration) var(--nx-anim-easing) backwards;
 }
 
 .nx-backdrop-enter {
-  animation: nxBackdropFade calc(var(--nx-anim-duration) * 0.85) var(--nx-anim-easing) both;
+  animation: nxBackdropFade calc(var(--nx-anim-duration) * 0.85) var(--nx-anim-easing) backwards;
 }
 
 .nx-dock-enter {
-  animation: nxDockSlide var(--nx-anim-duration) var(--nx-anim-easing) both;
-  will-change: transform, opacity;
+  animation: nxDockSlide var(--nx-anim-duration) var(--nx-anim-easing) backwards;
 }
 
 .nx-tab-enter {
-  animation: nxTabSlide var(--nx-anim-duration) var(--nx-anim-easing) both;
-  will-change: transform, opacity;
+  animation: nxTabSlide var(--nx-anim-duration) var(--nx-anim-easing) backwards;
 }
 
 /* Smooth CSS Grid accordion expand/collapse animation */
@@ -436,6 +431,56 @@ button:not(:disabled):active,
   }
 }
 
+@keyframes nxSpringBounce {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, calc(var(--nx-anim-distance) * 1.4), 0) scale(calc(var(--nx-anim-scale) - 0.04));
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.018);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes nxBlurDissolve {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+  }
+}
+
+@keyframes nxGlideLateral {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--nx-anim-distance) * 1.6), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes nxEditorialTilt {
+  from {
+    opacity: 0;
+    transform: perspective(720px) rotateX(6deg) translate3d(0, var(--nx-anim-distance), 0);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(720px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+}
+
 /* Global animation style presets */
 [data-anim-style="scale-pop"] .nx-view-enter,
 [data-anim-style="scale-pop"] .nx-item-enter,
@@ -456,6 +501,34 @@ button:not(:disabled):active,
 [data-anim-style="gentle"] .nx-popover-enter,
 [data-anim-style="gentle"] .nx-tab-enter {
   animation-name: nxBackdropFade;
+}
+
+[data-anim-style="spring-bounce"] .nx-view-enter,
+[data-anim-style="spring-bounce"] .nx-item-enter,
+[data-anim-style="spring-bounce"] .nx-popover-enter,
+[data-anim-style="spring-bounce"] .nx-tab-enter {
+  animation-name: nxSpringBounce;
+}
+
+[data-anim-style="blur-in"] .nx-view-enter,
+[data-anim-style="blur-in"] .nx-item-enter,
+[data-anim-style="blur-in"] .nx-popover-enter,
+[data-anim-style="blur-in"] .nx-tab-enter {
+  animation-name: nxBlurDissolve;
+}
+
+[data-anim-style="glide-left"] .nx-view-enter,
+[data-anim-style="glide-left"] .nx-item-enter,
+[data-anim-style="glide-left"] .nx-popover-enter,
+[data-anim-style="glide-left"] .nx-tab-enter {
+  animation-name: nxGlideLateral;
+}
+
+[data-anim-style="flip-in"] .nx-view-enter,
+[data-anim-style="flip-in"] .nx-item-enter,
+[data-anim-style="flip-in"] .nx-popover-enter,
+[data-anim-style="flip-in"] .nx-tab-enter {
+  animation-name: nxEditorialTilt;
 }
 
 [data-anim-interactive="false"] .nx-press:not(:disabled):active,
@@ -504,6 +577,33 @@ button:not(:disabled):active,
     transition-duration: 0.01ms !important;
     transform: none !important;
   }
+}
+
+@keyframes nxShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-7px, 0, 0); }
+  40% { transform: translate3d(7px, 0, 0); }
+  60% { transform: translate3d(-5px, 0, 0); }
+  80% { transform: translate3d(5px, 0, 0); }
+}
+
+@keyframes nxSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nx-shake {
+  animation: nxShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.nx-sheet-enter {
+  animation: nxSheetSlideUp var(--nx-anim-duration) var(--nx-anim-easing) backwards;
 }
 
 ::-webkit-scrollbar {

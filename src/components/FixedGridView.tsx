@@ -1,7 +1,19 @@
-import React from 'react';
-import { ArrowDown, ArrowUp, Box, LayoutTemplate, Minus, Plus, Trash2, Type } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Box,
+  Copy,
+  GripVertical,
+  LayoutTemplate,
+  Minus,
+  Plus,
+  Trash2,
+  Type,
+} from 'lucide-react';
 import type { FixedGridConfig, NoteBlock } from '../types/document';
 import { FIXED_GRID_PRESETS, normalizeFixedGridBlocks } from '../core/gridLayout';
+import { triggerHaptic } from '../core/haptics';
 
 interface FixedGridViewProps {
   blocks: NoteBlock[];
@@ -10,6 +22,8 @@ interface FixedGridViewProps {
   onConfigChange: (next: FixedGridConfig) => void;
   onBlocksChange: (nextBlocks: NoteBlock[]) => void;
   onMoveBlock: (index: number, delta: -1 | 1) => void;
+  onSwapBlocks?: (fromIndex: number, toIndex: number) => void;
+  onDuplicateBlock?: (blockId: string) => void;
   onDeleteBlock: (blockId: string) => void;
   onQuickAddBlock: (kind: 'text' | 'box' | 'poster') => void;
   renderBlock: (block: NoteBlock, index: number) => React.ReactNode;
@@ -22,6 +36,8 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
   onConfigChange,
   onBlocksChange,
   onMoveBlock,
+  onSwapBlocks,
+  onDuplicateBlock,
   onDeleteBlock,
   onQuickAddBlock,
   renderBlock,
@@ -32,7 +48,18 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
   const totalSlots = rows * cols;
   const emptySlotCount = Math.max(0, totalSlots - normalizedBlocks.length);
 
+  const cellRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [dragState, setDragState] = useState<{
+    fromIndex: number;
+    hoverIndex: number;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+  } | null>(null);
+
   const adjustSpan = (blockId: string, field: 'colSpan' | 'rowSpan', delta: -1 | 1) => {
+    triggerHaptic('tap');
     const next = normalizedBlocks.map((b) => {
       if (b.id !== blockId) return b;
       const cur = b.grid?.[field] ?? 1;
@@ -54,6 +81,65 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
     onBlocksChange(next);
   };
 
+  const handleGripPointerDown = (index: number, e: React.PointerEvent<HTMLButtonElement>) => {
+    if (readOnly || normalizedBlocks.length < 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    triggerHaptic('tap');
+    setDragState({
+      fromIndex: index,
+      hoverIndex: index,
+      startX: e.clientX,
+      startY: e.clientY,
+      dx: 0,
+      dy: 0,
+    });
+  };
+
+  const handleGripPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!dragState) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    let foundIndex = dragState.hoverIndex;
+    for (let i = 0; i < normalizedBlocks.length; i += 1) {
+      const el = cellRefs.current[i];
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      if (
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom
+      ) {
+        foundIndex = i;
+        break;
+      }
+    }
+    if (foundIndex !== dragState.hoverIndex) {
+      triggerHaptic('tick');
+    }
+    setDragState((prev) =>
+      prev ? { ...prev, hoverIndex: foundIndex, dx, dy } : null,
+    );
+  };
+
+  const handleGripPointerUp = () => {
+    if (!dragState) return;
+    const { fromIndex, hoverIndex } = dragState;
+    setDragState(null);
+    if (fromIndex !== hoverIndex) {
+      triggerHaptic('snap');
+      if (onSwapBlocks) {
+        onSwapBlocks(fromIndex, hoverIndex);
+      } else {
+        const next = [...normalizedBlocks];
+        [next[fromIndex], next[hoverIndex]] = [next[hoverIndex], next[fromIndex]];
+        onBlocksChange(next);
+      }
+    }
+  };
+
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5">
       {/* Presets & Custom Rows / Columns Controls (Edit mode only) */}
@@ -68,7 +154,10 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
                   key={preset.label}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => onConfigChange({ rows: preset.rows, cols: preset.cols })}
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    onConfigChange({ rows: preset.rows, cols: preset.cols });
+                  }}
                   className={`nx-press min-h-[38px] rounded-md border px-2.5 font-mono text-xs font-semibold tabular-nums cursor-pointer ${
                     active
                       ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
@@ -87,7 +176,10 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
               <span className="text-[var(--nx-text-muted)]">Rows</span>
               <button
                 type="button"
-                onClick={() => onConfigChange({ rows: Math.max(1, rows - 1), cols })}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  onConfigChange({ rows: Math.max(1, rows - 1), cols });
+                }}
                 disabled={rows <= 1}
                 aria-label="Decrease rows"
                 className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] disabled:opacity-35 cursor-pointer"
@@ -110,7 +202,10 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
               />
               <button
                 type="button"
-                onClick={() => onConfigChange({ rows: Math.min(12, rows + 1), cols })}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  onConfigChange({ rows: Math.min(12, rows + 1), cols });
+                }}
                 disabled={rows >= 12}
                 aria-label="Increase rows"
                 className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] disabled:opacity-35 cursor-pointer"
@@ -124,7 +219,10 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
               <span className="text-[var(--nx-text-muted)]">Cols</span>
               <button
                 type="button"
-                onClick={() => onConfigChange({ rows, cols: Math.max(1, cols - 1) })}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  onConfigChange({ rows, cols: Math.max(1, cols - 1) });
+                }}
                 disabled={cols <= 1}
                 aria-label="Decrease columns"
                 className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] disabled:opacity-35 cursor-pointer"
@@ -147,7 +245,10 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
               />
               <button
                 type="button"
-                onClick={() => onConfigChange({ rows, cols: Math.min(8, cols + 1) })}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  onConfigChange({ rows, cols: Math.min(8, cols + 1) });
+                }}
                 disabled={cols >= 8}
                 aria-label="Increase columns"
                 className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] disabled:opacity-35 cursor-pointer"
@@ -175,25 +276,60 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
           {normalizedBlocks.map((block, index) => {
             const cSpan = Math.min(cols, Math.max(1, block.grid?.colSpan ?? 1));
             const rSpan = Math.min(rows, Math.max(1, block.grid?.rowSpan ?? 1));
+            const isDragging = dragState?.fromIndex === index;
+            const isSwapTarget =
+              dragState !== null &&
+              dragState.fromIndex !== index &&
+              dragState.hoverIndex === index;
+
             return (
               <div
                 key={block.id}
-                className={`flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--nx-radius)] ${
+                ref={(el) => {
+                  cellRefs.current[index] = el;
+                }}
+                className={`relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--nx-radius)] transition-shadow duration-150 ${
                   readOnly
                     ? 'border border-[var(--nx-border)]/45 bg-[var(--nx-surface)]/25 p-1.5 sm:p-2'
-                    : 'border border-[var(--nx-border)] bg-[var(--nx-surface)]/55 p-1.5 sm:p-2'
+                    : isSwapTarget
+                      ? 'border-2 border-dashed border-[var(--nx-accent)] bg-[var(--nx-surface-alt)]/75 p-1.5 sm:p-2 shadow-md'
+                      : isDragging
+                        ? 'z-30 border-2 border-[var(--nx-accent)] bg-[var(--nx-surface)] p-1.5 sm:p-2 shadow-2xl'
+                        : 'border border-[var(--nx-border)] bg-[var(--nx-surface)]/55 p-1.5 sm:p-2'
                 }`}
                 style={{
                   gridColumn: cSpan > 1 ? `span ${cSpan} / span ${cSpan}` : undefined,
                   gridRow: rSpan > 1 ? `span ${rSpan} / span ${rSpan}` : undefined,
+                  transform: isDragging
+                    ? `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(1.02)`
+                    : isSwapTarget
+                      ? 'scale(0.985)'
+                      : undefined,
                 }}
               >
                 {!readOnly && (
                   <div className="mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[var(--nx-border)]/70 pb-1 text-[11px]">
                     <div className="flex items-center gap-1">
+                      {normalizedBlocks.length > 1 && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => handleGripPointerDown(index, e)}
+                          onPointerMove={handleGripPointerMove}
+                          onPointerUp={handleGripPointerUp}
+                          onPointerCancel={handleGripPointerUp}
+                          title="Drag onto another cell to swap"
+                          aria-label="Drag to swap cell"
+                          className="min-h-[34px] min-w-[34px] flex touch-none items-center justify-center rounded border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text-muted)] hover:border-[var(--nx-accent)] hover:text-[var(--nx-accent)] cursor-grab active:cursor-grabbing"
+                        >
+                          <GripVertical className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => onMoveBlock(index, -1)}
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          onMoveBlock(index, -1);
+                        }}
                         disabled={index === 0}
                         aria-label="Move cell earlier"
                         className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text-muted)] disabled:opacity-30 cursor-pointer"
@@ -202,7 +338,10 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onMoveBlock(index, 1)}
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          onMoveBlock(index, 1);
+                        }}
                         disabled={index === normalizedBlocks.length - 1}
                         aria-label="Move cell later"
                         className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded border border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text-muted)] disabled:opacity-30 cursor-pointer"
@@ -258,11 +397,28 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
                           </button>
                         </>
                       )}
+                      {onDuplicateBlock && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('tap');
+                            onDuplicateBlock(block.id);
+                          }}
+                          aria-label="Duplicate block"
+                          title="Duplicate block"
+                          className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] cursor-pointer"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => onDeleteBlock(block.id)}
+                        onClick={() => {
+                          triggerHaptic('warning');
+                          onDeleteBlock(block.id);
+                        }}
                         aria-label="Delete block"
-                        className="ml-1 min-h-[34px] min-w-[34px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        className="ml-0.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

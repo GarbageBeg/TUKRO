@@ -40,8 +40,8 @@ export interface ValidationError {
   error: string;
 }
 
-const VALID_SPEEDS = new Set(['slow', 'normal', 'fast', 'off']);
-const VALID_EASINGS = new Set(['ease-out', 'smooth', 'snappy', 'linear']);
+const VALID_SPEEDS = new Set(['ultra-slow', 'slow', 'normal', 'fast', 'snappiest', 'off']);
+const VALID_EASINGS = new Set(['ease-out', 'smooth', 'snappy', 'spring', 'decelerate', 'linear']);
 export const ALLOWED_EXTENSION_PERMISSIONS = new Set<ExtensionPermission>([
   'note:read',
   'note:insert',

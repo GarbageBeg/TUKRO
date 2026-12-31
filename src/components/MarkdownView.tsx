@@ -7,6 +7,9 @@ interface MarkdownViewProps {
   spans: TextSpan[];
   fontFamily: string;
   fontSize: number;
+  lineHeight?: number;
+  letterSpacing?: number;
+  pageWidth?: 'narrow' | 'balanced' | 'wide';
   colorMap?: Record<string, string>;
   onToggleTaskLine?: (lineIndex: number, nextChecked: boolean) => void;
 }
@@ -308,6 +311,9 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
   spans,
   fontFamily,
   fontSize,
+  lineHeight,
+  letterSpacing,
+  pageWidth,
   colorMap,
   onToggleTaskLine,
 }) => {
@@ -829,8 +835,19 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
 
   return (
     <div
-      className="max-w-[72ch] text-[var(--nx-text)]"
-      style={{ fontFamily, fontSize }}
+      className="text-[var(--nx-text)]"
+      style={{
+        fontFamily,
+        fontSize,
+        lineHeight: lineHeight ?? 1.65,
+        letterSpacing: letterSpacing !== undefined ? `${letterSpacing}em` : undefined,
+        maxWidth:
+          pageWidth === 'narrow'
+            ? '56ch'
+            : pageWidth === 'wide'
+              ? '100%'
+              : '68ch',
+      }}
     >
       {elements}
     </div>

@@ -7,19 +7,27 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowDownUp,
   ArrowLeft,
   ArrowUp,
   Blocks,
+  BookmarkPlus,
   BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
+  FileDown,
   Folder,
   Grid3x3,
+  History,
+  Lock,
   Maximize2,
+  Minimize2,
+  MoreHorizontal,
   Pencil,
   Pin,
   Rows3,
@@ -27,6 +35,8 @@ import {
   Sparkles,
   Tag,
   Trash2,
+  Type,
+  Unlock,
   X,
 } from 'lucide-react';
 import type {
@@ -35,9 +45,12 @@ import type {
   ImageBlock,
   NoteBlock,
   NoteDocument,
+  NoteSnapshotRecord,
+  NoteTemplateRecord,
   PosterBlock as PosterBlockData,
   ReadSortDirection,
   ReadSortMode,
+  ReaderTypographyConfig,
 } from '../types/document';
 import type {
   AddonRecord,
@@ -59,9 +72,16 @@ import {
   replaceRangeWithSpan,
   resolveColorToken,
 } from '../core/colorSyntax';
-import { EDITOR_TOOLBAR_META, resolveFontStack } from '../core/constants';
+import { EDITOR_TOOLBAR_META, resolveFontStack, SYSTEM_FONTS } from '../core/constants';
 import { createId, formatShortDate } from '../core/dates';
-import { db, extractNotePlainText, isNoteEmpty } from '../core/db';
+import { db, extractNotePlainText, isNoteEmpty, saveNoteSnapshot } from '../core/db';
+import { DEFAULT_READER_TYPOGRAPHY } from '../core/defaults';
+import {
+  computeNoteStats,
+  exportNoteMarkdownFile,
+  exportPosterPngFile,
+} from '../core/exportNotes';
+import { triggerHaptic } from '../core/haptics';
 import {
   createHistory,
   pushHistory,
@@ -86,6 +106,8 @@ import { BoxPopup } from './BoxPopup';
 import { FixedGridView } from './FixedGridView';
 import { FolderPickerModal, TagEditorModal } from './FolderTagModals';
 import { MarkdownView, toggleTaskCheckboxInSpans } from './MarkdownView';
+import { NoteSnapshotModal } from './NoteSnapshotModal';
+import { ReadingLightbox } from './ReadingLightbox';
 import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
 import { TextBlockEditor } from './TextBlockEditor';
@@ -142,6 +164,8 @@ interface NoteEditorProps {
   ) => Promise<void>;
   onDeletePosterTemplate: (templateId: string) => Promise<void>;
   onUpdateSettings?: (patch: Partial<AppSettings>) => Promise<void>;
+  onTrashNote?: (noteId: string) => Promise<void>;
+  onToggleLock?: (noteId: string) => Promise<void>;
 }
 
 const AdaptiveBoxTextarea: React.FC<{
@@ -194,7 +218,8 @@ const ImageBlockView: React.FC<{
   block: ImageBlock;
   readOnly: boolean;
   onChange: (updated: ImageBlock) => void;
-}> = ({ block, readOnly, onChange }) => {
+  onOpenLightbox?: () => void;
+}> = ({ block, readOnly, onChange, onOpenLightbox }) => {
   const url = useMediaBlobUrl(block.blobId);
   return (
     <figure className="nx-item-enter nx-surface-card overflow-hidden rounded-[var(--nx-radius)]">
@@ -202,7 +227,17 @@ const ImageBlockView: React.FC<{
         <img
           src={url}
           alt={block.alt || 'Inserted image'}
-          className="max-h-[560px] w-full object-contain bg-[var(--nx-surface-alt)]/50"
+          onClick={
+            readOnly && onOpenLightbox
+              ? () => {
+                  triggerHaptic('tap');
+                  onOpenLightbox();
+                }
+              : undefined
+          }
+          className={`max-h-[560px] w-full object-contain bg-[var(--nx-surface-alt)]/50 ${
+            readOnly && onOpenLightbox ? 'cursor-zoom-in' : ''
+          }`}
         />
       ) : (
         <div className="flex h-40 items-center justify-center bg-[var(--nx-surface-alt)]/50 text-sm text-[var(--nx-text-muted)]">
@@ -235,7 +270,16 @@ const BoxCardBlock: React.FC<{
   fontFamily: string;
   onChangeText: (nextText: string) => void;
   onOpenFullScreen: () => void;
-}> = ({ block, readOnly, inGrid, fontFamily, onChangeText, onOpenFullScreen }) => {
+  onOpenLightbox?: () => void;
+}> = ({
+  block,
+  readOnly,
+  inGrid,
+  fontFamily,
+  onChangeText,
+  onOpenFullScreen,
+  onOpenLightbox,
+}) => {
   const longPress = useLongPress({
     enabled: !readOnly,
     onLongPress: onOpenFullScreen,
@@ -254,9 +298,19 @@ const BoxCardBlock: React.FC<{
   return (
     <div
       {...longPress.handlers}
+      onClick={
+        readOnly && onOpenLightbox
+          ? () => {
+              triggerHaptic('tap');
+              onOpenLightbox();
+            }
+          : undefined
+      }
       className={`nx-item-enter min-w-0 p-3 sm:p-4 transition-transform duration-150 ${
         inGrid ? 'flex h-full flex-col' : ''
-      } ${longPress.pressing ? 'scale-[0.985]' : ''}`}
+      } ${longPress.pressing ? 'scale-[0.985]' : ''} ${
+        readOnly && onOpenLightbox ? 'cursor-zoom-in' : ''
+      }`}
       style={{
         backgroundColor: block.backgroundColor,
         border: `1px solid ${block.borderColor}`,
@@ -272,7 +326,10 @@ const BoxCardBlock: React.FC<{
         {!readOnly && (
           <button
             type="button"
-            onClick={onOpenFullScreen}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenFullScreen();
+            }}
             aria-label="Edit box full screen"
             title="Edit box full screen (or long press)"
             className="ml-auto inline-flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium opacity-80 hover:bg-black/10 hover:opacity-100 cursor-pointer"
@@ -325,6 +382,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onSavePosterTemplate,
   onDeletePosterTemplate,
   onUpdateSettings,
+  onTrashNote,
+  onToggleLock,
 }) => {
   const computeInitialMode = (n: NoteDocument): 'read' | 'edit' => {
     if (initialMode) return initialMode;
@@ -351,6 +410,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [tagModalOpen, setTagModalOpen] = useState(false);
   const [wallFxOpen, setWallFxOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [readerTypoOpen, setReaderTypoOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
+  const [lightboxBlockId, setLightboxBlockId] = useState<string | null>(null);
+  const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState('');
   const [toolbarCompressed, setToolbarCompressed] = useState<boolean>(
     () => settings.toolbarEditor.compressed ?? true,
   );
@@ -369,6 +435,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   useBackHandler(templatesOpen, () => setTemplatesOpen(false));
   useBackHandler(widgetsOpen, () => setWidgetsOpen(false));
   useBackHandler(wallFxOpen, () => setWallFxOpen(false));
+  useBackHandler(readerTypoOpen, () => setReaderTypoOpen(false));
+  useBackHandler(moreMenuOpen, () => setMoreMenuOpen(false));
+  useBackHandler(snapshotsOpen, () => setSnapshotsOpen(false));
+  useBackHandler(Boolean(lightboxBlockId), () => setLightboxBlockId(null));
   useBackHandler(Boolean(pendingApprovalAddon), () => setPendingApprovalAddon(null));
 
   const lastEditTimeRef = useRef<number>(0);
@@ -390,10 +460,34 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     () => buildColorMap(activeTheme.namedColors),
     [activeTheme.namedColors],
   );
+  const readerTypo: ReaderTypographyConfig = useMemo(
+    () => ({
+      ...DEFAULT_READER_TYPOGRAPHY,
+      ...(settings.readerTypography ?? {}),
+    }),
+    [settings.readerTypography],
+  );
+
+  const effectiveReadFontStack = useMemo(() => {
+    if (readerTypo.fontOverride === 'sans') return SYSTEM_FONTS[0].stack;
+    if (readerTypo.fontOverride === 'serif') return SYSTEM_FONTS[1].stack;
+    if (readerTypo.fontOverride === 'mono') return SYSTEM_FONTS[2].stack;
+    return resolveFontStack(settings.editorFont, customFonts);
+  }, [customFonts, readerTypo.fontOverride, settings.editorFont]);
+
   const editorFontStack = useMemo(
     () => resolveFontStack(settings.editorFont, customFonts),
     [customFonts, settings.editorFont],
   );
+  const noteStats = useMemo(() => computeNoteStats(note), [note]);
+
+  const flashStatus = useCallback((msg: string) => {
+    setStatusToast(msg);
+    window.setTimeout(() => {
+      setStatusToast((cur) => (cur === msg ? '' : cur));
+    }, 2200);
+  }, []);
+
   const folderName = useMemo(
     () => (note.folderId ? folders.find((f) => f.id === note.folderId)?.name : undefined),
     [folders, note.folderId],
@@ -417,6 +511,18 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     setSaveState('saved');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialNote.id]);
+
+  // Keep locked state synced if PIN setup/unlock updates it externally
+  useEffect(() => {
+    setHistory((prev) => {
+      if (prev.present.id !== initialNote.id) return prev;
+      if (Boolean(prev.present.locked) === Boolean(initialNote.locked)) return prev;
+      return {
+        ...prev,
+        present: { ...prev.present, locked: initialNote.locked },
+      };
+    });
+  }, [initialNote.id, initialNote.locked]);
 
   // Autosave ~500 ms after last change
   useEffect(() => {
@@ -557,6 +663,43 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       next.splice(target, 0, item);
       return { ...cur, blocks: next };
     });
+  };
+
+  const swapBlocks = (fromIndex: number, toIndex: number) => {
+    commitNote((cur) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= cur.blocks.length ||
+        toIndex >= cur.blocks.length
+      ) {
+        return cur;
+      }
+      const next = [...cur.blocks];
+      [next[fromIndex], next[toIndex]] = [next[toIndex], next[fromIndex]];
+      return { ...cur, blocks: next };
+    });
+  };
+
+  const duplicateBlock = (blockId: string) => {
+    const now = Date.now();
+    commitNote((cur) => {
+      const idx = cur.blocks.findIndex((b) => b.id === blockId);
+      if (idx === -1) return cur;
+      const src = cur.blocks[idx];
+      const clone: NoteBlock = {
+        ...JSON.parse(JSON.stringify(src)),
+        id: createId(src.type === 'poster' ? 'poster' : src.type === 'box' ? 'box' : src.type === 'image' ? 'imgb' : 'txt'),
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...cur.blocks];
+      next.splice(idx + 1, 0, clone);
+      return { ...cur, blocks: next };
+    });
+    triggerHaptic('snap');
+    flashStatus('Block duplicated');
   };
 
   const insertMarkdownSnippet = useCallback(
@@ -777,8 +920,64 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     }
     const finalNote: NoteDocument = { ...note, updatedAt: Date.now() };
     await db.notes.put(finalNote);
+    if (history.past.length > 0) {
+      await saveNoteSnapshot(finalNote, 'Auto checkpoint').catch(() => null);
+    }
     onNoteSaved(finalNote);
     onBack();
+  };
+
+  const handleExportMarkdown = async () => {
+    setMoreMenuOpen(false);
+    try {
+      const res = await exportNoteMarkdownFile(note);
+      if (res !== 'cancelled') {
+        triggerHaptic('success');
+        flashStatus(res === 'shared' ? 'Shared Markdown file' : 'Exported Markdown (.md)');
+      }
+    } catch (err) {
+      triggerHaptic('warning');
+      setUploadError(err instanceof Error ? err.message : 'Could not export Markdown.');
+    }
+  };
+
+  const handleExportPosterPng = async (poster: PosterBlockData) => {
+    try {
+      const res = await exportPosterPngFile(poster, customFonts);
+      if (res !== 'cancelled') {
+        triggerHaptic('success');
+        flashStatus(res === 'shared' ? 'Shared PNG poster' : 'Saved poster PNG');
+      }
+    } catch (err) {
+      triggerHaptic('warning');
+      setUploadError(err instanceof Error ? err.message : 'Could not render poster PNG.');
+    }
+  };
+
+  const handleSaveNoteAsTemplate = async () => {
+    setMoreMenuOpen(false);
+    const tpl: NoteTemplateRecord = {
+      id: createId('ntpl'),
+      name: note.title.trim() || 'Custom Template',
+      description: `${note.blocks.length} blocks · ${layoutMode === 'fixed' ? 'Fixed Grid' : 'Flow layout'}`,
+      builtIn: false,
+      layoutMode: layoutMode === 'fixed' ? 'fixed' : 'flow',
+      fixedGrid: note.fixedGrid,
+      tags: note.tags,
+      blocks: JSON.parse(JSON.stringify(note.blocks)),
+      createdAt: Date.now(),
+    };
+    await db.noteTemplates.put(tpl);
+    triggerHaptic('success');
+    flashStatus(`Saved template “${tpl.name}”`);
+  };
+
+  const updateReaderTypo = (patch: Partial<ReaderTypographyConfig>) => {
+    if (!onUpdateSettings) return;
+    triggerHaptic('tap');
+    void onUpdateSettings({
+      readerTypography: { ...readerTypo, ...patch },
+    });
   };
 
   const handleToolbarWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -1042,15 +1241,18 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       >
         {/* Sticky compact top bar */}
         <div
-          className={`nx-sticky-bar nx-blur-bar flex shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] py-2 ${
+          className={`nx-sticky-bar nx-blur-bar flex shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] py-2 transition-opacity duration-200 ${
             isFixedMode
               ? '-mx-2.5 px-2.5 sm:-mx-4 sm:px-4'
               : '-mx-4 px-3 sm:-mx-6 sm:px-5'
-          }`}
+          } ${focusMode ? 'opacity-25 hover:opacity-100 focus-within:opacity-100' : ''}`}
         >
           <button
             type="button"
-            onClick={handleBack}
+            onClick={() => {
+              triggerHaptic('tap');
+              void handleBack();
+            }}
             className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] px-2.5 py-2 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -1061,7 +1263,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             {/* Reading / Edit Mode Toggle */}
             <button
               type="button"
-              onClick={() => setMode((m) => (m === 'read' ? 'edit' : 'read'))}
+              onClick={() => {
+                triggerHaptic('tap');
+                setMode((m) => (m === 'read' ? 'edit' : 'read'));
+              }}
               aria-label={mode === 'read' ? 'Switch to Edit mode' : 'Switch to Reading mode'}
               className={`nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer ${
                 mode === 'read'
@@ -1102,7 +1307,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     aria-pressed={active}
                     aria-label={`${label} layout`}
                     title={`${label} layout`}
-                    onClick={() => handleSelectLayoutMode(id)}
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      handleSelectLayoutMode(id);
+                    }}
                     className={`nx-press inline-flex min-h-[42px] items-center gap-1 px-2.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
                       active
                         ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
@@ -1116,14 +1324,57 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               })}
             </div>
 
+            {mode === 'read' && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setReaderTypoOpen((v) => !v);
+                }}
+                aria-label="Reader typography controls"
+                aria-expanded={readerTypoOpen}
+                title="Reader typography & spacing"
+                className={`nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
+                  readerTypoOpen
+                    ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                    : 'text-[var(--nx-text-muted)]'
+                }`}
+              >
+                <Type className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setFocusMode((v) => !v);
+              }}
+              aria-label={focusMode ? 'Exit focus mode' : 'Enter focus mode'}
+              aria-pressed={focusMode}
+              title={focusMode ? 'Exit focus mode' : 'Focus mode'}
+              className={`nx-press min-h-[44px] min-w-[44px] hidden sm:flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
+                focusMode
+                  ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                  : 'text-[var(--nx-text-muted)]'
+              }`}
+            >
+              {focusMode ? (
+                <Minimize2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={async () => {
+                triggerHaptic('tap');
                 commitNote((cur) => ({ ...cur, pinned: !cur.pinned }));
                 await onTogglePin(note.id);
               }}
               aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
-              className={`nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
+              className={`nx-press min-h-[44px] min-w-[44px] hidden md:flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
                 note.pinned
                   ? 'text-[var(--nx-accent)] bg-[var(--nx-surface-alt)]'
                   : 'text-[var(--nx-text-muted)]'
@@ -1134,18 +1385,24 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
             <button
               type="button"
-              onClick={() => setFolderModalOpen(true)}
+              onClick={() => {
+                triggerHaptic('tap');
+                setFolderModalOpen(true);
+              }}
               aria-label="Assign folder"
-              className="nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] cursor-pointer"
+              className="nx-press min-h-[44px] min-w-[44px] hidden md:flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] cursor-pointer"
             >
               <Folder className="h-4 w-4" aria-hidden="true" />
             </button>
 
             <button
               type="button"
-              onClick={() => setTagModalOpen(true)}
+              onClick={() => {
+                triggerHaptic('tap');
+                setTagModalOpen(true);
+              }}
               aria-label="Manage tags"
-              className="nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] cursor-pointer"
+              className="nx-press min-h-[44px] min-w-[44px] hidden md:flex items-center justify-center rounded-[var(--nx-radius)] text-[var(--nx-text-muted)] cursor-pointer"
             >
               <Tag className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -1153,7 +1410,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             {mode === 'edit' && (
               <button
                 type="button"
-                onClick={() => setWallFxOpen((v) => !v)}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setWallFxOpen((v) => !v);
+                }}
                 aria-label="Wallpaper effects and animations"
                 aria-expanded={wallFxOpen}
                 title="Wallpaper effects & animations"
@@ -1170,7 +1430,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             {widgetAddons.length > 0 && (
               <button
                 type="button"
-                onClick={() => setWidgetsOpen((v) => !v)}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setWidgetsOpen((v) => !v);
+                }}
                 aria-label="Toggle extensions"
                 aria-expanded={widgetsOpen}
                 className={`nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
@@ -1182,6 +1445,25 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <Blocks className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
+
+            {/* Studio Actions Drawer Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setMoreMenuOpen((v) => !v);
+              }}
+              aria-label="More note actions"
+              aria-expanded={moreMenuOpen}
+              title="History, Export, Lock, Templates & Trash"
+              className={`nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
+                moreMenuOpen
+                  ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                  : 'text-[var(--nx-text-muted)]'
+              }`}
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
 
             <div
               role="status"
@@ -1199,10 +1481,225 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </div>
         </div>
 
-        {uploadError && (
-          <p className="mt-3 text-xs text-red-600" role="alert">
-            {uploadError}
-          </p>
+        {(uploadError || statusToast) && (
+          <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
+            {uploadError ? (
+              <p className="text-red-600" role="alert">
+                {uploadError}
+              </p>
+            ) : (
+              <p className="font-medium text-[var(--nx-accent)]" role="status">
+                {statusToast}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Studio Actions Menu Drawer */}
+        {moreMenuOpen && (
+          <div className="nx-popover-enter nx-surface-card mt-3 rounded-[var(--nx-radius)] p-3 space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-semibold text-[var(--nx-text)]">Note studio actions</span>
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen(false)}
+                aria-label="Close actions"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setMoreMenuOpen(false);
+                  setFocusMode((v) => !v);
+                }}
+                className="nx-press flex min-h-[44px] items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+              >
+                {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                <span>{focusMode ? 'Exit focus' : 'Focus mode'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setMoreMenuOpen(false);
+                  setSnapshotsOpen(true);
+                }}
+                className="nx-press flex min-h-[44px] items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+              >
+                <History className="h-3.5 w-3.5" />
+                <span>Version history</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportMarkdown()}
+                className="nx-press flex min-h-[44px] items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                <span>Export Markdown</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveNoteAsTemplate()}
+                className="nx-press flex min-h-[44px] items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+              >
+                <BookmarkPlus className="h-3.5 w-3.5" />
+                <span>Save template</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  setFolderModalOpen(true);
+                }}
+                className="nx-press flex md:hidden min-h-[44px] items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+              >
+                <Folder className="h-3.5 w-3.5" />
+                <span>Folder</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  setTagModalOpen(true);
+                }}
+                className="nx-press flex md:hidden min-h-[44px] items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+              >
+                <Tag className="h-3.5 w-3.5" />
+                <span>Tags</span>
+              </button>
+              {onToggleLock && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    triggerHaptic('tap');
+                    setMoreMenuOpen(false);
+                    await onToggleLock(note.id);
+                  }}
+                  className="nx-press flex min-h-[44px] items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                >
+                  {note.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                  <span>{note.locked ? 'Unlock note' : 'PIN lock note'}</span>
+                </button>
+              )}
+              {onTrashNote && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    triggerHaptic('warning');
+                    setMoreMenuOpen(false);
+                    await onTrashNote(note.id);
+                  }}
+                  className="nx-press flex min-h-[44px] items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-red-600 hover:border-red-400 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Move to trash</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Reading Mode Typography & Spacing Controls */}
+        {readerTypoOpen && mode === 'read' && (
+          <div className="nx-popover-enter nx-surface-card mt-3 rounded-[var(--nx-radius)] p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-[var(--nx-text)]">Reader typography &amp; width</p>
+                <p className="text-[11px] text-[var(--nx-text-muted)]">
+                  Tune reading spacing, column measure, and font face.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReaderTypoOpen(false)}
+                aria-label="Close reader typography"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="block">
+                <span className="flex justify-between text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                  <span>Line height</span>
+                  <span>{readerTypo.lineHeight.toFixed(2)}</span>
+                </span>
+                <input
+                  type="range"
+                  min={1.35}
+                  max={2.0}
+                  step={0.05}
+                  value={readerTypo.lineHeight}
+                  onChange={(e) => updateReaderTypo({ lineHeight: Number(e.target.value) })}
+                  className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="flex justify-between text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                  <span>Letter spacing</span>
+                  <span>{readerTypo.letterSpacing.toFixed(2)}em</span>
+                </span>
+                <input
+                  type="range"
+                  min={-0.02}
+                  max={0.06}
+                  step={0.01}
+                  value={readerTypo.letterSpacing}
+                  onChange={(e) => updateReaderTypo({ letterSpacing: Number(e.target.value) })}
+                  className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                />
+              </label>
+
+              <div>
+                <span className="block text-[11px] text-[var(--nx-text-muted)]">Column width</span>
+                <div className="mt-1 grid grid-cols-3 gap-1">
+                  {(['narrow', 'balanced', 'wide'] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => updateReaderTypo({ pageWidth: w })}
+                      aria-pressed={readerTypo.pageWidth === w}
+                      className={`min-h-[34px] rounded-md border text-[11px] font-medium capitalize cursor-pointer ${
+                        readerTypo.pageWidth === w
+                          ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                      }`}
+                    >
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-[11px] text-[var(--nx-text-muted)]">Reader face</span>
+                <div className="mt-1 grid grid-cols-4 gap-1">
+                  {(['theme', 'sans', 'serif', 'mono'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => updateReaderTypo({ fontOverride: f })}
+                      aria-pressed={readerTypo.fontOverride === f}
+                      className={`min-h-[34px] rounded-md border text-[11px] font-medium capitalize cursor-pointer ${
+                        readerTypo.fontOverride === f
+                          ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Active Extensions Drawer */}
@@ -1670,6 +2167,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               `Updated ${formatShortDate(note.updatedAt)}`,
               folderName || null,
               ...(note.tags ?? []).map((t) => `#${t}`),
+              `${noteStats.words} words`,
+              noteStats.readMinutes > 0 ? `${noteStats.readMinutes} min read` : null,
+              noteStats.tasksTotal > 0 ? `${noteStats.tasksDone}/${noteStats.tasksTotal} tasks` : null,
+              note.locked ? 'Locked' : null,
               mode === 'read' ? 'Reading mode' : null,
             ]
               .filter(Boolean)
@@ -1779,9 +2280,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   <MarkdownView
                     spans={block.spans}
                     colorMap={colorMap}
-                    fontFamily={editorFontStack}
+                    fontFamily={effectiveReadFontStack}
                     fontSize={settings.editorFontSize}
+                    lineHeight={readerTypo.lineHeight}
+                    letterSpacing={readerTypo.letterSpacing}
+                    pageWidth={readerTypo.pageWidth}
                     onToggleTaskLine={(lineIndex, nextChecked) => {
+                      triggerHaptic('tick');
                       const nextSpans = toggleTaskCheckboxInSpans(
                         block.spans,
                         lineIndex,
@@ -1822,6 +2327,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                       updateBlock(block.id, { ...block, text: nextText }, true)
                     }
                     onOpenFullScreen={() => setBoxPopup({ mode: 'edit', block })}
+                    onOpenLightbox={() => setLightboxBlockId(block.id)}
                   />
                 );
               }
@@ -1832,6 +2338,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     block={block}
                     readOnly={mode === 'read'}
                     onChange={(updated) => updateBlock(block.id, updated, true)}
+                    onOpenLightbox={() => setLightboxBlockId(block.id)}
                   />
                 );
               }
@@ -1852,6 +2359,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     readOnly={mode === 'read'}
                     inGrid={isFixedMode}
                     onChange={(updated) => updateBlock(block.id, updated, true)}
+                    onOpenLightbox={() => setLightboxBlockId(block.id)}
+                    onDuplicate={() => duplicateBlock(block.id)}
+                    onExportPng={() => void handleExportPosterPng(block)}
                     onSaveTemplate={onSavePosterTemplate}
                     onDeleteTemplate={onDeletePosterTemplate}
                   />
@@ -1879,6 +2389,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                     commitNote((cur) => ({ ...cur, blocks: nextBlocks }), false)
                   }
                   onMoveBlock={moveBlock}
+                  onSwapBlocks={swapBlocks}
+                  onDuplicateBlock={duplicateBlock}
                   onDeleteBlock={deleteBlock}
                   onQuickAddBlock={(kind) => {
                     if (kind === 'text') handleAddText();
@@ -1891,14 +2403,42 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             }
 
             return (
-              <div className="space-y-5">
+              <div
+                className="mx-auto w-full space-y-5"
+                style={
+                  mode === 'read'
+                    ? {
+                        maxWidth:
+                          readerTypo.pageWidth === 'narrow'
+                            ? '60ch'
+                            : readerTypo.pageWidth === 'wide'
+                              ? '100%'
+                              : '74ch',
+                      }
+                    : undefined
+                }
+              >
                 {displayedBlocks.map((block, index) => (
-                  <div key={block.id} className="group relative">
-                    {mode === 'edit' && (
+                  <div
+                    key={block.id}
+                    onFocus={() => setActiveBlockId(block.id)}
+                    onMouseEnter={() => {
+                      if (focusMode) setActiveBlockId(block.id);
+                    }}
+                    className={`group relative transition-opacity duration-200 ${
+                      focusMode && activeBlockId && activeBlockId !== block.id
+                        ? 'opacity-45 hover:opacity-100 focus-within:opacity-100'
+                        : ''
+                    }`}
+                  >
+                    {mode === 'edit' && !focusMode && (
                       <div className="mb-1 flex items-center justify-end gap-1 opacity-80">
                         <button
                           type="button"
-                          onClick={() => moveBlock(index, -1)}
+                          onClick={() => {
+                            triggerHaptic('tick');
+                            moveBlock(index, -1);
+                          }}
                           disabled={index === 0}
                           aria-label="Move block up"
                           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
@@ -1907,7 +2447,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => moveBlock(index, 1)}
+                          onClick={() => {
+                            triggerHaptic('tick');
+                            moveBlock(index, 1);
+                          }}
                           disabled={index === note.blocks.length - 1}
                           aria-label="Move block down"
                           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] disabled:opacity-30 cursor-pointer"
@@ -1916,7 +2459,19 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteBlock(block.id)}
+                          onClick={() => duplicateBlock(block.id)}
+                          aria-label="Duplicate block"
+                          title="Duplicate block"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                        >
+                          <Copy className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('warning');
+                            deleteBlock(block.id);
+                          }}
                           aria-label="Delete block"
                           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
                         >
@@ -2001,74 +2556,141 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           />
         )}
 
-        {pendingApprovalAddon && (
-          <div
-            className="nx-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Approve permissions for ${pendingApprovalAddon.name}`}
-            onClick={() => setPendingApprovalAddon(null)}
-          >
-            <div
-              className="nx-popover-enter nx-surface-card w-full max-w-md rounded-[var(--nx-radius)] p-5 shadow-xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className="text-sm font-semibold text-[var(--nx-text)]">
-                Allow “{pendingApprovalAddon.widgetTitle || pendingApprovalAddon.name}” permissions?
-              </h3>
-              <p className="mt-1 text-xs text-[var(--nx-text-muted)]">
-                This widget runs in an isolated offline sandbox. Approve its requested access before turning it on for this note:
-              </p>
-              <ul className="mt-3 space-y-2">
-                {(pendingApprovalAddon.requestedPermissions ?? []).map((perm) => {
-                  const info = PERMISSION_LABELS[perm];
-                  return (
-                    <li
-                      key={perm}
-                      className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2"
+        {pendingApprovalAddon &&
+          (() => {
+            const modalNode = (
+              <div
+                className="nx-backdrop-enter fixed inset-0 z-[75] flex items-center justify-center bg-black/45 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Approve permissions for ${pendingApprovalAddon.name}`}
+                onClick={() => setPendingApprovalAddon(null)}
+              >
+                <div
+                  className="nx-popover-enter nx-surface-card w-full max-w-md rounded-[var(--nx-radius)] p-5 shadow-xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                    Allow “{pendingApprovalAddon.widgetTitle || pendingApprovalAddon.name}” permissions?
+                  </h3>
+                  <p className="mt-1 text-xs text-[var(--nx-text-muted)]">
+                    This widget runs in an isolated offline sandbox. Approve its requested access before turning it on for this note:
+                  </p>
+                  <ul className="mt-3 space-y-2">
+                    {(pendingApprovalAddon.requestedPermissions ?? []).map((perm) => {
+                      const info = PERMISSION_LABELS[perm];
+                      return (
+                        <li
+                          key={perm}
+                          className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 py-2"
+                        >
+                          <div className="text-xs font-semibold text-[var(--nx-text)]">
+                            {info?.label || perm}
+                          </div>
+                          <div className="text-[11px] text-[var(--nx-text-muted)]">
+                            {info?.desc || perm}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <div className="mt-4 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPendingApprovalAddon(null)}
+                      className="nx-press min-h-[40px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
                     >
-                      <div className="text-xs font-semibold text-[var(--nx-text)]">
-                        {info?.label || perm}
-                      </div>
-                      <div className="text-[11px] text-[var(--nx-text-muted)]">
-                        {info?.desc || perm}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className="mt-4 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPendingApprovalAddon(null)}
-                  className="nx-press min-h-[40px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const target = pendingApprovalAddon;
-                    setPendingApprovalAddon(null);
-                    await onToggleAddon(
-                      target,
-                      target.enabled,
-                      target.requestedPermissions ?? [],
-                    );
-                    setAddonOverrideForNote(target.id, 'on');
-                  }}
-                  className="nx-press min-h-[40px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
-                >
-                  Approve & Enable
-                </button>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const target = pendingApprovalAddon;
+                        setPendingApprovalAddon(null);
+                        await onToggleAddon(
+                          target,
+                          target.enabled,
+                          target.requestedPermissions ?? [],
+                        );
+                        setAddonOverrideForNote(target.id, 'on');
+                      }}
+                      className="nx-press min-h-[40px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                    >
+                      Approve &amp; Enable
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            );
+            return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
+          })()}
       </div>
 
-      {/* Redesigned Floating Collapsible Editor Toolbar (Edit mode only) */}
-      {mode === 'edit' && (
+      {/* Focus Mode Minimal Floating Telemetry & Exit Bar */}
+      {focusMode && (
+        <div
+          className="nx-dock-enter fixed left-1/2 z-30 -translate-x-1/2"
+          style={{
+            bottom: keyboardOpen
+              ? bottomOffset + 8
+              : `calc(max(var(--safe-bottom), 10px) + ${bottomOffset}px)`,
+          }}
+        >
+          <div className="nx-blur-bar flex items-center gap-3 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)]/90 px-4 py-2 text-xs shadow-lg">
+            <span className="font-mono text-[var(--nx-text-muted)] tabular-nums">
+              {noteStats.words}w · {noteStats.chars}c · {noteStats.readMinutes || 1}m
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setFocusMode(false);
+              }}
+              className="nx-press inline-flex min-h-[32px] items-center gap-1 rounded-full bg-[var(--nx-accent)] px-3 text-[11px] font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+            >
+              <Minimize2 className="h-3 w-3" aria-hidden="true" />
+              <span>Exit focus</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Version History Modal */}
+      {snapshotsOpen && (
+        <NoteSnapshotModal
+          note={note}
+          onClose={() => setSnapshotsOpen(false)}
+          onRestoreSnapshot={(snap: NoteSnapshotRecord) => {
+            void saveNoteSnapshot(note, 'Before restore').then(() => {
+              commitNote(
+                (cur) => ({
+                  ...cur,
+                  title: snap.title,
+                  layoutMode: snap.layoutMode ?? cur.layoutMode,
+                  fixedGrid: snap.fixedGrid ?? cur.fixedGrid,
+                  blocks: JSON.parse(JSON.stringify(snap.blocks)),
+                }),
+                false,
+              );
+              setSnapshotsOpen(false);
+              flashStatus('Restored version checkpoint');
+            });
+          }}
+        />
+      )}
+
+      {/* Reading Lightbox (Poster / Box / Image) */}
+      {lightboxBlockId && (
+        <ReadingLightbox
+          blocks={note.blocks}
+          initialBlockId={lightboxBlockId}
+          customFonts={customFonts}
+          onClose={() => setLightboxBlockId(null)}
+        />
+      )}
+
+      {/* Redesigned Floating Collapsible Editor Toolbar (Edit mode only, hidden in Focus mode) */}
+      {mode === 'edit' && !focusMode && (
         <div
           aria-label="Editor tools"
           className="nx-dock-enter fixed left-1/2 z-30 -translate-x-1/2 max-w-[calc(100vw-16px)] nx-transition"

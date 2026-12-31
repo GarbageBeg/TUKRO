@@ -2,9 +2,18 @@ export type DailyMode = 'box' | 'note' | null;
 export type DailyBoxOrder = 'newest' | 'oldest';
 export type HomeViewMode = 'cards' | 'list' | 'gallery';
 export type HomeToolbarPosition = 'top' | 'bottom' | 'left' | 'right';
-export type AnimationSpeed = 'slow' | 'normal' | 'fast' | 'off';
-export type AnimationEasing = 'ease-out' | 'smooth' | 'snappy' | 'linear';
-export type AnimationPresetStyle = 'fade-lift' | 'scale-pop' | 'slide-up' | 'gentle' | 'none';
+export type AnimationSpeed = 'ultra-slow' | 'slow' | 'normal' | 'fast' | 'snappiest' | 'off';
+export type AnimationEasing = 'ease-out' | 'smooth' | 'snappy' | 'spring' | 'decelerate' | 'linear';
+export type AnimationPresetStyle =
+  | 'fade-lift'
+  | 'scale-pop'
+  | 'slide-up'
+  | 'spring-bounce'
+  | 'blur-in'
+  | 'glide-left'
+  | 'flip-in'
+  | 'gentle'
+  | 'none';
 export type TitleAlign = 'left' | 'center' | 'right';
 export type NoteOpenMode = 'read-non-empty' | 'always-edit';
 
@@ -161,7 +170,17 @@ export interface AnimationSettings {
   interactiveMotion?: boolean;
 }
 
-export type WallpaperAnimationId = 'none' | 'bokeh' | 'rain' | 'snow' | 'grid' | 'aurora';
+export type WallpaperAnimationId =
+  | 'none'
+  | 'bokeh'
+  | 'rain'
+  | 'snow'
+  | 'grid'
+  | 'aurora'
+  | 'fireflies'
+  | 'starfield'
+  | 'waves'
+  | 'confetti';
 
 export interface WallpaperEffectsConfig {
   blur: number; // 0–24 px
@@ -190,6 +209,8 @@ export interface ToolbarConfig<T extends string> {
   compressed?: boolean;
   items?: Partial<Record<T, ToolbarButtonStyle>>;
 }
+
+export type HapticStrength = 'light' | 'medium' | 'crisp';
 
 export interface AppSettings {
   id: 'app-settings';
@@ -221,6 +242,14 @@ export interface AppSettings {
   editorFont: string;
   editorFontSize: number;
   immersiveMode: boolean;
+  hapticsEnabled?: boolean;
+  hapticStrength?: HapticStrength;
+  readerTypography?: import('./document').ReaderTypographyConfig;
+  pinHash?: string;
+  pinSalt?: string;
+  recoveryHash?: string;
+  autoLockMinutes?: number;
+  showcaseNoteSeeded?: boolean;
   appOpenCount: number;
   lastOpenedAt: number;
 }
@@ -399,6 +428,9 @@ export interface BackupPayload {
   exportedAt: string;
   notes: import('./document').NoteDocument[];
   folders?: import('./document').FolderRecord[];
+  snapshots?: import('./document').NoteSnapshotRecord[];
+  boxPresets?: import('./document').BoxStylePreset[];
+  noteTemplates?: import('./document').NoteTemplateRecord[];
   settings: AppSettings;
   themes: ThemeDefinition[];
   quotes: QuoteItem[];

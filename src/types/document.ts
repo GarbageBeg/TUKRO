@@ -119,6 +119,47 @@ export interface FixedGridConfig {
   cols: number; // 1–8
 }
 
+export interface ReaderTypographyConfig {
+  lineHeight: number; // 1.35–2.0
+  letterSpacing: number; // -0.02 to 0.08 em
+  pageWidth: 'narrow' | 'balanced' | 'wide';
+  fontOverride: 'theme' | 'sans' | 'serif' | 'mono';
+}
+
+export interface NoteSnapshotRecord {
+  id: string;
+  noteId: string;
+  savedAt: number;
+  label: string;
+  title: string;
+  layoutMode?: 'flow' | 'fixed' | 'grid';
+  fixedGrid?: FixedGridConfig;
+  blocks: NoteBlock[];
+  wordCount: number;
+}
+
+export interface BoxStylePreset {
+  id: string;
+  name: string;
+  builtIn?: boolean;
+  backgroundColor: string;
+  borderColor: string;
+  borderRadius: number;
+  createdAt: number;
+}
+
+export interface NoteTemplateRecord {
+  id: string;
+  name: string;
+  description: string;
+  builtIn?: boolean;
+  layoutMode?: 'flow' | 'fixed';
+  fixedGrid?: FixedGridConfig;
+  tags?: string[];
+  blocks: NoteBlock[];
+  createdAt: number;
+}
+
 export interface NoteDocument {
   id: string;
   title: string;
@@ -131,6 +172,10 @@ export interface NoteDocument {
   folderId?: string;
   tags?: string[];
   pinned?: boolean;
+  /** Soft-delete timestamp when moved to Trash (permanently purged after 30 days). */
+  trashedAt?: number;
+  /** Requires PIN unlock to inspect or edit when vault lock is active. */
+  locked?: boolean;
   /** Layout mode for note blocks: classic vertical flow or fixed row/column grid ('grid' migrated to 'fixed'). */
   layoutMode?: 'flow' | 'fixed' | 'grid';
   /** Fixed grid dimensions when layoutMode === 'fixed'. */

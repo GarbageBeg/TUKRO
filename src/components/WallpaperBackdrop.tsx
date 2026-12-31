@@ -97,7 +97,13 @@ const WallpaperAnimationCanvas: React.FC<{
           ? Math.round(68 * density)
           : fx.animation === 'snow'
             ? Math.round(52 * density)
-            : 0;
+            : fx.animation === 'fireflies'
+              ? Math.round(32 * density)
+              : fx.animation === 'starfield'
+                ? Math.round(80 * density)
+                : fx.animation === 'confetti'
+                  ? Math.round(44 * density)
+                  : 0;
 
     const particles: Particle[] = Array.from({ length: Math.max(0, baseCount) }, (_, idx) => {
       const seed = (idx * 9301 + 49297) % 233280;
@@ -112,19 +118,37 @@ const WallpaperAnimationCanvas: React.FC<{
             ? 18 + rndC * 46
             : fx.animation === 'rain'
               ? 14 + rndC * 22
-              : 1.8 + rndC * 3.6,
+              : fx.animation === 'fireflies'
+                ? 2.2 + rndC * 3.4
+                : fx.animation === 'starfield'
+                  ? 0.9 + rndC * 2.1
+                  : fx.animation === 'confetti'
+                    ? 3.5 + rndC * 4.5
+                    : 1.8 + rndC * 3.6,
         vx:
           fx.animation === 'bokeh'
             ? (rndC - 0.5) * 18
             : fx.animation === 'rain'
               ? -24 - rndC * 16
-              : (rndC - 0.5) * 14,
+              : fx.animation === 'fireflies'
+                ? (rndC - 0.5) * 26
+                : fx.animation === 'starfield'
+                  ? 4 + rndC * 8
+                  : fx.animation === 'confetti'
+                    ? (rndC - 0.5) * 22
+                    : (rndC - 0.5) * 14,
         vy:
           fx.animation === 'bokeh'
             ? -8 - rndB * 14
             : fx.animation === 'rain'
               ? 280 + rndC * 190
-              : 24 + rndB * 36,
+              : fx.animation === 'fireflies'
+                ? (rndB - 0.5) * 22
+                : fx.animation === 'starfield'
+                  ? (rndB - 0.5) * 3
+                  : fx.animation === 'confetti'
+                    ? 22 + rndB * 34
+                    : 24 + rndB * 36,
         phase: rndA * Math.PI * 2,
         alpha: 0.25 + rndC * 0.55,
       };
@@ -253,6 +277,82 @@ const WallpaperAnimationCanvas: React.FC<{
           ctx.lineTo(width, height);
           ctx.closePath();
           ctx.fill();
+        }
+      } else if (fx.animation === 'fireflies') {
+        for (const p of particles) {
+          p.x += (p.vx + Math.sin(elapsed * 0.9 + p.phase) * 14) * dt * speed;
+          p.y += (p.vy + Math.cos(elapsed * 0.75 + p.phase) * 14) * dt * speed;
+          if (p.x < -20) p.x = width + 20;
+          if (p.x > width + 20) p.x = -20;
+          if (p.y < -20) p.y = height + 20;
+          if (p.y > height + 20) p.y = -20;
+
+          const glow = Math.pow(0.5 + 0.5 * Math.sin(elapsed * 1.9 + p.phase * 2), 1.6);
+          const haloR = p.r * 5.2;
+          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, haloR);
+          grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${(0.85 * glow).toFixed(3)})`);
+          grad.addColorStop(0.35, `rgba(${cr}, ${cg}, ${cb}, ${(0.34 * glow).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (fx.animation === 'starfield') {
+        for (const p of particles) {
+          p.x += p.vx * dt * speed;
+          p.y += p.vy * dt * speed;
+          if (p.x > width + 8) p.x = -8;
+          if (p.y < -8) p.y = height + 8;
+          if (p.y > height + 8) p.y = -8;
+
+          const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(elapsed * 1.7 + p.phase));
+          ctx.fillStyle = `rgba(${isDark ? 248 : cr}, ${isDark ? 250 : cg}, ${isDark ? 255 : cb}, ${(p.alpha * twinkle).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (fx.animation === 'waves') {
+        const layers = Math.max(3, Math.min(6, Math.round(4 * density)));
+        for (let l = 0; l < layers; l++) {
+          const yCenter = height * (0.28 + (l / layers) * 0.56);
+          const amp = 18 + l * 8;
+          ctx.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, ${(0.18 + (l % 2) * 0.08).toFixed(3)})`;
+          ctx.lineWidth = 2 + (l % 3);
+          ctx.beginPath();
+          for (let x = 0; x <= width; x += 18) {
+            const y =
+              yCenter +
+              Math.sin(x * 0.008 + elapsed * (0.65 + l * 0.14) + l * 1.1) * amp +
+              Math.cos(x * 0.004 - elapsed * 0.45) * (amp * 0.5);
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      } else if (fx.animation === 'confetti') {
+        for (const p of particles) {
+          p.y += p.vy * dt * speed;
+          p.x += (p.vx + Math.sin(elapsed * 1.4 + p.phase) * 18) * dt * speed;
+          if (p.y > height + 16) {
+            p.y = -16;
+            p.x = (p.x + width) % width;
+          }
+          if (p.x < -16) p.x = width + 16;
+          if (p.x > width + 16) p.x = -16;
+
+          const idxShift = Math.round(p.phase * 30);
+          const pr = (cr + idxShift * 17) % 255;
+          const pg = (cg + idxShift * 29) % 255;
+          const pb = (cb + idxShift * 43) % 255;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(elapsed * 1.6 + p.phase);
+          ctx.fillStyle = `rgba(${pr}, ${pg}, ${pb}, ${(p.alpha * 0.65).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.r, p.r * 0.52, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         }
       }
 

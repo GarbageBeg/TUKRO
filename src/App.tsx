@@ -1,5 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import type { FolderRecord, NoteDocument } from './types/document';
+import { Lock } from 'lucide-react';
+import type { FolderRecord, NoteDocument, NoteTemplateRecord } from './types/document';
 import type {
   AddonRecord,
   AppSettings,
@@ -22,6 +23,7 @@ import { ensureDailyEntry, reorderDailyLogBoxes } from './core/dailyNotes';
 import { collectNoteAllTags, db, ensureDbReady, loadAllCustomFonts, saveSettings } from './core/db';
 import { DEFAULT_POSTER_TEMPLATES, DEFAULT_SETTINGS, DEFAULT_THEMES } from './core/defaults';
 import { mergePrebuiltWithInstalled } from './core/extensionHost';
+import { configureHaptics, triggerHaptic } from './core/haptics';
 import { useMediaBlobUrl } from './core/imageUtils';
 import {
   applyImmersiveMode,
@@ -31,7 +33,11 @@ import {
 import { pickQuote } from './core/quotes';
 import { blurOptionsFromPreset, computeBlurFilter } from './core/surfaces';
 import { HomeScreen } from './components/HomeScreen';
+import { NoteTemplateModal } from './components/NoteTemplateModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PinVaultModal } from './components/PinVaultModal';
+import { QuickScratchpadModal } from './components/QuickScratchpadModal';
+import { TrashBinModal } from './components/TrashBinModal';
 import { WallpaperBackdrop } from './components/WallpaperBackdrop';
 
 // Lazy-load secondary modules so the home screen boots instantaneously.
@@ -58,6 +64,17 @@ export default function App() {
   const [toolbarLayouts, setToolbarLayouts] = useState<ToolbarLayoutAddon[]>([]);
   const [customFonts, setCustomFonts] = useState<CustomFontRecord[]>([]);
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [vaultUnlockedAt, setVaultUnlockedAt] = useState<number | null>(null);
+  const [pinModal, setPinModal] = useState<{
+    mode: 'setup' | 'unlock' | 'verify-remove';
+    openNoteIdAfter?: string;
+    openNoteMode?: 'read' | 'edit';
+    lockNoteIdAfter?: string;
+    toggleLockNoteIdAfter?: string;
+  } | null>(null);
 
   const reloadAll = useCallback(async (overrideSettings?: AppSettings) => {
     const [
@@ -126,6 +143,45 @@ export default function App() {
     () => themes.find((t) => t.id === settings.activeThemeId) ?? themes[0] ?? DEFAULT_THEMES[0],
     [settings.activeThemeId, themes],
   );
+
+  // Sync calibrated haptics settings
+  useEffect(() => {
+    configureHaptics(settings.hapticsEnabled ?? true, settings.hapticStrength ?? 'medium');
+  }, [settings.hapticsEnabled, settings.hapticStrength]);
+
+  const hasPinVault = Boolean(settings.pinHash && settings.pinSalt);
+  const isVaultUnlocked = useMemo(() => {
+    if (!hasPinVault) return true;
+    if (vaultUnlockedAt === null) return false;
+    const mins = settings.autoLockMinutes ?? 5;
+    if (mins < 0) return true;
+    if (mins === 0) return true;
+    return Date.now() - vaultUnlockedAt < mins * 60_000;
+  }, [hasPinVault, settings.autoLockMinutes, vaultUnlockedAt]);
+
+  useEffect(() => {
+    if (!hasPinVault || vaultUnlockedAt === null) return;
+    const mins = settings.autoLockMinutes ?? 5;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden' && mins === 0) {
+        setVaultUnlockedAt(null);
+      } else if (document.visibilityState === 'visible' && mins > 0) {
+        if (Date.now() - vaultUnlockedAt >= mins * 60_000) {
+          setVaultUnlockedAt(null);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    let timer: number | undefined;
+    if (mins > 0) {
+      const remaining = Math.max(1000, mins * 60_000 - (Date.now() - vaultUnlockedAt));
+      timer = window.setTimeout(() => setVaultUnlockedAt(null), remaining);
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [hasPinVault, settings.autoLockMinutes, vaultUnlockedAt]);
 
   const homeWallpaperUrl = useMediaBlobUrl(settings.homeWallpaper);
 
@@ -256,15 +312,18 @@ export default function App() {
     [quotes, settings.appOpenCount, settings.quotes],
   );
 
+  const activeNotes = useMemo(() => notes.filter((n) => !n.trashedAt), [notes]);
+  const trashedNotes = useMemo(() => notes.filter((n) => Boolean(n.trashedAt)), [notes]);
+
   const allTags = useMemo(() => {
     const tagSet = new Set<string>();
-    for (const n of notes) {
+    for (const n of activeNotes) {
       for (const t of collectNoteAllTags(n)) {
         tagSet.add(t);
       }
     }
     return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
-  }, [notes]);
+  }, [activeNotes]);
 
   const markdownTemplates = useMemo<MarkdownTemplateDef[]>(() => {
     const list: MarkdownTemplateDef[] = [];
@@ -300,15 +359,173 @@ export default function App() {
     setRoute({ name: 'editor', noteId: note.id, initialMode: 'edit' });
   }, []);
 
-  const handleDeleteNote = useCallback(async (noteId: string) => {
-    await db.notes.delete(noteId);
+  const handleTrashNote = useCallback(async (noteId: string) => {
+    const target = notes.find((n) => n.id === noteId);
+    if (!target) return;
+    const trashed: NoteDocument = {
+      ...target,
+      trashedAt: Date.now(),
+      pinned: false,
+    };
+    await db.notes.put(trashed);
+    setNotes((prev) => prev.map((n) => (n.id === noteId ? trashed : n)));
+    if (routeRef.current.name === 'editor' && routeRef.current.noteId === noteId) {
+      setRoute({ name: 'home' });
+    }
+  }, [notes]);
+
+  const handleRestoreNote = useCallback(async (noteOrId: NoteDocument | string) => {
+    const target =
+      typeof noteOrId === 'string'
+        ? notes.find((n) => n.id === noteOrId)
+        : noteOrId;
+    if (!target) return;
+    const restored: NoteDocument = { ...target, trashedAt: undefined };
+    await db.notes.put(restored);
+    setNotes((prev) => [restored, ...prev.filter((n) => n.id !== restored.id)]);
+  }, [notes]);
+
+  const handlePermanentDeleteNote = useCallback(async (noteId: string) => {
+    await db.transaction('rw', [db.notes, db.snapshots], async () => {
+      await db.notes.delete(noteId);
+      await db.snapshots.where('noteId').equals(noteId).delete();
+    });
     setNotes((prev) => prev.filter((n) => n.id !== noteId));
   }, []);
 
-  const handleRestoreNote = useCallback(async (note: NoteDocument) => {
+  const handleEmptyTrash = useCallback(async () => {
+    const ids = trashedNotes.map((n) => n.id);
+    if (ids.length === 0) return;
+    await db.transaction('rw', [db.notes, db.snapshots], async () => {
+      await db.notes.bulkDelete(ids);
+      await db.snapshots.where('noteId').anyOf(ids).delete();
+    });
+    setNotes((prev) => prev.filter((n) => !n.trashedAt));
+  }, [trashedNotes]);
+
+  const handleToggleLockNote = useCallback(
+    async (noteId: string) => {
+      const target = notes.find((n) => n.id === noteId);
+      if (!target) return;
+      if (!hasPinVault) {
+        setPinModal({ mode: 'setup', lockNoteIdAfter: noteId });
+        return;
+      }
+      if (!isVaultUnlocked) {
+        setPinModal({ mode: 'unlock', toggleLockNoteIdAfter: noteId });
+        return;
+      }
+      const updated: NoteDocument = { ...target, locked: !target.locked, updatedAt: Date.now() };
+      await db.notes.put(updated);
+      setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));
+    },
+    [hasPinVault, isVaultUnlocked, notes],
+  );
+
+  const handleOpenNoteRequest = useCallback(
+    (noteId: string, initialMode?: 'read' | 'edit') => {
+      const target = notes.find((n) => n.id === noteId);
+      if (target?.locked && hasPinVault && !isVaultUnlocked) {
+        setPinModal({ mode: 'unlock', openNoteIdAfter: noteId, openNoteMode: initialMode });
+        return;
+      }
+      setRoute({ name: 'editor', noteId, initialMode });
+    },
+    [hasPinVault, isVaultUnlocked, notes],
+  );
+
+  const handleCreateNoteFromTemplate = useCallback(async (tpl: NoteTemplateRecord) => {
+    const now = Date.now();
+    const clonedBlocks = (JSON.parse(JSON.stringify(tpl.blocks)) as NoteDocument['blocks']).map((b) => ({
+      ...b,
+      id: createId(b.type === 'poster' ? 'poster' : b.type === 'box' ? 'box' : b.type === 'image' ? 'imgb' : 'txt'),
+      createdAt: now,
+      updatedAt: now,
+    }));
+    const note: NoteDocument = {
+      id: createId('note'),
+      title: tpl.name === 'Blank Fixed Grid Board' ? 'Untitled Grid Board' : tpl.name,
+      createdAt: now,
+      updatedAt: now,
+      layoutMode: tpl.layoutMode ?? 'flow',
+      fixedGrid: tpl.fixedGrid,
+      tags: tpl.tags ? [...tpl.tags] : undefined,
+      blocks: clonedBlocks,
+    };
     await db.notes.put(note);
-    setNotes((prev) => [note, ...prev.filter((n) => n.id !== note.id)]);
+    setNotes((prev) => [note, ...prev]);
+    setTemplatesOpen(false);
+    setRoute({ name: 'editor', noteId: note.id, initialMode: 'edit' });
   }, []);
+
+  const handleScratchpadSaveNew = useCallback(
+    async ({ title, text, tags }: { title: string; text: string; tags: string[] }) => {
+      const now = Date.now();
+      const note: NoteDocument = {
+        id: createId('note'),
+        title,
+        createdAt: now,
+        updatedAt: now,
+        tags: tags.length > 0 ? tags : undefined,
+        blocks: [{ id: createId('txt'), type: 'text', spans: [{ text }], createdAt: now, updatedAt: now }],
+      };
+      await db.notes.put(note);
+      setNotes((prev) => [note, ...prev]);
+      setScratchpadOpen(false);
+    },
+    [],
+  );
+
+  const handleScratchpadAppendDaily = useCallback(
+    async ({ text, tags }: { text: string; tags: string[] }) => {
+      const effectiveSettings = settings.dailyMode
+        ? settings
+        : { ...settings, dailyMode: 'note' as const };
+      const entry = await ensureDailyEntry(effectiveSettings, activeTheme, true);
+      if (!entry) return;
+      const now = Date.now();
+      let nextBlocks = [...entry.blocks];
+      if (effectiveSettings.dailyMode === 'box' && nextBlocks[0]?.type === 'box') {
+        const firstBox = nextBlocks[0];
+        nextBlocks[0] = {
+          ...firstBox,
+          text: firstBox.text.trim() ? `${firstBox.text}\n${text}` : text,
+          tags: tags.length > 0 ? Array.from(new Set([...(firstBox.tags ?? []), ...tags])) : firstBox.tags,
+          updatedAt: now,
+        };
+      } else {
+        const lastIdx = [...nextBlocks].map((b) => b.type).lastIndexOf('text');
+        if (lastIdx !== -1 && nextBlocks[lastIdx].type === 'text') {
+          const tb = nextBlocks[lastIdx];
+          const existingText = tb.spans.map((s) => s.text).join('');
+          const needsNewline = existingText.trim().length > 0 && !existingText.endsWith('\n');
+          nextBlocks[lastIdx] = {
+            ...tb,
+            spans: [...tb.spans, { text: `${needsNewline ? '\n' : ''}${text}` }],
+            updatedAt: now,
+          };
+        } else {
+          nextBlocks.push({
+            id: createId('txt'),
+            type: 'text',
+            spans: [{ text }],
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+      const updated: NoteDocument = {
+        ...entry,
+        tags: tags.length > 0 ? Array.from(new Set([...(entry.tags ?? []), ...tags])) : entry.tags,
+        blocks: nextBlocks,
+        updatedAt: now,
+      };
+      await db.notes.put(updated);
+      setNotes(await db.notes.toArray());
+      setScratchpadOpen(false);
+    },
+    [activeTheme, settings],
+  );
 
   const handleCreateFolder = useCallback(async (name: string): Promise<FolderRecord | null> => {
     const clean = name.trim();
@@ -558,7 +775,7 @@ export default function App() {
       <div className="relative z-10">
         {route.name === 'home' && (
           <HomeScreen
-            notes={notes}
+            notes={activeNotes}
             folders={folders}
             allTags={allTags}
             settings={settings}
@@ -566,10 +783,8 @@ export default function App() {
             customFonts={customFonts}
             dailyQuote={dailyQuote}
             onCreateNote={handleCreateNote}
-            onOpenNote={(noteId, initialMode) =>
-              setRoute({ name: 'editor', noteId, initialMode })
-            }
-            onDeleteNote={handleDeleteNote}
+            onOpenNote={handleOpenNoteRequest}
+            onDeleteNote={(id) => void handleTrashNote(id)}
             onRestoreNote={handleRestoreNote}
             onTogglePin={handleTogglePin}
             onCreateFolder={handleCreateFolder}
@@ -580,6 +795,13 @@ export default function App() {
             onChooseDailyMode={handleChooseDailyMode}
             onToggleView={(homeView) => handleUpdateSettings({ homeView })}
             onOpenSettings={() => setRoute({ name: 'settings' })}
+            trashedCount={trashedNotes.length}
+            hasPinVault={hasPinVault}
+            isVaultUnlocked={isVaultUnlocked}
+            onOpenScratchpad={() => setScratchpadOpen(true)}
+            onOpenTemplates={() => setTemplatesOpen(true)}
+            onOpenTrash={() => setTrashOpen(true)}
+            onLockVault={() => setVaultUnlockedAt(null)}
           />
         )}
 
@@ -592,28 +814,62 @@ export default function App() {
             }
           >
             {activeNote ? (
-              <LazyNoteEditor
-                initialNote={activeNote}
-                initialMode={route.initialMode}
-                folders={folders}
-                allTags={allTags}
-                markdownTemplates={markdownTemplates}
-                widgetAddons={widgetAddons}
-                settings={settings}
-                activeTheme={activeTheme}
-                posterTemplates={posterTemplates}
-                customFonts={customFonts}
-                onBack={() => setRoute({ name: 'home' })}
-                onNoteSaved={handleNoteSaved}
-                onCreateFolder={handleCreateFolder}
-                onAssignFolder={handleAssignFolder}
-                onSaveTags={handleSaveTags}
-                onTogglePin={handleTogglePin}
-                onToggleAddon={handleToggleAddon}
-                onSavePosterTemplate={handleSavePosterTemplate}
-                onDeletePosterTemplate={handleDeletePosterTemplate}
-                onUpdateSettings={handleUpdateSettings}
-              />
+              activeNote.locked && hasPinVault && !isVaultUnlocked ? (
+                <div className="mx-auto flex min-h-[70dvh] max-w-md flex-col items-center justify-center px-6 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-[var(--nx-radius)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                    <Lock className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <h2 className="mt-3 text-base font-semibold text-[var(--nx-text)]">
+                    {activeNote.title || 'Locked note'}
+                  </h2>
+                  <p className="mt-1 text-xs text-[var(--nx-text-muted)]">
+                    Enter your PIN to unlock this protected note.
+                  </p>
+                  <div className="mt-4 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRoute({ name: 'home' })}
+                      className="nx-press min-h-[44px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-4 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPinModal({ mode: 'unlock', openNoteIdAfter: activeNote.id })
+                      }
+                      className="nx-press min-h-[44px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-5 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                    >
+                      Unlock with PIN
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <LazyNoteEditor
+                  initialNote={activeNote}
+                  initialMode={route.initialMode}
+                  folders={folders}
+                  allTags={allTags}
+                  markdownTemplates={markdownTemplates}
+                  widgetAddons={widgetAddons}
+                  settings={settings}
+                  activeTheme={activeTheme}
+                  posterTemplates={posterTemplates}
+                  customFonts={customFonts}
+                  onBack={() => setRoute({ name: 'home' })}
+                  onNoteSaved={handleNoteSaved}
+                  onCreateFolder={handleCreateFolder}
+                  onAssignFolder={handleAssignFolder}
+                  onSaveTags={handleSaveTags}
+                  onTogglePin={handleTogglePin}
+                  onToggleAddon={handleToggleAddon}
+                  onSavePosterTemplate={handleSavePosterTemplate}
+                  onDeletePosterTemplate={handleDeletePosterTemplate}
+                  onUpdateSettings={handleUpdateSettings}
+                  onTrashNote={handleTrashNote}
+                  onToggleLock={handleToggleLockNote}
+                />
+              )
             ) : (
               <div className="mx-auto max-w-md px-6 py-20 text-center">
                 <p className="text-sm text-[var(--nx-text-muted)]">Note not found.</p>
@@ -655,6 +911,10 @@ export default function App() {
               onToggleAddon={handleToggleAddon}
               onDataChanged={() => reloadAll().then(() => undefined)}
               onDailyOrderChange={handleDailyOrderChange}
+              isVaultUnlocked={isVaultUnlocked}
+              onOpenPinSetup={() => setPinModal({ mode: 'setup' })}
+              onOpenPinRemove={() => setPinModal({ mode: 'verify-remove' })}
+              onLockVaultNow={() => setVaultUnlockedAt(null)}
             />
           </Suspense>
         )}
@@ -726,6 +986,93 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {trashOpen && (
+        <TrashBinModal
+          trashedNotes={trashedNotes}
+          onClose={() => setTrashOpen(false)}
+          onRestore={async (noteId) => {
+            await handleRestoreNote(noteId);
+          }}
+          onDeleteForever={handlePermanentDeleteNote}
+          onEmptyTrash={handleEmptyTrash}
+        />
+      )}
+
+      {scratchpadOpen && (
+        <QuickScratchpadModal
+          onClose={() => setScratchpadOpen(false)}
+          onSaveAsNote={handleScratchpadSaveNew}
+          onAppendToDaily={handleScratchpadAppendDaily}
+        />
+      )}
+
+      {templatesOpen && (
+        <NoteTemplateModal
+          onClose={() => setTemplatesOpen(false)}
+          onUseTemplate={handleCreateNoteFromTemplate}
+        />
+      )}
+
+      {pinModal && (
+        <PinVaultModal
+          mode={pinModal.mode}
+          pinSalt={settings.pinSalt}
+          pinHash={settings.pinHash}
+          recoveryHash={settings.recoveryHash}
+          onCancel={() => setPinModal(null)}
+          onSetupComplete={async ({ pinHash, pinSalt, recoveryHash }) => {
+            await handleUpdateSettings({ pinHash, pinSalt, recoveryHash });
+            setVaultUnlockedAt(Date.now());
+            const lockId = pinModal.lockNoteIdAfter;
+            setPinModal(null);
+            if (lockId) {
+              const target = notes.find((n) => n.id === lockId);
+              if (target) {
+                const updated: NoteDocument = { ...target, locked: true, updatedAt: Date.now() };
+                await db.notes.put(updated);
+                setNotes((prev) => prev.map((n) => (n.id === lockId ? updated : n)));
+              }
+            }
+          }}
+          onVerified={async () => {
+            const action = pinModal;
+            setPinModal(null);
+            if (action.mode === 'verify-remove') {
+              await handleUpdateSettings({
+                pinHash: undefined,
+                pinSalt: undefined,
+                recoveryHash: undefined,
+              });
+              setVaultUnlockedAt(null);
+              const unlockedNotes = notes
+                .filter((n) => n.locked)
+                .map((n) => ({ ...n, locked: false }));
+              if (unlockedNotes.length > 0) {
+                await db.notes.bulkPut(unlockedNotes);
+                setNotes((prev) => prev.map((n) => (n.locked ? { ...n, locked: false } : n)));
+              }
+              return;
+            }
+            setVaultUnlockedAt(Date.now());
+            if (action.toggleLockNoteIdAfter) {
+              const target = notes.find((n) => n.id === action.toggleLockNoteIdAfter);
+              if (target) {
+                const updated: NoteDocument = { ...target, locked: !target.locked, updatedAt: Date.now() };
+                await db.notes.put(updated);
+                setNotes((prev) => prev.map((n) => (n.id === target.id ? updated : n)));
+              }
+            } else if (action.openNoteIdAfter) {
+              triggerHaptic('tap');
+              setRoute({
+                name: 'editor',
+                noteId: action.openNoteIdAfter,
+                initialMode: action.openNoteMode,
+              });
+            }
+          }}
+        />
       )}
 
       <OfflineIndicator />

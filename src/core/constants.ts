@@ -77,17 +77,27 @@ export const EDITOR_TOOLBAR_META: Record<EditorToolbarItemId, { label: string }>
   templates: { label: 'Templates' },
 };
 
-export const ANIMATION_DURATION_MS: Record<'slow' | 'normal' | 'fast' | 'off', number> = {
+export const ANIMATION_DURATION_MS: Record<
+  'ultra-slow' | 'slow' | 'normal' | 'fast' | 'snappiest' | 'off',
+  number
+> = {
+  'ultra-slow': 600,
   slow: 420,
   normal: 260,
   fast: 150,
+  snappiest: 95,
   off: 0,
 };
 
-export const ANIMATION_EASING_CSS: Record<'ease-out' | 'smooth' | 'snappy' | 'linear', string> = {
+export const ANIMATION_EASING_CSS: Record<
+  'ease-out' | 'smooth' | 'snappy' | 'spring' | 'decelerate' | 'linear',
+  string
+> = {
   'ease-out': 'cubic-bezier(0.22, 1, 0.36, 1)',
   smooth: 'cubic-bezier(0.32, 0.72, 0, 1)',
   snappy: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+  spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+  decelerate: 'cubic-bezier(0, 0, 0.2, 1)',
   linear: 'linear',
 };
 

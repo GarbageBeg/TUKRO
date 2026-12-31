@@ -29,6 +29,10 @@ export const WALLPAPER_ANIMATION_OPTIONS: {
   { id: 'snow', label: 'Snow', desc: 'Drifting winter flakes' },
   { id: 'grid', label: 'Grid', desc: 'Scrolling luminous mesh' },
   { id: 'aurora', label: 'Aurora', desc: 'Flowing atmospheric waves' },
+  { id: 'fireflies', label: 'Fireflies', desc: 'Wandering glowing sparks' },
+  { id: 'starfield', label: 'Starfield', desc: 'Twinkling cosmic drift' },
+  { id: 'waves', label: 'Silk Waves', desc: 'Layered flowing ribbons' },
+  { id: 'confetti', label: 'Soft Petals', desc: 'Gentle tumbling shapes' },
 ];
 
 export function normalizeWallpaperEffects(

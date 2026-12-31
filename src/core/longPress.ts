@@ -48,7 +48,13 @@ export function useLongPress({ enabled, delayMs = 440, onLongPress }: LongPressO
         startRef.current = null;
         firedRef.current = true;
         setPressing(false);
+        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
         onLongPress();
+        window.setTimeout(() => {
+          firedRef.current = false;
+        }, 300);
       }, delayMs);
     },
     [clear, delayMs, enabled, onLongPress],
