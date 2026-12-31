@@ -14,6 +14,8 @@ import {
   Blocks,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Folder,
   Grid3x3,
   LayoutGrid,
@@ -21,6 +23,7 @@ import {
   Pin,
   Rows3,
   SlidersHorizontal,
+  Sparkles,
   Tag,
   Trash2,
   X,
@@ -42,6 +45,8 @@ import type {
   MarkdownTemplateDef,
   PosterTemplate,
   ThemeDefinition,
+  WallpaperAnimationId,
+  WallpaperEffectsConfig,
 } from '../types/settings';
 import { useBackHandler } from '../core/backStack';
 import {
@@ -65,6 +70,10 @@ import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
 import { ensureCanvasLayout, normalizeFixedGridBlocks } from '../core/gridLayout';
 import { useKeyboardOffset } from '../core/keyboard';
 import { ToolbarButtonIconView } from '../core/toolbarIcons';
+import {
+  normalizeWallpaperEffects,
+  WALLPAPER_ANIMATION_OPTIONS,
+} from '../core/wallpaperEffects';
 import { BoxPopup } from './BoxPopup';
 import { FixedGridView } from './FixedGridView';
 import { FolderPickerModal, TagEditorModal } from './FolderTagModals';
@@ -73,6 +82,7 @@ import { MarkdownView, toggleTaskCheckboxInSpans } from './MarkdownView';
 import { ResizableBox } from './ResizableBox';
 import { SandboxedWidgetFrame } from './SandboxedWidgetFrame';
 import { TextBlockEditor } from './TextBlockEditor';
+import { WallpaperBackdrop } from './WallpaperBackdrop';
 
 const PERMISSION_LABELS: Record<ExtensionPermission, { label: string; desc: string }> = {
   'note:read': {
@@ -124,6 +134,7 @@ interface NoteEditorProps {
     sourceImageBlobId?: string,
   ) => Promise<void>;
   onDeletePosterTemplate: (templateId: string) => Promise<void>;
+  onUpdateSettings?: (patch: Partial<AppSettings>) => Promise<void>;
 }
 
 const AdaptiveBoxTextarea: React.FC<{
@@ -230,6 +241,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onToggleAddon,
   onSavePosterTemplate,
   onDeletePosterTemplate,
+  onUpdateSettings,
 }) => {
   const computeInitialMode = (n: NoteDocument): 'read' | 'edit' => {
     if (initialMode) return initialMode;
@@ -255,14 +267,25 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [pendingApprovalAddon, setPendingApprovalAddon] = useState<AddonRecord | null>(null);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [tagModalOpen, setTagModalOpen] = useState(false);
+  const [wallFxOpen, setWallFxOpen] = useState(false);
+  const [toolbarCompressed, setToolbarCompressed] = useState<boolean>(
+    () => settings.toolbarEditor.compressed ?? true,
+  );
   const [uploadError, setUploadError] = useState('');
 
   const { bottomOffset, keyboardOpen } = useKeyboardOffset();
+
+  useEffect(() => {
+    if (settings.toolbarEditor.compressed !== undefined) {
+      setToolbarCompressed(settings.toolbarEditor.compressed);
+    }
+  }, [settings.toolbarEditor.compressed]);
 
   useBackHandler(Boolean(boxPopup), () => setBoxPopup(null));
   useBackHandler(colorHintOpen, () => setColorHintOpen(false));
   useBackHandler(templatesOpen, () => setTemplatesOpen(false));
   useBackHandler(widgetsOpen, () => setWidgetsOpen(false));
+  useBackHandler(wallFxOpen, () => setWallFxOpen(false));
   useBackHandler(Boolean(pendingApprovalAddon), () => setPendingApprovalAddon(null));
 
   const lastEditTimeRef = useRef<number>(0);
@@ -683,18 +706,59 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     [settings.toolbarEditor],
   );
 
+  const compressedQuickTools = useMemo(() => {
+    const priority: EditorToolbarItemId[] = [
+      'undo',
+      'redo',
+      'addText',
+      'addBox',
+      'addPoster',
+      'colorHint',
+      'taskList',
+      'heading',
+    ];
+    const picked: EditorToolbarItemId[] = [];
+    for (const id of priority) {
+      if (visibleToolbar.includes(id) && picked.length < 7) {
+        picked.push(id);
+      }
+    }
+    for (const id of visibleToolbar) {
+      if (!picked.includes(id) && picked.length < 7) {
+        picked.push(id);
+      }
+    }
+    return picked;
+  }, [visibleToolbar]);
+
+  const toggleToolbarCompressed = () => {
+    const next = !toolbarCompressed;
+    setToolbarCompressed(next);
+    if (onUpdateSettings) {
+      void onUpdateSettings({
+        toolbarEditor: { ...settings.toolbarEditor, compressed: next },
+      });
+    }
+  };
+
   const tbRows = Math.min(4, Math.max(1, settings.toolbarEditor.rows ?? 1));
   const tbCols = settings.toolbarEditor.columns ?? 'auto';
   const tbSize = settings.toolbarEditor.buttonSize ?? 'medium';
 
-  const tbSizeClass =
-    tbSize === 'compact'
+  const tbSizeClass = toolbarCompressed
+    ? 'min-h-[36px] min-w-[36px] gap-1 px-2 text-xs'
+    : tbSize === 'compact'
       ? 'min-h-[34px] gap-1 px-2 text-[11px]'
       : tbSize === 'large'
         ? 'min-h-[48px] gap-2 px-3.5 text-sm'
         : 'min-h-[42px] gap-1.5 px-2.5 text-xs';
-  const tbIconClass =
-    tbSize === 'compact' ? 'h-3 w-3' : tbSize === 'large' ? 'h-4 w-4' : 'h-3.5 w-3.5';
+  const tbIconClass = toolbarCompressed
+    ? 'h-3.5 w-3.5'
+    : tbSize === 'compact'
+      ? 'h-3 w-3'
+      : tbSize === 'large'
+        ? 'h-4 w-4'
+        : 'h-3.5 w-3.5';
 
   const dockBtnBaseCls = `nx-press inline-flex shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-3px)] border font-medium whitespace-nowrap cursor-pointer select-none disabled:opacity-35 ${tbSizeClass}`;
 
@@ -715,15 +779,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     'callout',
   ]);
 
-  const renderEditorToolBtn = (id: EditorToolbarItemId) => {
+  const renderEditorToolBtn = (id: EditorToolbarItemId, forceIconOnly = false) => {
     if (id === 'templates' && markdownTemplates.length === 0) {
       return null;
     }
 
     const custom = settings.toolbarEditor.items?.[id];
     const defaultLabel = EDITOR_TOOLBAR_META[id]?.label ?? id;
-    const shownLabel =
-      custom?.label === ''
+    const shownLabel = forceIconOnly
+      ? ''
+      : custom?.label === ''
         ? ''
         : custom?.label !== undefined
           ? custom.label
@@ -835,35 +900,65 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     );
   };
 
+  const activeWallFx = normalizeWallpaperEffects(
+    note.wallpaperEffects ?? settings.wallpaperEffects,
+  );
+  const updateNoteWallFx = (patch: Partial<WallpaperEffectsConfig>) => {
+    commitNote((cur) => ({
+      ...cur,
+      wallpaperEffects: {
+        ...normalizeWallpaperEffects(cur.wallpaperEffects ?? settings.wallpaperEffects),
+        ...patch,
+      },
+    }));
+  };
+
   return (
     <div className="relative min-h-[100dvh]">
-      {/* Per-note Wallpaper Backdrop */}
-      {wallpaperUrl && (
-        <>
-          <img
-            src={wallpaperUrl}
-            alt=""
-            aria-hidden="true"
-            className="pointer-events-none fixed inset-0 z-0 h-full w-full object-cover"
-          />
-          <div
-            className="pointer-events-none fixed inset-0 z-0"
-            style={{
-              backgroundColor: activeTheme.isDark
-                ? 'rgba(19, 20, 23, 0.78)'
-                : 'rgba(247, 245, 240, 0.84)',
-            }}
-          />
-        </>
+      {/* Per-note Wallpaper, Visual Effects & Top-Layer Animation */}
+      {(wallpaperUrl || note.wallpaperEffects?.animation) && (
+        <WallpaperBackdrop
+          imageUrl={wallpaperUrl}
+          fit="cover"
+          scrimPct={activeTheme.isDark ? 64 : 74}
+          isDark={activeTheme.isDark}
+          accentColor={activeTheme.colors.accent}
+          effects={activeWallFx}
+          respectReducedMotion={settings.animation.respectReducedMotion}
+        />
       )}
 
       <div
-        className={`nx-view-enter relative z-10 mx-auto w-full px-4 pt-3 sm:px-6 ${
-          isGridMode || isFixedMode ? 'max-w-6xl' : 'max-w-4xl'
-        } ${mode === 'edit' ? (tbRows > 1 || typeof tbCols === 'number' ? 'pb-52' : 'pb-36') : 'pb-20'}`}
+        className={`nx-view-enter relative z-10 mx-auto w-full ${
+          isGridMode || isFixedMode
+            ? `flex min-h-[100dvh] flex-col px-2.5 pt-2 sm:px-4 ${
+                mode === 'edit'
+                  ? toolbarCompressed
+                    ? 'pb-16'
+                    : tbRows > 1 || typeof tbCols === 'number'
+                      ? 'pb-44'
+                      : 'pb-28'
+                  : 'pb-3'
+              }`
+            : `max-w-4xl px-4 pt-3 sm:px-6 ${
+                mode === 'edit'
+                  ? toolbarCompressed
+                    ? 'pb-24'
+                    : tbRows > 1 || typeof tbCols === 'number'
+                      ? 'pb-56'
+                      : 'pb-40'
+                  : 'pb-20'
+              }`
+        }`}
       >
         {/* Sticky compact top bar */}
-        <div className="nx-sticky-bar nx-blur-bar -mx-4 flex items-center justify-between gap-2 border-b border-[var(--nx-border)] px-3 py-2 sm:-mx-6 sm:px-5">
+        <div
+          className={`nx-sticky-bar nx-blur-bar flex shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] py-2 ${
+            isGridMode || isFixedMode
+              ? '-mx-2.5 px-2.5 sm:-mx-4 sm:px-4'
+              : '-mx-4 px-3 sm:-mx-6 sm:px-5'
+          }`}
+        >
           <button
             type="button"
             onClick={handleBack}
@@ -966,6 +1061,23 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             >
               <Tag className="h-4 w-4" aria-hidden="true" />
             </button>
+
+            {mode === 'edit' && (
+              <button
+                type="button"
+                onClick={() => setWallFxOpen((v) => !v)}
+                aria-label="Wallpaper effects and animations"
+                aria-expanded={wallFxOpen}
+                title="Wallpaper effects & animations"
+                className={`nx-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--nx-radius)] cursor-pointer ${
+                  wallFxOpen
+                    ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                    : 'text-[var(--nx-text-muted)]'
+                }`}
+              >
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
 
             {widgetAddons.length > 0 && (
               <button
@@ -1151,6 +1263,158 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </div>
         )}
 
+        {/* Per-Note Wallpaper Effects & Top-Layer Animations Panel */}
+        {wallFxOpen && mode === 'edit' && (
+          <div className="nx-popover-enter nx-surface-card mt-3 rounded-[var(--nx-radius)] p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-[var(--nx-text)]">
+                  Note Wallpaper Effects &amp; Animations
+                </p>
+                <p className="text-[11px] text-[var(--nx-text-muted)]">
+                  Customize blur, vignette, tint, and top-layer animation for this note.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => wallpaperInputRef.current?.click()}
+                  className="nx-press min-h-[36px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                >
+                  {note.wallpaper ? 'Change photo' : 'Pick wallpaper'}
+                </button>
+                {note.wallpaper && (
+                  <button
+                    type="button"
+                    onClick={() => commitNote((cur) => ({ ...cur, wallpaper: undefined }))}
+                    className="nx-press min-h-[36px] rounded-md border border-[var(--nx-border)] px-2.5 text-xs text-red-600 cursor-pointer"
+                  >
+                    Remove photo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setWallFxOpen(false)}
+                  aria-label="Close wallpaper effects"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Note top-layer animation">
+              {WALLPAPER_ANIMATION_OPTIONS.map((opt) => {
+                const active = activeWallFx.animation === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => updateNoteWallFx({ animation: opt.id as WallpaperAnimationId })}
+                    className={`nx-press min-h-[34px] rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                      active
+                        ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                        : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <label className="block">
+                <span className="flex justify-between text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                  <span>Wall blur</span>
+                  <span>{activeWallFx.blur}px</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={24}
+                  value={activeWallFx.blur}
+                  onChange={(e) => updateNoteWallFx({ blur: Number(e.target.value) })}
+                  className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="flex justify-between text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                  <span>Anim opacity</span>
+                  <span>{activeWallFx.animOpacity}%</span>
+                </span>
+                <input
+                  type="range"
+                  min={10}
+                  max={100}
+                  value={activeWallFx.animOpacity}
+                  onChange={(e) => updateNoteWallFx({ animOpacity: Number(e.target.value) })}
+                  className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="flex justify-between text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                  <span>Anim speed</span>
+                  <span>{activeWallFx.animSpeed.toFixed(1)}×</span>
+                </span>
+                <input
+                  type="range"
+                  min={0.3}
+                  max={2.5}
+                  step={0.1}
+                  value={activeWallFx.animSpeed}
+                  onChange={(e) => updateNoteWallFx({ animSpeed: Number(e.target.value) })}
+                  className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="flex justify-between text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                  <span>Density</span>
+                  <span>{activeWallFx.animDensity.toFixed(1)}×</span>
+                </span>
+                <input
+                  type="range"
+                  min={0.3}
+                  max={2.0}
+                  step={0.1}
+                  value={activeWallFx.animDensity}
+                  onChange={(e) => updateNoteWallFx({ animDensity: Number(e.target.value) })}
+                  className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="flex justify-between text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                  <span>Anim blur</span>
+                  <span>{activeWallFx.animBlur}px</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={16}
+                  value={activeWallFx.animBlur}
+                  onChange={(e) => updateNoteWallFx({ animBlur: Number(e.target.value) })}
+                  className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="block text-[11px] text-[var(--nx-text-muted)]">Anim color</span>
+                <input
+                  type="color"
+                  value={/^#[0-9a-fA-F]{6}$/.test(activeWallFx.animColor) ? activeWallFx.animColor : activeTheme.colors.accent}
+                  onChange={(e) => updateNoteWallFx({ animColor: e.target.value })}
+                  className="mt-1 h-7 w-full cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
         {/* Manual Color Picker & Inline Color Syntax Reference */}
         {colorHintOpen && mode === 'edit' && (
           <div className="nx-popover-enter nx-surface-card mt-3 rounded-[var(--nx-radius)] p-4 space-y-3">
@@ -1290,10 +1554,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         )}
 
         {/* Note Title & Metadata */}
-        <div className="mt-6">
+        <div className={isGridMode || isFixedMode ? 'mt-2.5 shrink-0' : 'mt-6'}>
           {mode === 'read' ? (
             <h1
-              className="text-2xl font-semibold tracking-tight text-[var(--nx-text)] sm:text-3xl"
+              className={`font-semibold tracking-tight text-[var(--nx-text)] ${
+                isGridMode || isFixedMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+              }`}
               style={{ fontFamily: 'var(--nx-font-display)' }}
             >
               {note.title || 'Untitled note'}
@@ -1305,11 +1571,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               onChange={(e) => commitNote((cur) => ({ ...cur, title: e.target.value }), true)}
               placeholder="Untitled note"
               aria-label="Note title"
-              className="w-full border-0 bg-transparent text-2xl font-semibold tracking-tight text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)]/60 outline-none sm:text-3xl"
+              className={`w-full border-0 bg-transparent font-semibold tracking-tight text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)]/60 outline-none ${
+                isGridMode || isFixedMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+              }`}
               style={{ fontFamily: 'var(--nx-font-display)' }}
             />
           )}
-          <p className="mt-1.5 text-xs text-[var(--nx-text-muted)] tabular-nums">
+          <p className="mt-1 text-xs text-[var(--nx-text-muted)] tabular-nums">
             {[
               `Updated ${formatShortDate(note.updatedAt)}`,
               folderName || null,
@@ -1321,8 +1589,14 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </p>
         </div>
 
-        {/* Blocks Canvas (Flow or Freeform 12-column Grid Canvas) */}
-        <div className="mt-6">
+        {/* Blocks Canvas (Flow, Freeform Canvas, or Fixed Row×Col Grid) */}
+        <div
+          className={
+            isGridMode || isFixedMode
+              ? 'mt-2.5 flex min-h-0 flex-1 flex-col'
+              : 'mt-6'
+          }
+        >
           {(() => {
             const renderBlockBody = (block: NoteBlock) => {
               if (block.type === 'text') {
@@ -1374,7 +1648,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 }
                 return (
                   <div
-                    className="nx-item-enter p-4"
+                    className={`nx-item-enter min-w-0 p-3 sm:p-4 ${
+                      isFixedMode ? 'flex h-full flex-col' : ''
+                    }`}
                     style={{
                       backgroundColor: block.backgroundColor,
                       border: `1px solid ${block.borderColor}`,
@@ -1456,7 +1732,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <GridCanvas
                   blocks={note.blocks}
                   readOnly={mode === 'read'}
-                  initialZoom={note.canvasZoom ?? 1}
+                  initialZoom={note.canvasZoom}
                   onZoomChange={(zoom) =>
                     commitNote((cur) => ({ ...cur, canvasZoom: zoom }), true)
                   }
@@ -1677,46 +1953,94 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         )}
       </div>
 
-      {/* Keyboard-Docked Customizable Editor Toolbar (Edit mode only) */}
+      {/* Redesigned Floating Collapsible Editor Toolbar (Edit mode only) */}
       {mode === 'edit' && (
         <div
           aria-label="Editor tools"
-          className="nx-dock-enter nx-blur-bar fixed inset-x-0 z-30 border-t border-[var(--nx-border)] pt-2 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
+          className="nx-dock-enter fixed left-1/2 z-30 -translate-x-1/2 max-w-[calc(100vw-16px)] nx-transition"
           style={{
-            bottom: bottomOffset,
-            paddingBottom: keyboardOpen ? 8 : 'max(var(--safe-bottom), 10px)',
+            bottom: keyboardOpen
+              ? bottomOffset + 8
+              : `calc(max(var(--safe-bottom), 10px) + ${bottomOffset}px)`,
           }}
         >
-          <div className="nx-scroll-x" onWheel={handleToolbarWheel}>
-            <div
-              className={
-                typeof tbCols === 'number'
-                  ? 'mx-auto grid max-w-4xl gap-1.5 px-3'
-                  : tbRows > 1
-                    ? 'mx-auto grid w-max grid-flow-col auto-cols-max gap-1.5 px-3'
-                    : 'mx-auto flex w-max items-center gap-1.5 px-3'
-              }
-              style={
-                typeof tbCols === 'number'
-                  ? { gridTemplateColumns: `repeat(${tbCols}, minmax(0, 1fr))` }
-                  : tbRows > 1
-                    ? { gridTemplateRows: `repeat(${tbRows}, auto)` }
-                    : undefined
-              }
-            >
-              {visibleToolbar.map(renderEditorToolBtn)}
-
-              {note.wallpaper && (
+          <div className="nx-blur-bar rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)]/85 px-2 py-1.5 shadow-xl">
+            {toolbarCompressed ? (
+              /* Compressed: Single Compact Quick-Tool Row + Expand button */
+              <div className="nx-scroll-x flex items-center gap-1" onWheel={handleToolbarWheel}>
+                <div className="flex items-center gap-1">
+                  {compressedQuickTools.map((id) => renderEditorToolBtn(id, true))}
+                </div>
+                <span
+                  aria-hidden="true"
+                  className="mx-0.5 h-5 w-px shrink-0 bg-[var(--nx-border)]"
+                />
                 <button
                   type="button"
-                  onClick={() => commitNote((cur) => ({ ...cur, wallpaper: undefined }))}
-                  className={`${dockBtnBaseCls} border-[var(--nx-border)] bg-[var(--nx-surface)]/90 text-[var(--nx-text)]`}
+                  onClick={toggleToolbarCompressed}
+                  aria-expanded={false}
+                  aria-label="Expand full editor toolbar"
+                  title="Expand full toolbar"
+                  className="nx-press inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-[calc(var(--nx-radius)-3px)] border border-[var(--nx-accent)]/50 bg-[var(--nx-surface-alt)] px-2.5 text-xs font-semibold text-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
                 >
-                  <X className={tbIconClass} aria-hidden="true" />
-                  <span>Clear wall</span>
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>More</span>
                 </button>
-              )}
-            </div>
+              </div>
+            ) : (
+              /* Expanded: Full Customized Toolbar + Compress Toggle */
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-3 border-b border-[var(--nx-border)]/70 px-1 pb-1">
+                  <span className="text-[11px] font-medium text-[var(--nx-text-muted)]">
+                    Toolbar ({visibleToolbar.length})
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {note.wallpaper && (
+                      <button
+                        type="button"
+                        onClick={() => commitNote((cur) => ({ ...cur, wallpaper: undefined }))}
+                        className="nx-press inline-flex min-h-[30px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-[11px] font-medium text-[var(--nx-text)] cursor-pointer"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                        <span>Clear wall</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={toggleToolbarCompressed}
+                      aria-expanded={true}
+                      aria-label="Compress toolbar to compact quick row"
+                      title="Compress toolbar"
+                      className="nx-press inline-flex min-h-[30px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-[11px] font-semibold text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Compress</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="nx-scroll-x" onWheel={handleToolbarWheel}>
+                  <div
+                    className={
+                      typeof tbCols === 'number'
+                        ? 'grid gap-1.5 px-0.5'
+                        : tbRows > 1
+                          ? 'grid w-max grid-flow-col auto-cols-max gap-1.5 px-0.5'
+                          : 'flex w-max items-center gap-1.5 px-0.5'
+                    }
+                    style={
+                      typeof tbCols === 'number'
+                        ? { gridTemplateColumns: `repeat(${tbCols}, minmax(0, 1fr))` }
+                        : tbRows > 1
+                          ? { gridTemplateRows: `repeat(${tbRows}, auto)` }
+                          : undefined
+                    }
+                  >
+                    {visibleToolbar.map((id) => renderEditorToolBtn(id, false))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

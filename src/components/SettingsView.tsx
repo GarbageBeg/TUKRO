@@ -41,6 +41,8 @@ import type {
   ThemeDefinition,
   TitleAlign,
   ToolbarLayoutAddon,
+  WallpaperAnimationId,
+  WallpaperEffectsConfig,
 } from '../types/settings';
 import { ANIMATION_DURATION_MS, SYSTEM_FONTS } from '../core/constants';
 import { createId } from '../core/dates';
@@ -51,12 +53,18 @@ import {
   SURFACE_STYLES,
   SWIPE_ACTION_META,
 } from '../core/surfaces';
+import {
+  DEFAULT_WALLPAPER_EFFECTS,
+  normalizeWallpaperEffects,
+  WALLPAPER_ANIMATION_OPTIONS,
+} from '../core/wallpaperEffects';
 import { AddonsPanel } from './AddonsPanel';
 import { BackupPanel } from './BackupPanel';
 import { PWAInstallCard } from './PWAInstallButton';
 import { QuoteManager } from './QuoteManager';
 import { ThemeEditor } from './ThemeEditor';
 import { ToolbarCustomizer } from './ToolbarCustomizer';
+import { WallpaperBackdrop } from './WallpaperBackdrop';
 
 type SettingsSection =
   | 'appearance'
@@ -102,9 +110,9 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'surfaces',
     section: 'appearance',
-    title: 'Expandable styles, blur sliders & wallpaper',
-    summary: 'Expand Surface Styles, adjust Blur radius/saturation/brightness/contrast sliders, and set wallpaper.',
-    keywords: 'surface style expand drawer blur slider radius saturation brightness contrast glass scrim wallpaper immersive status bar frosted',
+    title: 'Wallpaper effects, top animations, styles & blur',
+    summary: 'Add Bokeh/Rain/Snow/Grid/Aurora wallpaper animations, blur/vignette/grain/tint effects, and Surface Styles.',
+    keywords: 'surface style expand drawer blur slider radius saturation brightness contrast vignette grain tint bokeh rain snow grid aurora wallpaper animation',
   },
   {
     id: 'home-view',
@@ -137,9 +145,9 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'toolbar-studio',
     section: 'toolbar',
-    title: 'Toolbar rows, columns, size, icons & colors',
-    summary: 'Customize multi-row/column editor dock, button sizes, custom labels, preset/emoji/image icons, and colors.',
-    keywords: 'toolbar rows columns size icon emoji image color button label reorder hide',
+    title: 'Collapsible toolbar rows, columns, size & icons',
+    summary: 'Customize multi-row/column editor dock, compress/expand quick row, button sizes, icons, and colors.',
+    keywords: 'toolbar rows columns size icon emoji image color button label reorder hide compress expand',
   },
   {
     id: 'quotes',
@@ -243,6 +251,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       ...patch,
     };
     void onUpdateSettings({ blurOptions: next });
+  };
+
+  const wallpaperFx = useMemo(
+    () => normalizeWallpaperEffects(settings.wallpaperEffects),
+    [settings.wallpaperEffects],
+  );
+
+  const updateWallpaperFx = (patch: Partial<WallpaperEffectsConfig>) => {
+    void onUpdateSettings({
+      wallpaperEffects: {
+        ...wallpaperFx,
+        ...patch,
+      },
+    });
   };
 
   const searchMatches = useMemo(() => {
@@ -554,48 +576,360 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </label>
                 </div>
 
-                {/* Live Surface & Blur Preview */}
-                <div className="relative overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-5">
-                  {homeWallpaperUrl ? (
-                    <>
-                      <img
-                        src={homeWallpaperUrl}
-                        alt=""
-                        aria-hidden="true"
-                        className={`pointer-events-none absolute inset-0 h-full w-full ${
-                          settings.homeWallpaperFit === 'contain' ? 'object-contain' : 'object-cover'
-                        }`}
-                      />
-                      <div
-                        className="pointer-events-none absolute inset-0"
-                        style={{
-                          backgroundColor: activeTheme.isDark
-                            ? `rgba(12, 13, 16, ${settings.homeWallpaperScrim / 100})`
-                            : `rgba(247, 245, 240, ${settings.homeWallpaperScrim / 100})`,
-                        }}
-                      />
-                    </>
-                  ) : (
-                    <div
-                      className="pointer-events-none absolute inset-0 opacity-60"
-                      style={{
-                        background: activeTheme.isDark
-                          ? 'linear-gradient(135deg, #1f2937 0%, #374151 50%, #0f172a 100%)'
-                          : 'linear-gradient(135deg, #f3e8d8 0%, #d8e2dc 55%, #e5e5e5 100%)',
-                      }}
-                    />
-                  )}
-                  <div className="nx-surface-card relative z-10 mx-auto max-w-sm rounded-[var(--nx-radius)] p-4">
+                {/* Live Surface, Wallpaper Effects & Top-Layer Animation Preview */}
+                <div className="relative min-h-[168px] overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-5 flex items-center justify-center">
+                  <WallpaperBackdrop
+                    imageUrl={homeWallpaperUrl}
+                    fit={settings.homeWallpaperFit}
+                    scrimPct={settings.homeWallpaperScrim}
+                    isDark={activeTheme.isDark}
+                    accentColor={activeTheme.colors.accent}
+                    effects={wallpaperFx}
+                    contained={true}
+                    respectReducedMotion={settings.animation.respectReducedMotion}
+                  />
+                  <div className="nx-surface-card relative z-10 mx-auto w-full max-w-sm rounded-[var(--nx-radius)] p-4">
                     <div className="text-sm font-semibold text-[var(--nx-text)]">
-                      Surface &amp; Blur Preview
+                      Wallpaper, Surface &amp; Blur Preview
                     </div>
                     <p className="mt-1 text-xs leading-relaxed text-[var(--nx-text-muted)] tabular-nums">
-                      Note: {SURFACE_STYLES.find((s) => s.id === settings.noteSurface)?.label ?? settings.noteSurface} ·{' '}
-                      {blurOptions.radius === 0
-                        ? 'Blur off'
-                        : `${blurOptions.radius}px blur · ${blurOptions.saturation}% sat`}
+                      {SURFACE_STYLES.find((s) => s.id === settings.noteSurface)?.label ?? settings.noteSurface} ·{' '}
+                      {blurOptions.radius === 0 ? 'Glass off' : `${blurOptions.radius}px glass`} ·{' '}
+                      {wallpaperFx.animation === 'none'
+                        ? 'Anim off'
+                        : `${WALLPAPER_ANIMATION_OPTIONS.find((a) => a.id === wallpaperFx.animation)?.label ?? wallpaperFx.animation} overlay`}
                     </p>
                   </div>
+                </div>
+
+                {/* Wallpaper Effects (Blur, Filters, Vignette, Grain, Tint) */}
+                <div className="space-y-3 border-t border-[var(--nx-border)] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-semibold text-[var(--nx-text)]">
+                        Wallpaper visual effects
+                      </h4>
+                      <p className="text-[11px] text-[var(--nx-text-muted)]">
+                        Apply optical blur, tone filters, vignette, grain, and color tint to wallpapers.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => updateWallpaperFx({
+                        blur: DEFAULT_WALLPAPER_EFFECTS.blur,
+                        brightness: DEFAULT_WALLPAPER_EFFECTS.brightness,
+                        contrast: DEFAULT_WALLPAPER_EFFECTS.contrast,
+                        saturation: DEFAULT_WALLPAPER_EFFECTS.saturation,
+                        vignette: DEFAULT_WALLPAPER_EFFECTS.vignette,
+                        grain: DEFAULT_WALLPAPER_EFFECTS.grain,
+                        tintColor: DEFAULT_WALLPAPER_EFFECTS.tintColor,
+                        tintOpacity: DEFAULT_WALLPAPER_EFFECTS.tintOpacity,
+                      })}
+                      className="nx-press min-h-[34px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+                    >
+                      Reset effects
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <label className="block">
+                      <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Wallpaper blur</span>
+                        <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.blur}px</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={24}
+                        value={wallpaperFx.blur}
+                        onChange={(e) => updateWallpaperFx({ blur: Number(e.target.value) })}
+                        className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Brightness</span>
+                        <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.brightness}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={50}
+                        max={140}
+                        value={wallpaperFx.brightness}
+                        onChange={(e) => updateWallpaperFx({ brightness: Number(e.target.value) })}
+                        className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Contrast</span>
+                        <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.contrast}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={70}
+                        max={140}
+                        value={wallpaperFx.contrast}
+                        onChange={(e) => updateWallpaperFx({ contrast: Number(e.target.value) })}
+                        className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Saturation</span>
+                        <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.saturation}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={180}
+                        value={wallpaperFx.saturation}
+                        onChange={(e) => updateWallpaperFx({ saturation: Number(e.target.value) })}
+                        className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Vignette</span>
+                        <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.vignette}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={80}
+                        value={wallpaperFx.vignette}
+                        onChange={(e) => updateWallpaperFx({ vignette: Number(e.target.value) })}
+                        className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Film grain</span>
+                        <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.grain}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={40}
+                        value={wallpaperFx.grain}
+                        onChange={(e) => updateWallpaperFx({ grain: Number(e.target.value) })}
+                        className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Tint strength</span>
+                        <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.tintOpacity}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={65}
+                        value={wallpaperFx.tintOpacity}
+                        onChange={(e) =>
+                          updateWallpaperFx({
+                            tintOpacity: Number(e.target.value),
+                            tintColor: wallpaperFx.tintColor || activeTheme.colors.accent,
+                          })
+                        }
+                        className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="block text-xs text-[var(--nx-text-muted)]">Tint color</span>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          value={
+                            /^#[0-9a-fA-F]{6}$/.test(wallpaperFx.tintColor)
+                              ? wallpaperFx.tintColor
+                              : activeTheme.colors.accent
+                          }
+                          onChange={(e) =>
+                            updateWallpaperFx({
+                              tintColor: e.target.value,
+                              tintOpacity: wallpaperFx.tintOpacity || 24,
+                            })
+                          }
+                          className="h-9 flex-1 cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
+                        />
+                        {wallpaperFx.tintColor && (
+                          <button
+                            type="button"
+                            onClick={() => updateWallpaperFx({ tintColor: '', tintOpacity: 0 })}
+                            aria-label="Clear tint"
+                            className="min-h-[36px] rounded border border-[var(--nx-border)] px-2 text-[11px] text-[var(--nx-text-muted)] cursor-pointer"
+                          >
+                            Off
+                          </button>
+                        )}
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Top-Layer Wallpaper Animations */}
+                <div className="space-y-3 border-t border-[var(--nx-border)] pt-4">
+                  <div>
+                    <h4 className="text-xs font-semibold text-[var(--nx-text)]">
+                      Top-layer wallpaper animations
+                    </h4>
+                    <p className="text-[11px] text-[var(--nx-text-muted)]">
+                      Renders ambient drifting particles, rain, snow, grid, or aurora directly on top of your wallpaper.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                    {WALLPAPER_ANIMATION_OPTIONS.map((opt) => {
+                      const active = wallpaperFx.animation === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            updateWallpaperFx({ animation: opt.id as WallpaperAnimationId })
+                          }
+                          className={`nx-press min-h-[48px] rounded-[var(--nx-radius)] border px-2.5 py-2 text-left cursor-pointer ${
+                            active
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold">{opt.label}</div>
+                          <div className="mt-0.5 line-clamp-1 text-[10px] text-[var(--nx-text-muted)]">
+                            {opt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {wallpaperFx.animation !== 'none' && (
+                    <div className="space-y-3 pt-1">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                        <label className="block">
+                          <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                            <span>Opacity</span>
+                            <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.animOpacity}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={10}
+                            max={100}
+                            value={wallpaperFx.animOpacity}
+                            onChange={(e) =>
+                              updateWallpaperFx({ animOpacity: Number(e.target.value) })
+                            }
+                            className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                          />
+                        </label>
+
+                        <label className="block">
+                          <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                            <span>Speed</span>
+                            <span className="font-mono text-[var(--nx-text)]">
+                              {wallpaperFx.animSpeed.toFixed(1)}×
+                            </span>
+                          </span>
+                          <input
+                            type="range"
+                            min={0.3}
+                            max={2.5}
+                            step={0.1}
+                            value={wallpaperFx.animSpeed}
+                            onChange={(e) =>
+                              updateWallpaperFx({ animSpeed: Number(e.target.value) })
+                            }
+                            className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                          />
+                        </label>
+
+                        <label className="block">
+                          <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                            <span>Density</span>
+                            <span className="font-mono text-[var(--nx-text)]">
+                              {wallpaperFx.animDensity.toFixed(1)}×
+                            </span>
+                          </span>
+                          <input
+                            type="range"
+                            min={0.3}
+                            max={2.0}
+                            step={0.1}
+                            value={wallpaperFx.animDensity}
+                            onChange={(e) =>
+                              updateWallpaperFx({ animDensity: Number(e.target.value) })
+                            }
+                            className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                          />
+                        </label>
+
+                        <label className="block">
+                          <span className="flex justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+                            <span>Overlay blur</span>
+                            <span className="font-mono text-[var(--nx-text)]">{wallpaperFx.animBlur}px</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={16}
+                            value={wallpaperFx.animBlur}
+                            onChange={(e) =>
+                              updateWallpaperFx({ animBlur: Number(e.target.value) })
+                            }
+                            className="mt-1.5 w-full accent-[var(--nx-accent)]"
+                          />
+                        </label>
+
+                        <label className="block">
+                          <span className="block text-xs text-[var(--nx-text-muted)]">Color tint</span>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <input
+                              type="color"
+                              value={
+                                /^#[0-9a-fA-F]{6}$/.test(wallpaperFx.animColor)
+                                  ? wallpaperFx.animColor
+                                  : activeTheme.colors.accent
+                              }
+                              onChange={(e) => updateWallpaperFx({ animColor: e.target.value })}
+                              className="h-9 flex-1 cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
+                            />
+                            {wallpaperFx.animColor && (
+                              <button
+                                type="button"
+                                onClick={() => updateWallpaperFx({ animColor: '' })}
+                                className="min-h-[36px] rounded border border-[var(--nx-border)] px-2 text-[11px] text-[var(--nx-text-muted)] cursor-pointer"
+                              >
+                                Auto
+                              </button>
+                            )}
+                          </div>
+                        </label>
+                      </div>
+
+                      <label className="flex min-h-[40px] items-center justify-between gap-3 cursor-pointer">
+                        <span className="text-xs text-[var(--nx-text-muted)]">
+                          Show wallpaper animation even without a custom wallpaper image
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={wallpaperFx.showAnimWithoutWallpaper !== false}
+                          onChange={(e) =>
+                            updateWallpaperFx({ showAnimWithoutWallpaper: e.target.checked })
+                          }
+                          className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
               </div>
 

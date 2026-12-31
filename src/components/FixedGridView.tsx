@@ -57,10 +57,10 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5">
       {/* Presets & Custom Rows / Columns Controls (Edit mode only) */}
       {!readOnly && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-3 py-2 text-xs shadow-sm">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-2.5 py-1.5 text-xs shadow-sm sm:px-3 sm:py-2">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Grid presets">
             <span className="mr-1 font-medium text-[var(--nx-text-muted)]">Presets</span>
             {FIXED_GRID_PRESETS.map((preset) => {
@@ -161,13 +161,16 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
         </div>
       )}
 
-      {/* Fixed Row × Column Matrix */}
-      <div className="w-full overflow-x-auto pb-2">
+      {/* Fixed Row × Column Matrix — fits viewport width & height cleanly */}
+      <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden">
         <div
-          className="grid gap-3.5"
+          className="grid min-h-full w-full flex-1 gap-2 sm:gap-3"
           style={{
-            gridTemplateColumns: `repeat(${cols}, minmax(${cols >= 4 ? 190 : 220}px, 1fr))`,
-            gridTemplateRows: `repeat(${rows}, minmax(140px, auto))`,
+            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+            gridTemplateRows:
+              rows <= 5
+                ? `repeat(${rows}, minmax(0, 1fr))`
+                : `repeat(${rows}, minmax(112px, 1fr))`,
             gridAutoFlow: 'row dense',
           }}
         >
@@ -177,10 +180,10 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
             return (
               <div
                 key={block.id}
-                className={`flex flex-col rounded-[var(--nx-radius)] ${
+                className={`flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--nx-radius)] ${
                   readOnly
-                    ? ''
-                    : 'border border-[var(--nx-border)] bg-[var(--nx-surface)]/50 p-2'
+                    ? 'border border-[var(--nx-border)]/45 bg-[var(--nx-surface)]/25 p-1.5 sm:p-2'
+                    : 'border border-[var(--nx-border)] bg-[var(--nx-surface)]/55 p-1.5 sm:p-2'
                 }`}
                 style={{
                   gridColumn: cSpan > 1 ? `span ${cSpan} / span ${cSpan}` : undefined,
@@ -188,7 +191,7 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
                 }}
               >
                 {!readOnly && (
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1 border-b border-[var(--nx-border)]/70 pb-1.5 text-[11px]">
+                  <div className="mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[var(--nx-border)]/70 pb-1 text-[11px]">
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -269,7 +272,9 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
                   </div>
                 )}
 
-                <div className="min-w-0 flex-1">{renderBlock(block, index)}</div>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+                  {renderBlock(block, index)}
+                </div>
               </div>
             );
           })}
@@ -279,35 +284,35 @@ export const FixedGridView: React.FC<FixedGridViewProps> = ({
             Array.from({ length: emptySlotCount }).map((_, idx) => (
               <div
                 key={`empty-cell-${idx}`}
-                className="flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-[var(--nx-radius)] border border-dashed border-[var(--nx-border)] bg-[var(--nx-bg)]/35 p-3 text-center"
+                className="flex h-full min-h-[88px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-[var(--nx-radius)] border border-dashed border-[var(--nx-border)] bg-[var(--nx-bg)]/35 p-2 text-center"
               >
-                <span className="text-[11px] font-medium text-[var(--nx-text-muted)]">
-                  Empty grid cell
+                <span className="truncate text-[11px] font-medium text-[var(--nx-text-muted)]">
+                  Empty cell
                 </span>
-                <div className="flex flex-wrap justify-center gap-1.5">
+                <div className="flex flex-wrap justify-center gap-1">
                   <button
                     type="button"
                     onClick={() => onQuickAddBlock('text')}
-                    className="nx-press inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs text-[var(--nx-text)] cursor-pointer"
+                    className="nx-press inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-[11px] text-[var(--nx-text)] cursor-pointer"
                   >
-                    <Type className="h-3 w-3" aria-hidden="true" />
-                    Text
+                    <Type className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Text</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onQuickAddBlock('box')}
-                    className="nx-press inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs text-[var(--nx-text)] cursor-pointer"
+                    className="nx-press inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-[11px] text-[var(--nx-text)] cursor-pointer"
                   >
-                    <Box className="h-3 w-3" aria-hidden="true" />
-                    Box
+                    <Box className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Box</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onQuickAddBlock('poster')}
-                    className="nx-press inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-xs text-[var(--nx-text)] cursor-pointer"
+                    className="nx-press inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-[11px] text-[var(--nx-text)] cursor-pointer"
                   >
-                    <LayoutTemplate className="h-3 w-3" aria-hidden="true" />
-                    Poster
+                    <LayoutTemplate className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Poster</span>
                   </button>
                 </div>
               </div>

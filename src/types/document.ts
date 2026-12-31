@@ -1,5 +1,17 @@
 export type PosterImageFit = 'contain' | 'cover' | 'fill' | 'scale-down' | 'crop';
 export type PosterPanelSide = 'top' | 'right' | 'bottom' | 'left';
+export type PosterTextureId =
+  | 'none'
+  | 'paper-grain'
+  | 'linen'
+  | 'canvas-weave'
+  | 'halftone'
+  | 'stripes'
+  | 'blueprint'
+  | 'marble'
+  | 'custom';
+export type PosterTextureTarget = 'both' | 'panel' | 'image';
+export type PosterTextureBlend = 'soft-light' | 'multiply' | 'overlay' | 'normal';
 
 export interface BlockGridLayout {
   col: number; // 1–12 starting column (legacy grid compatibility)
@@ -72,6 +84,12 @@ export interface PosterBlock {
   imagePositionX?: number; // 0–100 focal X (%)
   imagePositionY?: number; // 0–100 focal Y (%)
   imageZoom?: number; // 1–3 crop zoom multiplier
+  textureId?: PosterTextureId;
+  customTextureBlobId?: string;
+  textureOpacity?: number; // 5–85 (%)
+  textureScale?: number; // 0.5–2.5
+  textureTarget?: PosterTextureTarget;
+  textureBlend?: PosterTextureBlend;
   grid?: BlockGridLayout;
 }
 
@@ -100,6 +118,7 @@ export interface NoteDocument {
   createdAt: number;
   updatedAt: number;
   wallpaper?: string; // optional mediaBlobs id
+  wallpaperEffects?: import('./settings').WallpaperEffectsConfig;
   dailyDate?: string; // YYYY-MM-DD when in daily note mode
   isDailyLog?: boolean; // true for the single Daily Log note in daily box mode
   folderId?: string;

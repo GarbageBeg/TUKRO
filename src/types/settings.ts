@@ -161,12 +161,33 @@ export interface AnimationSettings {
   interactiveMotion?: boolean;
 }
 
+export type WallpaperAnimationId = 'none' | 'bokeh' | 'rain' | 'snow' | 'grid' | 'aurora';
+
+export interface WallpaperEffectsConfig {
+  blur: number; // 0–24 px
+  brightness: number; // 50–140 %
+  contrast: number; // 70–140 %
+  saturation: number; // 0–180 %
+  vignette: number; // 0–80 %
+  grain: number; // 0–40 %
+  tintColor: string; // '' or #hex
+  tintOpacity: number; // 0–65 %
+  animation: WallpaperAnimationId;
+  animOpacity: number; // 10–100 %
+  animSpeed: number; // 0.3–2.5
+  animDensity: number; // 0.3–2.0
+  animBlur: number; // 0–16 px
+  animColor: string; // '' or #hex
+  showAnimWithoutWallpaper?: boolean;
+}
+
 export interface ToolbarConfig<T extends string> {
   order: T[];
   hidden: T[];
   rows?: number;
   columns?: 'auto' | number;
   buttonSize?: ToolbarButtonSize;
+  compressed?: boolean;
   items?: Partial<Record<T, ToolbarButtonStyle>>;
 }
 
@@ -178,6 +199,7 @@ export interface AppSettings {
   homeWallpaper?: string; // optional mediaBlobs id
   homeWallpaperScrim: number; // 0 to 85 (%)
   homeWallpaperFit: 'cover' | 'contain';
+  wallpaperEffects?: WallpaperEffectsConfig;
   appSurface: SurfaceStyleId;
   noteSurface: SurfaceStyleId;
   blurStyle: BlurStyleId;
@@ -260,6 +282,12 @@ export interface PosterTemplate {
   imagePositionX?: number;
   imagePositionY?: number;
   imageZoom?: number;
+  textureId?: import('./document').PosterTextureId;
+  customTextureBlobId?: string;
+  textureOpacity?: number;
+  textureScale?: number;
+  textureTarget?: import('./document').PosterTextureTarget;
+  textureBlend?: import('./document').PosterTextureBlend;
 }
 
 export interface MarkdownTemplateDef {

@@ -149,9 +149,13 @@ export async function ensureDbReady(): Promise<AppSettings> {
           rows: merged.rows ?? 1,
           columns: merged.columns ?? 'auto',
           buttonSize: merged.buttonSize ?? 'medium',
+          compressed: merged.compressed ?? DEFAULT_SETTINGS.toolbarEditor.compressed,
           items: merged.items ?? {},
         };
       })(),
+      wallpaperEffects: existingSettings.wallpaperEffects
+        ? { ...DEFAULT_SETTINGS.wallpaperEffects!, ...existingSettings.wallpaperEffects }
+        : DEFAULT_SETTINGS.wallpaperEffects,
       quotes: { ...DEFAULT_SETTINGS.quotes, ...existingSettings.quotes },
       animation: { ...DEFAULT_SETTINGS.animation, ...existingSettings.animation },
       appOpenCount: (existingSettings.appOpenCount || 0) + 1,

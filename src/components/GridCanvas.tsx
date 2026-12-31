@@ -29,7 +29,7 @@ interface GridCanvasProps {
   blocks: NoteBlock[];
   readOnly: boolean;
   initialZoom?: number;
-  onZoomChange?: (zoom: number) => void;
+  onZoomChange?: (zoom: number | undefined) => void;
   onLayoutChange: (nextBlocks: NoteBlock[]) => void;
   onDeleteBlock: (blockId: string) => void;
   renderBlock: (block: NoteBlock, index: number) => React.ReactNode;
@@ -62,9 +62,10 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
   renderBlock,
 }) => {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const [boardViewportW, setBoardViewportW] = useState(640);
+  const [boardViewport, setBoardViewport] = useState({ w: 640, h: 460 });
   const [snapEnabled, setSnapEnabled] = useState(true);
-  const [zoom, setZoom] = useState<number>(() => clampZoom(initialZoom || 1));
+  const [autoFit, setAutoFit] = useState<boolean>(() => initialZoom === undefined);
+  const [zoom, setZoom] = useState<number>(() => clampZoom(initialZoom ?? 1));
   const [drag, setDrag] = useState<DragState | null>(null);
   const [activeZId, setActiveZId] = useState<string | null>(null);
   const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
@@ -80,6 +81,7 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
   const commitZoom = useCallback(
     (next: number) => {
       const clamped = clampZoom(next);
+      setAutoFit(false);
       setZoom(clamped);
       zoomRef.current = clamped;
       onZoomChange?.(clamped);
@@ -88,18 +90,31 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
   );
 
   useEffect(() => {
-    setZoom(clampZoom(initialZoom || 1));
+    if (initialZoom === undefined) {
+      setAutoFit(true);
+    } else {
+      setAutoFit(false);
+      setZoom(clampZoom(initialZoom));
+    }
   }, [initialZoom]);
 
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateSize = (w: number, h: number) => {
+      if (w > 0 && h > 0) {
+        setBoardViewport((prev) =>
+          Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h },
+        );
+      }
+    };
     const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width;
-      if (w && w > 0) setBoardViewportW(w);
+      const rect = entries[0]?.contentRect;
+      if (rect) updateSize(rect.width, rect.height);
     });
     ro.observe(el);
-    setBoardViewportW(el.getBoundingClientRect().width || 640);
+    const rect = el.getBoundingClientRect();
+    updateSize(rect.width || 640, rect.height || 460);
     return () => ro.disconnect();
   }, []);
 
@@ -118,8 +133,8 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
   }, [commitZoom]);
 
   const placedBlocks = useMemo(
-    () => ensureCanvasLayout(blocks, boardViewportW),
-    [blocks, boardViewportW],
+    () => ensureCanvasLayout(blocks, boardViewport.w),
+    [blocks, boardViewport.w],
   );
 
   // Measure rendered heights so the scrollable board always encloses every block comfortably.
@@ -136,30 +151,53 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
     return () => ro.disconnect();
   }, [placedBlocks]);
 
-  const boardBounds = useMemo(() => {
-    let maxRight = Math.max(boardViewportW, 340);
-    let maxBottom = 420;
+  const contentExtent = useMemo(() => {
+    if (placedBlocks.length === 0) {
+      return { width: 320, height: 240 };
+    }
+    let maxR = 240;
+    let maxB = 180;
     for (const b of placedBlocks) {
       const g = b.grid!;
       const isDragging = drag?.blockId === b.id;
       const x = isDragging ? drag.liveX : (g.x ?? 12);
       const y = isDragging ? drag.liveY : (g.y ?? 12);
       const w = isDragging ? drag.liveW : (g.width ?? 300);
-      const h = measuredHeights[b.id] ?? (b.type === 'poster' ? (b.height ?? 280) + 80 : 180);
-      maxRight = Math.max(maxRight, x + w + 32);
-      maxBottom = Math.max(maxBottom, y + h + 80);
+      const h = measuredHeights[b.id] ?? (b.type === 'poster' ? (b.height ?? 280) + 56 : 160);
+      maxR = Math.max(maxR, x + w + 20);
+      maxB = Math.max(maxB, y + h + 24);
     }
-    return { width: maxRight, height: maxBottom };
-  }, [boardViewportW, drag, measuredHeights, placedBlocks]);
+    return { width: maxR, height: maxB };
+  }, [drag, measuredHeights, placedBlocks]);
+
+  const boardBounds = useMemo(
+    () => ({
+      width: Math.max(contentExtent.width, Math.ceil(boardViewport.w / (zoom || 1))),
+      height: Math.max(contentExtent.height, Math.ceil(boardViewport.h / (zoom || 1))),
+    }),
+    [boardViewport.h, boardViewport.w, contentExtent.height, contentExtent.width, zoom],
+  );
+
+  const computeFitZoom = useCallback(() => {
+    if (placedBlocks.length === 0) return 1;
+    const fitX = (boardViewport.w - 12) / contentExtent.width;
+    const fitY = (boardViewport.h - 12) / contentExtent.height;
+    return clampZoom(Math.min(1, fitX, fitY));
+  }, [boardViewport.h, boardViewport.w, contentExtent.height, contentExtent.width, placedBlocks.length]);
+
+  useEffect(() => {
+    if (!autoFit || drag) return;
+    const fitZ = computeFitZoom();
+    setZoom(fitZ);
+    zoomRef.current = fitZ;
+  }, [autoFit, computeFitZoom, drag]);
 
   const handleFitZoom = () => {
-    let contentRight = 320;
-    for (const b of placedBlocks) {
-      const g = b.grid!;
-      contentRight = Math.max(contentRight, (g.x ?? 12) + (g.width ?? 300) + 24);
-    }
-    const fitRatio = (boardViewportW - 16) / contentRight;
-    commitZoom(Math.min(1, Math.max(CANVAS_MIN_ZOOM, fitRatio)));
+    const fitZ = computeFitZoom();
+    setAutoFit(true);
+    setZoom(fitZ);
+    zoomRef.current = fitZ;
+    onZoomChange?.(undefined);
   };
 
   // Two-finger pinch-zoom handlers on the scroller container
@@ -278,14 +316,14 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
     return 'Text';
   };
 
-  const scaledW = Math.round(boardBounds.width * zoom);
-  const scaledH = Math.round(boardBounds.height * zoom);
+  const scaledContentW = Math.round(contentExtent.width * zoom);
+  const scaledContentH = Math.round(contentExtent.height * zoom);
   const zoomPct = Math.round(zoom * 100);
 
   return (
-    <div className="space-y-2.5">
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5">
       {/* Polished Canvas Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-3 py-2 text-xs shadow-sm">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-3 py-2 text-xs shadow-sm">
         <div className="flex flex-wrap items-center gap-1.5">
           {!readOnly && (
             <>
@@ -304,7 +342,7 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onLayoutChange(autoArrangeCanvas(placedBlocks, boardViewportW))}
+                onClick={() => onLayoutChange(autoArrangeCanvas(placedBlocks, boardViewport.w))}
                 className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] whitespace-nowrap cursor-pointer"
               >
                 <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
@@ -356,9 +394,14 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
           <button
             type="button"
             onClick={handleFitZoom}
-            title="Fit blocks to viewport width"
+            aria-pressed={autoFit}
+            title="Fit blocks to screen width & height"
             aria-label="Fit canvas to screen"
-            className="nx-press inline-flex min-h-[38px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+            className={`nx-press inline-flex min-h-[38px] items-center gap-1 rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+              autoFit
+                ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+            }`}
           >
             <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
             Fit
@@ -373,23 +416,21 @@ export const GridCanvas: React.FC<GridCanvasProps> = ({
         onPointerMove={onStageTouchPointerMove}
         onPointerUp={onStageTouchPointerUp}
         onPointerCancel={onStageTouchPointerUp}
-        className={`relative w-full overflow-auto rounded-[var(--nx-radius)] ${
+        className={`relative min-h-[260px] w-full flex-1 overflow-auto rounded-[var(--nx-radius)] ${
           readOnly
             ? 'border border-[var(--nx-border)]/60 bg-[var(--nx-bg)]/20'
             : 'border border-[var(--nx-border)] bg-[var(--nx-bg)]/55 shadow-inner'
         }`}
         style={{
-          maxHeight: '72dvh',
-          minHeight: 380,
           touchAction: activeTouchesRef.current.size >= 2 ? 'none' : 'pan-x pan-y',
         }}
       >
         {/* Scaled outer footprint so scrollbars match zoom cleanly */}
         <div
-          className="relative"
+          className="relative overflow-hidden"
           style={{
-            width: Math.max(boardViewportW, scaledW),
-            height: Math.max(360, scaledH),
+            width: scaledContentW <= boardViewport.w ? '100%' : scaledContentW,
+            height: scaledContentH <= boardViewport.h ? '100%' : scaledContentH,
           }}
         >
           <div

@@ -7,24 +7,29 @@ import {
   BookmarkPlus,
   Check,
   ImagePlus,
+  Layers,
   Move,
   Plus,
   RotateCcw,
   SlidersHorizontal,
   Tag,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type {
   PosterBlock as PosterBlockData,
   PosterImageFit,
   PosterPanelSide,
+  PosterTextureBlend,
+  PosterTextureTarget,
 } from '../types/document';
 import type { CustomFontRecord, PosterTemplate } from '../types/settings';
 import { useBackHandler } from '../core/backStack';
 import { resolveFontStack, SYSTEM_FONTS } from '../core/constants';
 import { createId } from '../core/dates';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
+import { buildPosterTextureStyle, POSTER_TEXTURES } from '../core/textures';
 import { ResizableBox } from './ResizableBox';
 
 interface PosterBlockProps {
@@ -83,6 +88,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   useBackHandler(!readOnly && saveModalOpen, () => setSaveModalOpen(false));
 
   const fileRef = useRef<HTMLInputElement>(null);
+  const textureFileRef = useRef<HTMLInputElement>(null);
   const imageFrameRef = useRef<HTMLDivElement>(null);
   const panRef = useRef<{
     startX: number;
@@ -94,6 +100,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   } | null>(null);
 
   const imageUrl = useMediaBlobUrl(block.imageBlobId);
+  const customTextureUrl = useMediaBlobUrl(block.customTextureBlobId);
 
   const fontStack = resolveFontStack(block.font, customFonts);
   const posterHeight = block.height ?? DEFAULT_POSTER_HEIGHT;
@@ -140,6 +147,32 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
     }
   };
 
+  const handleCustomTexturePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (readOnly) return;
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    try {
+      const stored = await compressAndStoreImage(file, {
+        maxWidth: 640,
+        maxHeight: 640,
+        quality: 0.85,
+      });
+      onChange({
+        ...block,
+        textureId: 'custom',
+        customTextureBlobId: stored.id,
+        textureOpacity: block.textureOpacity ?? 34,
+        textureScale: block.textureScale ?? 1,
+        textureTarget: block.textureTarget ?? 'both',
+        textureBlend: block.textureBlend ?? 'soft-light',
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not import texture image.');
+    }
+  };
+
   const applyTemplate = (tpl: PosterTemplate) => {
     if (readOnly) return;
     onChange({
@@ -160,6 +193,12 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
       imagePositionY: tpl.imagePositionY ?? 50,
       imageZoom: tpl.imageZoom ?? 1,
       imageBlobId: tpl.defaultImageBlobId ?? block.imageBlobId,
+      textureId: tpl.textureId ?? 'none',
+      customTextureBlobId: tpl.customTextureBlobId ?? block.customTextureBlobId,
+      textureOpacity: tpl.textureOpacity ?? 28,
+      textureScale: tpl.textureScale ?? 1,
+      textureTarget: tpl.textureTarget ?? 'both',
+      textureBlend: tpl.textureBlend ?? 'soft-light',
     });
   };
 
@@ -200,6 +239,12 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
         imagePositionX: posX,
         imagePositionY: posY,
         imageZoom: zoom,
+        textureId: block.textureId,
+        customTextureBlobId: block.customTextureBlobId,
+        textureOpacity: block.textureOpacity,
+        textureScale: block.textureScale,
+        textureTarget: block.textureTarget,
+        textureBlend: block.textureBlend,
       };
       await onSaveTemplate(
         tpl,
@@ -292,12 +337,23 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
   const renderPosterCard = (liveHeight: number) => {
     const isVerticalSplit = block.panelSide === 'top' || block.panelSide === 'bottom';
     const tightPadding = imageFit === 'cover' || imageFit === 'fill' || imageFit === 'crop';
+    const textureInput = {
+      textureId: block.textureId,
+      customTextureUrl,
+      opacity: block.textureOpacity,
+      scale: block.textureScale,
+      blend: block.textureBlend,
+      target: block.textureTarget,
+    };
+    const imageTextureStyle = buildPosterTextureStyle(textureInput, 'image');
+    const panelTextureStyle = buildPosterTextureStyle(textureInput, 'panel');
+
     const imagePane = (
       <div
         ref={imageFrameRef}
-        className={`relative flex flex-1 flex-col items-center justify-center overflow-hidden ${
-          isVerticalSplit ? 'min-h-[90px]' : 'min-h-[140px]'
-        } ${tightPadding ? 'p-0' : 'p-3'}`}
+        className={`relative flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center overflow-hidden ${
+          isVerticalSplit ? 'min-h-[80px]' : 'min-h-[110px]'
+        } ${tightPadding ? 'p-0' : inGrid ? 'p-1.5 sm:p-2' : 'p-3'}`}
         style={{ backgroundColor: block.backgroundColor }}
       >
         {imageUrl ? (
@@ -361,7 +417,9 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="m-3 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center transition hover:opacity-90 cursor-pointer"
+            className={`flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed text-center transition hover:opacity-90 cursor-pointer ${
+              inGrid ? 'm-2 px-3 py-4' : 'm-3 px-6 py-8'
+            }`}
             style={{
               borderColor: block.borderColor,
               color: block.textColor,
@@ -384,12 +442,19 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
             onChange={handleImagePick}
           />
         )}
+        {imageTextureStyle && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[2]"
+            style={imageTextureStyle}
+          />
+        )}
       </div>
     );
 
     const sidePanel = (
       <div
-        className="flex shrink-0 flex-col justify-between overflow-y-auto p-4 sm:p-5"
+        className="relative flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden"
         style={{
           backgroundColor: block.panelBackgroundColor,
           color: block.textColor,
@@ -400,43 +465,56 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
           borderBottom: block.panelSide === 'top' ? `1px solid ${block.borderColor}` : 'none',
         }}
       >
-        {readOnly ? (
+        {panelTextureStyle && (
           <div
-            className="w-full flex-1 whitespace-pre-wrap break-words leading-relaxed"
-            style={{
-              fontFamily: fontStack,
-              fontSize: block.textSize,
-              color: block.textColor,
-            }}
-          >
-            {block.text}
-          </div>
-        ) : (
-          <textarea
-            value={block.text}
-            onChange={(e) => onChange({ ...block, text: e.target.value })}
-            placeholder="Write poster text…"
-            rows={isVerticalSplit ? 2 : 4}
-            aria-label="Poster text"
-            className="h-full w-full flex-1 resize-none border-0 bg-transparent outline-none focus:outline-none leading-relaxed"
-            style={{
-              fontFamily: fontStack,
-              fontSize: block.textSize,
-              color: block.textColor,
-            }}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0"
+            style={panelTextureStyle}
           />
         )}
-        {posterTags.length > 0 && (
-          <div
-            className="mt-2 pt-2 text-[11px] opacity-75"
-            style={{
-              borderTop: `1px solid ${block.borderColor}`,
-              color: block.textColor,
-            }}
-          >
-            {posterTags.map((t) => `#${t}`).join(' · ')}
-          </div>
-        )}
+        <div
+          className={`relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto ${
+            inGrid ? 'p-2.5 sm:p-3.5' : 'p-4 sm:p-5'
+          }`}
+        >
+          {readOnly ? (
+            <div
+              className="w-full flex-1 whitespace-pre-wrap break-words leading-relaxed"
+              style={{
+                fontFamily: fontStack,
+                fontSize: block.textSize,
+                color: block.textColor,
+              }}
+            >
+              {block.text}
+            </div>
+          ) : (
+            <textarea
+              value={block.text}
+              onChange={(e) => onChange({ ...block, text: e.target.value })}
+              placeholder="Write poster text…"
+              rows={isVerticalSplit ? 2 : 4}
+              aria-label="Poster text"
+              className="h-full w-full flex-1 resize-none border-0 bg-transparent outline-none focus:outline-none leading-relaxed"
+              style={{
+                fontFamily: fontStack,
+                fontSize: block.textSize,
+                color: block.textColor,
+              }}
+            />
+          )}
+          {posterTags.length > 0 && (
+            <div
+              className="mt-2 pt-2 text-[11px] opacity-75"
+              style={{
+                borderTop: `1px solid ${block.borderColor}`,
+                color: block.textColor,
+              }}
+            >
+              {posterTags.map((t) => `#${t}`).join(' · ')}
+            </div>
+          )}
+        </div>
       </div>
     );
 
@@ -476,7 +554,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
       <ResizableBox
         height={posterHeight}
         widthPct={posterWidthPct}
-        minHeight={180}
+        minHeight={inGrid ? 130 : 180}
         maxHeight={760}
         minWidthPct={inGrid ? 100 : 50}
         maxWidthPct={100}
@@ -756,6 +834,177 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
                     className="mt-1 h-9 w-full cursor-pointer rounded border border-[var(--nx-border)] bg-transparent p-0.5"
                   />
                 </label>
+              </div>
+
+              {/* Surface Texture & Custom Texture Upload */}
+              <div className="space-y-3 border-t border-[var(--nx-border)] pt-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--nx-text)]">
+                    <Layers className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                    Surface texture
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => textureFileRef.current?.click()}
+                      className="nx-press inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                    >
+                      <Upload className="h-3 w-3" aria-hidden="true" />
+                      {block.customTextureBlobId ? 'Replace custom texture' : 'Upload custom texture'}
+                    </button>
+                    <input
+                      ref={textureFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleCustomTexturePick}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Poster texture presets">
+                  {POSTER_TEXTURES.map((tex) => {
+                    const active = (block.textureId ?? 'none') === tex.id;
+                    return (
+                      <button
+                        key={tex.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onChange({
+                            ...block,
+                            textureId: tex.id,
+                            textureOpacity: block.textureOpacity ?? 30,
+                            textureScale: block.textureScale ?? 1,
+                            textureTarget: block.textureTarget ?? 'both',
+                            textureBlend: block.textureBlend ?? 'soft-light',
+                          })
+                        }
+                        className={`nx-press inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                          active
+                            ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                            : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                        }`}
+                      >
+                        {tex.dataUri && (
+                          <span
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 rounded border border-black/15 bg-[var(--nx-surface)]"
+                            style={{
+                              backgroundImage: tex.dataUri,
+                              backgroundSize: `${Math.min(18, tex.baseTilePx)}px ${Math.min(18, tex.baseTilePx)}px`,
+                            }}
+                          />
+                        )}
+                        <span>{tex.label}</span>
+                      </button>
+                    );
+                  })}
+
+                  {block.customTextureBlobId && (
+                    <button
+                      type="button"
+                      aria-pressed={block.textureId === 'custom'}
+                      onClick={() => onChange({ ...block, textureId: 'custom' })}
+                      className={`nx-press inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                        block.textureId === 'custom'
+                          ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                      }`}
+                    >
+                      {customTextureUrl && (
+                        <img
+                          src={customTextureUrl}
+                          alt=""
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 rounded object-cover"
+                        />
+                      )}
+                      <span>Custom</span>
+                    </button>
+                  )}
+                </div>
+
+                {block.textureId && block.textureId !== 'none' && (
+                  <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 lg:grid-cols-4">
+                    <label className="block">
+                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Opacity</span>
+                        <span className="font-mono text-[var(--nx-text)]">
+                          {block.textureOpacity ?? 30}%
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={5}
+                        max={85}
+                        step={1}
+                        value={block.textureOpacity ?? 30}
+                        onChange={(e) =>
+                          onChange({ ...block, textureOpacity: Number(e.target.value) })
+                        }
+                        className="mt-2 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        <span>Scale</span>
+                        <span className="font-mono text-[var(--nx-text)]">
+                          {(block.textureScale ?? 1).toFixed(1)}×
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={2.5}
+                        step={0.1}
+                        value={block.textureScale ?? 1}
+                        onChange={(e) =>
+                          onChange({ ...block, textureScale: Number(e.target.value) })
+                        }
+                        className="mt-2 w-full accent-[var(--nx-accent)]"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="text-xs font-medium text-[var(--nx-text-muted)]">Apply to</span>
+                      <select
+                        value={block.textureTarget ?? 'both'}
+                        onChange={(e) =>
+                          onChange({
+                            ...block,
+                            textureTarget: e.target.value as PosterTextureTarget,
+                          })
+                        }
+                        className="mt-1 w-full min-h-[38px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-xs text-[var(--nx-text)]"
+                      >
+                        <option value="both">Whole poster</option>
+                        <option value="panel">Text panel only</option>
+                        <option value="image">Image frame only</option>
+                      </select>
+                    </label>
+
+                    <label className="block">
+                      <span className="text-xs font-medium text-[var(--nx-text-muted)]">Blend</span>
+                      <select
+                        value={block.textureBlend ?? 'soft-light'}
+                        onChange={(e) =>
+                          onChange({
+                            ...block,
+                            textureBlend: e.target.value as PosterTextureBlend,
+                          })
+                        }
+                        className="mt-1 w-full min-h-[38px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-xs text-[var(--nx-text)]"
+                      >
+                        <option value="soft-light">Soft light</option>
+                        <option value="multiply">Multiply</option>
+                        <option value="overlay">Overlay</option>
+                        <option value="normal">Normal</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
               </div>
 
               {/* Poster Tags */}

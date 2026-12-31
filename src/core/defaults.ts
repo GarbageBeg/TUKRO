@@ -5,6 +5,7 @@ import type {
   QuoteItem,
   ThemeDefinition,
 } from '../types/settings';
+import { DEFAULT_WALLPAPER_EFFECTS } from './wallpaperEffects';
 
 export const DEFAULT_THEMES: ThemeDefinition[] = [
   {
@@ -175,6 +176,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   homeWallpaper: undefined,
   homeWallpaperScrim: 45,
   homeWallpaperFit: 'cover',
+  wallpaperEffects: DEFAULT_WALLPAPER_EFFECTS,
   appSurface: 'solid-paper',
   noteSurface: 'solid-paper',
   blurStyle: 'none',
@@ -260,6 +262,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     rows: 1,
     columns: 'auto',
     buttonSize: 'medium',
+    compressed: true,
     items: {},
   },
   dailyMode: null,

@@ -32,6 +32,7 @@ import { pickQuote } from './core/quotes';
 import { blurOptionsFromPreset, computeBlurFilter } from './core/surfaces';
 import { HomeScreen } from './components/HomeScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { WallpaperBackdrop } from './components/WallpaperBackdrop';
 
 // Lazy-load secondary modules so the home screen boots instantaneously.
 const LazyNoteEditor = React.lazy(() => import('./components/NoteEditor'));
@@ -541,25 +542,17 @@ export default function App() {
 
   return (
     <div className="nx-app-shell relative">
-      {/* Custom Home Screen Wallpaper Layer */}
-      {route.name === 'home' && homeWallpaperUrl && (
-        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-          <img
-            src={homeWallpaperUrl}
-            alt=""
-            className={`h-full w-full ${
-              settings.homeWallpaperFit === 'contain' ? 'object-contain' : 'object-cover'
-            }`}
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              backgroundColor: activeTheme.isDark
-                ? `rgba(12, 13, 16, ${Math.max(0, Math.min(85, settings.homeWallpaperScrim)) / 100})`
-                : `rgba(247, 245, 240, ${Math.max(0, Math.min(85, settings.homeWallpaperScrim)) / 100})`,
-            }}
-          />
-        </div>
+      {/* Custom Home Screen Wallpaper, Effects & Top-Layer Animation */}
+      {route.name === 'home' && (
+        <WallpaperBackdrop
+          imageUrl={homeWallpaperUrl}
+          fit={settings.homeWallpaperFit}
+          scrimPct={settings.homeWallpaperScrim}
+          isDark={activeTheme.isDark}
+          accentColor={activeTheme.colors.accent}
+          effects={settings.wallpaperEffects}
+          respectReducedMotion={settings.animation.respectReducedMotion}
+        />
       )}
 
       <div className="relative z-10">
@@ -619,6 +612,7 @@ export default function App() {
                 onToggleAddon={handleToggleAddon}
                 onSavePosterTemplate={handleSavePosterTemplate}
                 onDeletePosterTemplate={handleDeletePosterTemplate}
+                onUpdateSettings={handleUpdateSettings}
               />
             ) : (
               <div className="mx-auto max-w-md px-6 py-20 text-center">
