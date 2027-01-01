@@ -25,7 +25,7 @@ export default defineConfig(() => {
           name: 'TUKRO',
           short_name: 'TUKRO',
           description:
-            'Offline-first notes and local music workspace stored privately on your device.',
+            'Offline-first notes workspace stored privately on your device.',
           theme_color: '#131417',
           background_color: '#131417',
           display: 'standalone',
@@ -95,6 +95,9 @@ export default defineConfig(() => {
       },
     },
     server: {
+      host: '0.0.0.0',
+      port: 3000,
+      allowedHosts: true as const,
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },

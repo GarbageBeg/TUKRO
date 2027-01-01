@@ -16,51 +16,52 @@ import type {
 import {
   ANIMATION_DURATION_MS,
   ANIMATION_EASING_CSS,
-  resolveFontStack,
-} from './core/constants';
-import { popBackHandler, useBackHandler } from './core/backStack';
-import { createId } from './core/dates';
-import { ensureDailyEntry, reorderDailyLogBoxes } from './core/dailyNotes';
-import { collectNoteAllTags, db, ensureDbReady, loadAllCustomFonts, saveSettings } from './core/db';
+  signalMotionPause,
+} from './animations/motion';
+import { OpeningAnimationOverlay } from './animations/OpeningAnimationOverlay';
+import { WallpaperBackdrop } from './animations/WallpaperBackdrop';
+import { resolveFontStack } from './editor/syntax';
+import { normalizeInstalledAddons } from './extensions/extensionHost';
+import { useMediaBlobUrl } from './storage/backup';
+import { ensureDailyEntry, reorderDailyLogBoxes } from './storage/daily';
+import { collectNoteAllTags, db, ensureDbReady, loadAllCustomFonts, saveSettings } from './storage/db';
 import {
   DEFAULT_MORPHING_CONFIG,
   DEFAULT_OPENING_ANIMATION,
   DEFAULT_POSTER_TEMPLATES,
   DEFAULT_SETTINGS,
   DEFAULT_THEMES,
-} from './core/defaults';
-import { mergePrebuiltWithInstalled } from './core/extensionHost';
-import { configureHaptics, triggerHaptic } from './core/haptics';
-import { useMediaBlobUrl } from './core/imageUtils';
-import { signalMotionPause } from './core/motionGuard';
+} from './storage/defaults';
+import { HomeScreen } from './ui/HomeScreen';
+import { NoteTemplateModal } from './ui/NoteTemplateModal';
+import { OfflineIndicator } from './ui/OfflineIndicator';
+import { PinVaultModal } from './ui/PinVaultModal';
+import { ProfilePickerModal } from './ui/ProfilePickerModal';
+import { QuickScratchpadModal } from './ui/QuickScratchpadModal';
+import { blurOptionsFromPreset, computeBlurFilter } from './ui/surfaces';
+import { TrashBinModal } from './ui/TrashBinModal';
+import { TukroLogo } from './ui/TukroLogo';
+import { buildProfileSwitchPatch, extractProfileSnapshot } from './ui/userProfiles';
 import {
   applyImmersiveMode,
+  configureHaptics,
+  createId,
   exitNativeApp,
+  pickQuote,
+  popBackHandler,
   registerHardwareBackButton,
-} from './core/native';
-import { pickQuote } from './core/quotes';
-import { blurOptionsFromPreset, computeBlurFilter } from './core/surfaces';
-import { HomeScreen } from './components/HomeScreen';
-import { NoteTemplateModal } from './components/NoteTemplateModal';
-import { OfflineIndicator } from './components/OfflineIndicator';
-import { PinVaultModal } from './components/PinVaultModal';
-import { QuickScratchpadModal } from './components/QuickScratchpadModal';
-import { TrashBinModal } from './components/TrashBinModal';
-import { WallpaperBackdrop } from './components/WallpaperBackdrop';
-import { buildProfileSwitchPatch, extractProfileSnapshot } from './core/userProfiles';
-import { OpeningAnimationOverlay } from './components/OpeningAnimationOverlay';
-import { ProfilePickerModal } from './components/ProfilePickerModal';
-import { TukroLogo } from './components/TukroLogo';
-import { MusicPlayerBar } from './components/music/MusicPlayerBar';
+  triggerHaptic,
+  useBackHandler,
+} from './ui/utils';
 
 // Lazy-load secondary modules so the home screen boots instantaneously.
-const LazyNoteEditor = React.lazy(() => import('./components/NoteEditor'));
-const LazySettingsView = React.lazy(() => import('./components/SettingsView'));
+const LazyNoteEditor = React.lazy(() => import('./editor/NoteEditor'));
+const LazySettingsView = React.lazy(() => import('./ui/SettingsView'));
 
 type RouteView =
   | { name: 'home'; openSearch?: boolean }
   | { name: 'editor'; noteId: string; initialMode?: 'read' | 'edit' }
-  | { name: 'settings'; initialSection?: 'music' };
+  | { name: 'settings' };
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -112,7 +113,7 @@ export default function App() {
     ]);
 
     const effectiveSettings = loadedSettings ?? DEFAULT_SETTINGS;
-    const mergedAddons = mergePrebuiltWithInstalled(installedAddons);
+    const mergedAddons = normalizeInstalledAddons(installedAddons);
     const enabledAddonIds = new Set(mergedAddons.filter((a) => a.enabled).map((a) => a.id));
 
     const visibleFonts = await loadAllCustomFonts(enabledAddonIds);
@@ -296,7 +297,6 @@ export default function App() {
     );
     root.setAttribute('data-card-morph', settings.performanceMode ? 'off' : morphCfg.cardMorph);
     root.setAttribute('data-toolbar-morph', settings.performanceMode ? 'off' : morphCfg.toolbarMorph);
-    root.setAttribute('data-music-morph', settings.performanceMode ? 'off' : morphCfg.musicDrawerMorph);
     root.setAttribute('data-corner-morph', morphCfg.cornerMorph ? 'true' : 'false');
 
     const scrollCfg = settings.scrollAnimation ?? {
@@ -1061,7 +1061,6 @@ export default function App() {
               customFonts={customFonts}
               addons={addons}
               toolbarLayouts={toolbarLayouts}
-              initialSection={route.initialSection}
               onBack={() => setRoute({ name: 'home' })}
               onUpdateSettings={handleUpdateSettings}
               onSelectTheme={handleSelectTheme}
@@ -1236,12 +1235,6 @@ export default function App() {
           }}
         />
       )}
-
-      <MusicPlayerBar
-        isInNote={route.name === 'editor'}
-        isOnHome={route.name === 'home'}
-        onOpenMusicSettings={() => setRoute({ name: 'settings', initialSection: 'music' })}
-      />
 
       <OfflineIndicator />
     </div>

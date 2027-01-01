@@ -1,0 +1,1200 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Blocks,
+  BookOpen,
+  CalendarDays,
+  ChevronRight,
+  Database,
+  Download,
+  FileJson,
+  FilePenLine,
+  Home,
+  Lock,
+  Palette,
+  Quote,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Type,
+  Unlock,
+  Upload,
+  Wrench,
+  X,
+} from 'lucide-react';
+import type {
+  AddonRecord,
+  AppSettings,
+  CustomFontRecord,
+  ExtensionPermission,
+  QuoteItem,
+  SettingsLayoutMode,
+  ThemeDefinition,
+  ToolbarLayoutAddon,
+  UserProfileMode,
+} from '../types/settings';
+import { SYSTEM_FONTS } from '../editor/syntax';
+import { db, registerCustomFont } from '../storage/db';
+import { AnimationStudio } from '../animations/AnimationStudio';
+import { AddonsPanel } from '../extensions/AddonsPanel';
+import { AdvancedSectionPanel, NormalSectionPanel } from './AdaptiveSettingsPanels';
+import { BackupPanel } from './BackupPanel';
+import { ProfilePickerModal } from './ProfilePickerModal';
+import { PWAInstallCard } from './PWAInstallButton';
+import { QuoteManager } from './QuoteManager';
+import { SettingsConfigModal } from './SettingsConfigModal';
+import {
+  PowerAppearanceSection,
+  PowerHomeSection,
+  PowerReadingSection,
+} from './SettingsViewSections';
+import { ToolbarCustomizer } from './ToolbarCustomizer';
+import { getAllowedSettingsSections, USER_PROFILE_META } from './userProfiles';
+import { createId, triggerHaptic, useBackHandler } from './utils';
+
+type SettingsSection =
+  | 'appearance'
+  | 'home'
+  | 'editor'
+  | 'reading'
+  | 'daily'
+  | 'toolbar'
+  | 'quotes'
+  | 'animations'
+  | 'fonts'
+  | 'extensions'
+  | 'data';
+
+interface SettingsSectionMeta {
+  id: SettingsSection;
+  label: string;
+  desc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const SECTIONS: SettingsSectionMeta[] = [
+  { id: 'appearance', label: 'Appearance', desc: 'Themes, wallpapers, surface styles & blur', icon: Palette },
+  { id: 'fonts', label: 'Fonts', desc: 'Import local .ttf & .woff2 offline fonts', icon: Type },
+  { id: 'quotes', label: 'Quotes', desc: 'Daily inspiration & custom quote deck', icon: Quote },
+  { id: 'home', label: 'Home screen', desc: 'Cards, list, gallery, title bar & swipes', icon: Home },
+  { id: 'editor', label: 'Editor', desc: 'Writing font, size & keyboard behavior', icon: FilePenLine },
+  { id: 'reading', label: 'Reading mode', desc: 'Gestures, typography & reading progress', icon: BookOpen },
+  { id: 'daily', label: 'Daily notes', desc: 'Daily log boxes vs note-per-day mode', icon: CalendarDays },
+  { id: 'toolbar', label: 'Toolbar', desc: 'Rows, columns, button sizes & icons', icon: Wrench },
+  { id: 'animations', label: 'Animation Studio', desc: 'Opening splash, morphing, speed & springs', icon: Sparkles },
+  { id: 'extensions', label: 'Extensions', desc: 'Sandboxed widgets & offline add-on packs', icon: Blocks },
+  { id: 'data', label: 'Privacy & data', desc: 'PIN vault, backups & app installation', icon: Database },
+];
+
+const SETTINGS_GROUPS: { title: string; subtitle: string; items: SettingsSection[] }[] = [
+  {
+    title: 'Personalize',
+    subtitle: 'Look, typography & atmosphere',
+    items: ['appearance', 'fonts', 'quotes'],
+  },
+  {
+    title: 'Workspace',
+    subtitle: 'Home screen, writing & reading flow',
+    items: ['home', 'editor', 'reading', 'daily', 'toolbar'],
+  },
+  {
+    title: 'Motion',
+    subtitle: 'Opening splash, morphing, speed & springs',
+    items: ['animations'],
+  },
+  {
+    title: 'System',
+    subtitle: 'Extensions, PIN vault & offline backup',
+    items: ['extensions', 'data'],
+  },
+];
+
+interface SearchableSettingItem {
+  id: string;
+  section: SettingsSection;
+  title: string;
+  summary: string;
+  keywords: string;
+}
+
+const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
+  {
+    id: 'themes',
+    section: 'appearance',
+    title: 'Color themes & named colors',
+    summary: 'Switch presets or edit palette colors and colorname(text) syntax tokens.',
+    keywords: 'theme dark light palette color accent background named colors',
+  },
+  {
+    id: 'surfaces',
+    section: 'appearance',
+    title: 'Wallpaper effects, top animations, styles & blur',
+    summary: 'Add Bokeh, Rain, Snow, Grid, Aurora, Fireflies, Starfield, Waves & Petals overlays, blur/vignette/grain/tint effects, and Surface Styles.',
+    keywords: 'surface style expand drawer blur slider radius saturation brightness contrast vignette grain tint bokeh rain snow grid aurora fireflies starfield waves confetti petals wallpaper animation',
+  },
+  {
+    id: 'home-view',
+    section: 'home',
+    title: 'Home view, cards, list & gallery',
+    summary: 'Choose Cards, List, or Gallery defaults, thumbnails, spacing, and title bar.',
+    keywords: 'cards list gallery columns aspect thumbnail title bar home position',
+  },
+  {
+    id: 'home-gestures',
+    section: 'home',
+    title: 'Home card swipes & note opening mode',
+    summary: 'Configure left/right card swipe actions on Home and open in Reading vs Edit mode.',
+    keywords: 'swipe home card pin delete reading edit mode open behavior',
+  },
+  {
+    id: 'reading-mode',
+    section: 'reading',
+    title: 'Reading mode gestures, typography & progress bar',
+    summary: 'Customize swipe left/right, two-finger pinch, sensitivity, line spacing, page width, font face, and reading progress hairline.',
+    keywords: 'reading mode gesture swipe pinch next previous note sensitivity typography line height letter spacing width font progress bar',
+  },
+  {
+    id: 'editor-font',
+    section: 'editor',
+    title: 'Editor font & text size',
+    summary: 'Pick typography and base reading/writing font size in notes.',
+    keywords: 'font size typography writing reading editor',
+  },
+  {
+    id: 'daily-notes',
+    section: 'daily',
+    title: 'Daily notes & log mode',
+    summary: 'Single Daily Log box mode vs note-per-day, newest/oldest order, auto-create.',
+    keywords: 'daily log journal auto create order newest oldest',
+  },
+  {
+    id: 'toolbar-studio',
+    section: 'toolbar',
+    title: 'Collapsible toolbar rows, columns, size & icons',
+    summary: 'Customize multi-row/column editor dock, compress/expand quick row, button sizes, icons, and colors.',
+    keywords: 'toolbar rows columns size icon emoji image color button label reorder hide compress expand',
+  },
+  {
+    id: 'quotes',
+    section: 'quotes',
+    title: 'Inspiration quotes',
+    summary: 'Enable daily or per-open quotes and add your own custom quotes.',
+    keywords: 'quote daily open inspiration',
+  },
+  {
+    id: 'animations',
+    section: 'animations',
+    title: 'Whole-app animations, scroll motion & tactile haptics',
+    summary: 'Pick scroll reveal styles, parallax, spotlight focus, smooth scroll, progress bar, speed, and haptics.',
+    keywords: 'animation scroll parallax spotlight fade tilt deck bounce smooth progress bar performance lag motion style speed duration intensity haptics',
+  },
+  {
+    id: 'custom-fonts',
+    section: 'fonts',
+    title: 'Import offline fonts',
+    summary: 'Load local .ttf and .woff2 font files directly into IndexedDB.',
+    keywords: 'font ttf woff2 upload custom offline',
+  },
+  {
+    id: 'extensions',
+    section: 'extensions',
+    title: 'Extensions, widgets & developer guide',
+    summary: 'Install ZIP/JSON extension packs, manage permissions, and export starter widget.',
+    keywords: 'extension addon widget plugin zip json guide pack studio',
+  },
+  {
+    id: 'pin-vault',
+    section: 'data',
+    title: 'Private PIN Vault & auto-lock',
+    summary: 'Protect individual notes offline with a salted SHA-256 PIN, recovery phrase, and auto-lock timer.',
+    keywords: 'pin lock vault security privacy password recovery unlock auto-lock',
+  },
+  {
+    id: 'backup-install',
+    section: 'data',
+    title: 'Offline backup & app install',
+    summary: 'Export or restore complete JSON backups and install TUKRO offline.',
+    keywords: 'backup export import restore json data pwa install offline',
+  },
+];
+
+interface SettingsViewProps {
+  settings: AppSettings;
+  activeTheme: ThemeDefinition;
+  themes: ThemeDefinition[];
+  quotes: QuoteItem[];
+  customFonts: CustomFontRecord[];
+  addons: AddonRecord[];
+  toolbarLayouts: ToolbarLayoutAddon[];
+  onBack: () => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  onSelectTheme: (themeId: string) => Promise<void>;
+  onSaveTheme: (theme: ThemeDefinition) => Promise<void>;
+  onDeleteTheme: (themeId: string) => Promise<void>;
+  onSaveQuote: (quote: QuoteItem) => Promise<void>;
+  onDeleteQuote: (id: string) => Promise<void>;
+  onToggleAddon: (
+    addon: AddonRecord,
+    enabled: boolean,
+    approvedPermissions?: ExtensionPermission[],
+  ) => Promise<void>;
+  onDataChanged: () => Promise<void>;
+  onDailyOrderChange: (order: 'newest' | 'oldest') => Promise<void>;
+  isVaultUnlocked?: boolean;
+  onOpenPinSetup?: () => void;
+  onOpenPinRemove?: () => void;
+  onLockVaultNow?: () => void;
+  onSwitchProfile?: (target: UserProfileMode, forceClosestPreset: boolean) => Promise<void> | void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  settings,
+  activeTheme,
+  themes,
+  quotes,
+  customFonts,
+  addons,
+  toolbarLayouts,
+  onBack,
+  onUpdateSettings,
+  onSelectTheme,
+  onSaveTheme,
+  onDeleteTheme,
+  onSaveQuote,
+  onDeleteQuote,
+  onToggleAddon,
+  onDataChanged,
+  onDailyOrderChange,
+  isVaultUnlocked = false,
+  onOpenPinSetup,
+  onOpenPinRemove,
+  onLockVaultNow,
+  onSwitchProfile,
+}) => {
+  const layoutMode: SettingsLayoutMode = settings.settingsLayout ?? 'hub';
+  const activeProfile: UserProfileMode = settings.userProfile ?? 'normal';
+  const allowedSections = useMemo(
+    () => getAllowedSettingsSections(activeProfile),
+    [activeProfile],
+  );
+  const visibleSections = useMemo(
+    () => SECTIONS.filter((s) => allowedSections.has(s.id)),
+    [allowedSections],
+  );
+  const visibleGroups = useMemo(
+    () =>
+      SETTINGS_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((id) => allowedSections.has(id)),
+      })).filter((g) => g.items.length > 0),
+    [allowedSections],
+  );
+  const activeProfileMeta = USER_PROFILE_META[activeProfile];
+  const [section, setSection] = useState<SettingsSection>('appearance');
+  const [detailOpen, setDetailOpen] = useState<boolean>(false);
+  const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(false);
+  const [configModalMode, setConfigModalMode] = useState<'export' | 'import' | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stickyHeaderHeight, setStickyHeaderHeight] = useState(112);
+  const [fontError, setFontError] = useState('');
+  const [fontMessage, setFontMessage] = useState('');
+  const fontInputRef = useRef<HTMLInputElement>(null);
+  const stickyHeaderRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = stickyHeaderRef.current;
+    if (!el) return;
+    const updateHeight = () => {
+      setStickyHeaderHeight(Math.round(el.getBoundingClientRect().height));
+    };
+    updateHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!allowedSections.has(section)) {
+      setSection('appearance');
+    }
+  }, [allowedSections, section]);
+
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return SEARCHABLE_SETTINGS.filter((item) => {
+      if (!allowedSections.has(item.section)) return false;
+      const hay = `${item.title} ${item.summary} ${item.keywords} ${item.section}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    });
+  }, [searchQuery, allowedSections]);
+
+  const handleFontUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFontError('');
+    setFontMessage('');
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.woff2') && !lower.endsWith('.ttf')) {
+      setFontError('Please choose a .woff2 or .ttf font file.');
+      return;
+    }
+    try {
+      const format = lower.endsWith('.woff2') ? 'woff2' : 'ttf';
+      const displayName = file.name.replace(/\.(woff2|ttf)$/i, '').replace(/[_-]+/g, ' ').trim();
+      const record: CustomFontRecord = {
+        id: createId('font'),
+        name: displayName || 'Custom Font',
+        format,
+        blob: file,
+        createdAt: Date.now(),
+      };
+      await db.fontBlobs.put(record);
+      await registerCustomFont(record);
+      await onDataChanged();
+      setFontMessage(`Loaded font “${record.name}”.`);
+    } catch {
+      setFontError('Could not load this font file.');
+    }
+  };
+
+  const handleDeleteFont = async (id: string) => {
+    await db.fontBlobs.delete(id);
+    await onDataChanged();
+  };
+
+  const cardBg = 'nx-surface-card rounded-[var(--nx-radius)] p-4';
+
+  const isSearching = searchQuery.trim().length > 0;
+  const showingOverview = !isSearching && layoutMode !== 'tabs' && !detailOpen;
+  const activeSectionMeta = SECTIONS.find((s) => s.id === section);
+
+  const handleHeaderBack = () => {
+    if (isSearching) {
+      setSearchQuery('');
+      return;
+    }
+    if (layoutMode !== 'tabs' && detailOpen) {
+      setDetailOpen(false);
+      return;
+    }
+    onBack();
+  };
+
+  useBackHandler(
+    layoutMode !== 'tabs' && detailOpen && !isSearching,
+    () => setDetailOpen(false),
+  );
+
+  const openSection = (id: SettingsSection) => {
+    triggerHaptic('tap');
+    setSection(id);
+    setDetailOpen(true);
+    setSearchQuery('');
+  };
+
+  return (
+    <div className="nx-view-enter mx-auto w-full max-w-6xl px-4 pb-24 pt-3 sm:px-6 lg:px-8">
+      {/* Sticky Header + Layout Switcher + Integrated Search */}
+      <div
+        ref={stickyHeaderRef}
+        className="nx-sticky-bar nx-blur-bar -mx-4 border-b border-[var(--nx-border)] px-4 py-2.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={handleHeaderBack}
+              className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] px-2.5 py-2 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>{layoutMode !== 'tabs' && detailOpen && !isSearching ? 'Settings' : 'Back'}</span>
+            </button>
+            <div className="min-w-0">
+              <h1
+                className="truncate text-lg font-semibold leading-tight text-[var(--nx-text)]"
+                style={{ fontFamily: 'var(--nx-font-display)' }}
+              >
+                {layoutMode !== 'tabs' && detailOpen && !isSearching
+                  ? activeSectionMeta?.label ?? 'Settings'
+                  : 'Settings'}
+              </h1>
+              <p className="truncate text-[11px] text-[var(--nx-text-muted)]">
+                {layoutMode !== 'tabs' && detailOpen && !isSearching
+                  ? activeSectionMeta?.desc ?? 'Saved automatically offline'
+                  : 'Changes save automatically offline'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div
+              role="group"
+              aria-label="Settings layout"
+              className="inline-flex items-center rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-0.5"
+            >
+              {(
+                [
+                  { id: 'hub', label: 'Hub' },
+                  { id: 'list', label: 'List' },
+                  { id: 'tabs', label: 'Tabs' },
+                ] as { id: SettingsLayoutMode; label: string }[]
+              ).map((opt) => {
+                const active = layoutMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      void onUpdateSettings({ settingsLayout: opt.id });
+                    }}
+                    className={`nx-press min-h-[36px] rounded-[calc(var(--nx-radius)-3px)] px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                        : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative flex-1 min-w-[180px] sm:w-64 md:w-72">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--nx-text-muted)]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search settings…"
+                aria-label="Search settings"
+                className="w-full min-h-[42px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] pl-9 pr-9 text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)] outline-none focus:border-[var(--nx-accent)]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear settings search"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Horizontal Tabbed Bar */}
+        {layoutMode === 'tabs' && (
+          <nav
+            aria-label="Settings sections"
+            className="nx-scroll-x -mx-4 mt-2.5 flex items-center gap-1 border-t border-[var(--nx-border)]/70 px-4 pt-1.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+          >
+            {visibleSections.map(({ id, label, icon: Icon }) => {
+              const active = !isSearching && section === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => openSection(id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`nx-transition inline-flex min-h-[40px] shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'border-[var(--nx-accent)] text-[var(--nx-accent)]'
+                      : 'border-transparent text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
+      </div>
+
+      {/* Search Results / Overview / Section Body */}
+      {isSearching ? (
+        <section className="mt-6 space-y-4" aria-label="Settings search results">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--nx-text)] tabular-nums">
+              {searchMatches.length} matching setting{searchMatches.length === 1 ? '' : 's'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="text-xs font-medium text-[var(--nx-accent)] hover:underline cursor-pointer"
+            >
+              Clear search
+            </button>
+          </div>
+
+          {searchMatches.length === 0 ? (
+            <div className="nx-surface-card rounded-[var(--nx-radius)] p-8 text-center">
+              <p className="text-sm font-medium text-[var(--nx-text)]">
+                No settings match “{searchQuery.trim()}”
+              </p>
+              <p className="mt-1 text-xs text-[var(--nx-text-muted)]">
+                Try searching for theme, blur, toolbar, rows, font, extension, or backup.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {searchMatches.map((item) => {
+                const sectionMeta = SECTIONS.find((s) => s.id === item.section);
+                const SectionIcon = sectionMeta?.icon ?? Palette;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openSection(item.section)}
+                    className="nx-press nx-morph-card nx-surface-card flex flex-col justify-between rounded-[var(--nx-radius)] p-4 text-left cursor-pointer hover:border-[var(--nx-accent)]"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--nx-accent)]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <SectionIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                          {sectionMeta?.label ?? item.section}
+                        </span>
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </div>
+                      <h3 className="mt-2 text-sm font-semibold text-[var(--nx-text)]">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--nx-text-muted)]">
+                        {item.summary}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : showingOverview ? (
+        <main className="mt-6 space-y-8" aria-label="Settings categories">
+          <section className="nx-surface-card flex flex-wrap items-center justify-between gap-4 rounded-[var(--nx-radius)] p-4">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-2px)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-[var(--nx-text-muted)]">User profile</div>
+                <div className="truncate text-sm font-semibold text-[var(--nx-text)]">
+                  {activeProfileMeta.label} mode — {activeProfileMeta.tagline}
+                </div>
+                <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                  {activeProfileMeta.summary}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {activeProfile === 'power' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setConfigModalMode('export');
+                  }}
+                  className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                >
+                  <FileJson className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                  <span>Config export</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setProfileSwitcherOpen(true);
+                }}
+                className="nx-press min-h-[44px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+              >
+                Switch profile
+              </button>
+            </div>
+          </section>
+
+          {layoutMode === 'hub' ? (
+            visibleGroups.map((group) => (
+              <section key={group.title} className="space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2
+                    className="text-base font-semibold text-[var(--nx-text)]"
+                    style={{ fontFamily: 'var(--nx-font-display)' }}
+                  >
+                    {group.title}
+                  </h2>
+                  <span className="text-xs text-[var(--nx-text-muted)]">{group.subtitle}</span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {group.items.map((itemId) => {
+                    const meta = SECTIONS.find((s) => s.id === itemId);
+                    if (!meta) return null;
+                    const Icon = meta.icon;
+                    return (
+                      <button
+                        key={meta.id}
+                        type="button"
+                        onClick={() => openSection(meta.id)}
+                        className="nx-surface-card nx-morph-card nx-press group flex min-h-[76px] w-full items-center gap-3.5 rounded-[var(--nx-radius)] p-4 text-left hover:border-[var(--nx-accent)] cursor-pointer"
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-2px)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                          <Icon className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-[var(--nx-text)] truncate">
+                            {meta.label}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[var(--nx-text-muted)] line-clamp-1">
+                            {meta.desc}
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))
+          ) : (
+            visibleGroups.map((group) => (
+              <section key={group.title} className="space-y-2">
+                <div className="px-1">
+                  <h2 className="text-sm font-semibold text-[var(--nx-text)]">{group.title}</h2>
+                  <p className="text-xs text-[var(--nx-text-muted)]">{group.subtitle}</p>
+                </div>
+                <div className="nx-surface-card overflow-hidden rounded-[var(--nx-radius)] divide-y divide-[var(--nx-border)]">
+                  {group.items.map((itemId) => {
+                    const meta = SECTIONS.find((s) => s.id === itemId);
+                    if (!meta) return null;
+                    const Icon = meta.icon;
+                    return (
+                      <button
+                        key={meta.id}
+                        type="button"
+                        onClick={() => openSection(meta.id)}
+                        className="nx-press flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-[var(--nx-surface-alt)]/60 cursor-pointer"
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                          <Icon className="h-4 w-4" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-[var(--nx-text)] truncate">
+                            {meta.label}
+                          </div>
+                          <div className="text-xs text-[var(--nx-text-muted)] truncate">
+                            {meta.desc}
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)]" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))
+          )}
+        </main>
+      ) : (
+        <main className="mt-6 min-w-0 space-y-6">
+          {layoutMode === 'tabs' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 py-2.5">
+              <div className="text-xs text-[var(--nx-text-muted)]">
+                Profile: <strong className="font-semibold text-[var(--nx-text)]">{activeProfileMeta.label}</strong>
+                {' · '}
+                {activeProfileMeta.tagline}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setProfileSwitcherOpen(true);
+                }}
+                className="nx-press min-h-[36px] rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+              >
+                Switch profile
+              </button>
+            </div>
+          )}
+
+          {activeProfile === 'normal' && section !== 'data' && (
+            <NormalSectionPanel
+              section={section}
+              settings={settings}
+              onUpdateSettings={onUpdateSettings}
+              onSelectTheme={onSelectTheme}
+            />
+          )}
+
+          {activeProfile === 'advanced' && section !== 'data' && section !== 'daily' && (
+            <AdvancedSectionPanel
+              section={section}
+              settings={settings}
+              themes={themes}
+              onUpdateSettings={onUpdateSettings}
+              onSelectTheme={onSelectTheme}
+            />
+          )}
+
+          {activeProfile === 'power' && section === 'appearance' && (
+            <PowerAppearanceSection
+              settings={settings}
+              activeTheme={activeTheme}
+              themes={themes}
+              customFonts={customFonts}
+              stickyHeaderHeight={stickyHeaderHeight}
+              onUpdateSettings={onUpdateSettings}
+              onSelectTheme={onSelectTheme}
+              onSaveTheme={onSaveTheme}
+              onDeleteTheme={onDeleteTheme}
+            />
+          )}
+
+          {activeProfile === 'power' && section === 'home' && (
+            <PowerHomeSection
+              settings={settings}
+              customFonts={customFonts}
+              onUpdateSettings={onUpdateSettings}
+            />
+          )}
+
+          {activeProfile === 'power' && section === 'reading' && (
+            <PowerReadingSection
+              settings={settings}
+              onUpdateSettings={onUpdateSettings}
+            />
+          )}
+
+          {activeProfile === 'power' && section === 'editor' && (
+            <section key="editor" className="nx-tab-enter space-y-4">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Editor</h2>
+              <div className={`${cardBg} grid grid-cols-1 gap-4 sm:grid-cols-2`}>
+                <label className="block">
+                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">Editor font</span>
+                  <select
+                    value={settings.editorFont}
+                    onChange={(e) => onUpdateSettings({ editorFont: e.target.value })}
+                    className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
+                  >
+                    {SYSTEM_FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                    {customFonts.map((f) => <option key={f.id} value={f.id}>{f.name} (Custom)</option>)}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                    Text size ({settings.editorFontSize}px)
+                  </span>
+                  <input
+                    type="range"
+                    min={13}
+                    max={24}
+                    value={settings.editorFontSize}
+                    onChange={(e) => onUpdateSettings({ editorFontSize: Number(e.target.value) })}
+                    className="mt-3 w-full accent-[var(--nx-accent)]"
+                  />
+                </label>
+              </div>
+              <div className={`${cardBg} flex items-center justify-between gap-4`}>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[var(--nx-text)]">
+                    Keep keyboard always visible
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                    Prevents toolbar formatting buttons from dismissing your on-screen keyboard while typing in Edit mode.
+                  </p>
+                </div>
+                <label className="inline-flex min-h-[44px] shrink-0 items-center gap-2 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.keepKeyboardOpen)}
+                    onChange={(e) => onUpdateSettings({ keepKeyboardOpen: e.target.checked })}
+                    className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                  />
+                  <span>{settings.keepKeyboardOpen ? 'On' : 'Off'}</span>
+                </label>
+              </div>
+              <p className="text-xs text-[var(--nx-text-muted)] leading-relaxed">
+                Notes autosave to IndexedDB ~500 ms after your last edit. Use Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) for grouped undo and redo.
+              </p>
+            </section>
+          )}
+
+          {activeProfile !== 'normal' && section === 'daily' && (
+            <section key="daily" className="nx-tab-enter space-y-4">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Daily notes</h2>
+              <div className={`${cardBg} space-y-4`}>
+                <div className="space-y-2">
+                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">Mode</span>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ dailyMode: 'box' })}
+                      className={`rounded-[var(--nx-radius)] border p-3.5 text-left cursor-pointer nx-transition ${
+                        settings.dailyMode === 'box'
+                          ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)]'
+                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
+                      }`}
+                    >
+                      <div className="text-sm font-semibold text-[var(--nx-text)]">Daily box mode</div>
+                      <div className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        One note called “Daily Log” with a new dated box each day.
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ dailyMode: 'note' })}
+                      className={`rounded-[var(--nx-radius)] border p-3.5 text-left cursor-pointer nx-transition ${
+                        settings.dailyMode === 'note'
+                          ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)]'
+                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
+                      }`}
+                    >
+                      <div className="text-sm font-semibold text-[var(--nx-text)]">Daily note mode</div>
+                      <div className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        Separate note per day, grouped by month on the home screen.
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {settings.dailyMode === 'box' && (
+                  <label className="block max-w-xs">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Daily Log box order
+                    </span>
+                    <select
+                      value={settings.dailyBoxOrder}
+                      onChange={(e) => {
+                        const order = e.target.value as 'newest' | 'oldest';
+                        void onDailyOrderChange(order);
+                      }}
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
+                    >
+                      <option value="newest">Newest day first</option>
+                      <option value="oldest">Oldest day first</option>
+                    </select>
+                  </label>
+                )}
+
+                <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+                  <div>
+                    <div className="text-sm font-medium text-[var(--nx-text)]">
+                      Create today’s entry automatically on launch
+                    </div>
+                    <div className="text-xs text-[var(--nx-text-muted)]">
+                      When off, today’s entry is created when you tap Daily.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.dailyAutoCreate}
+                    onChange={(e) => onUpdateSettings({ dailyAutoCreate: e.target.checked })}
+                    className="h-5 w-5 accent-[var(--nx-accent)] cursor-pointer"
+                  />
+                </label>
+              </div>
+            </section>
+          )}
+
+          {activeProfile === 'power' && section === 'toolbar' && (
+            <section key="toolbar" className="nx-tab-enter space-y-4">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Toolbar customization</h2>
+              <ToolbarCustomizer
+                homeConfig={settings.toolbarHome}
+                editorConfig={settings.toolbarEditor}
+                addonLayouts={toolbarLayouts}
+                homePosition={settings.homeToolbarPosition ?? 'top'}
+                onChangeHomePosition={(homeToolbarPosition) =>
+                  onUpdateSettings({ homeToolbarPosition })
+                }
+                onChangeHome={(toolbarHome) => onUpdateSettings({ toolbarHome })}
+                onChangeEditor={(toolbarEditor) => onUpdateSettings({ toolbarEditor })}
+              />
+            </section>
+          )}
+
+          {activeProfile === 'power' && section === 'quotes' && (
+            <section key="quotes" className="nx-tab-enter space-y-4">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Quotes</h2>
+              <QuoteManager
+                quotes={quotes}
+                settings={settings.quotes}
+                onUpdateSettings={(nextQuotes) => onUpdateSettings({ quotes: nextQuotes })}
+                onSaveQuote={onSaveQuote}
+                onDeleteQuote={onDeleteQuote}
+              />
+            </section>
+          )}
+
+          {activeProfile === 'power' && section === 'animations' && (
+            <section key="animations" className="nx-tab-enter space-y-5">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--nx-text)]">Animation Studio</h2>
+                <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                  Customize opening animations, global speed multiplier, spring curves, and card and toolbar morphing.
+                </p>
+              </div>
+              <AnimationStudio settings={settings} onUpdateSettings={onUpdateSettings} />
+            </section>
+          )}
+
+          {activeProfile === 'power' && section === 'fonts' && (
+            <section key="fonts" className="nx-tab-enter space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-[var(--nx-text)]">Custom fonts</h2>
+                  <p className="text-xs text-[var(--nx-text-muted)]">
+                    Import <code className="font-mono">.ttf</code> or <code className="font-mono">.woff2</code> files stored locally in IndexedDB and loaded via the FontFace API.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fontInputRef.current?.click()}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 py-2 text-sm font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
+                >
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  Import font
+                </button>
+                <input ref={fontInputRef} type="file" accept=".ttf,.woff2" className="hidden" onChange={handleFontUpload} />
+              </div>
+
+              {fontError && <p className="text-xs text-red-600" role="alert">{fontError}</p>}
+              {fontMessage && <p className="text-xs text-[var(--nx-accent)]">{fontMessage}</p>}
+
+              {customFonts.length === 0 ? (
+                <div className="rounded-[var(--nx-radius)] border border-dashed border-[var(--nx-border)] p-8 text-center text-sm text-[var(--nx-text-muted)]">
+                  No custom fonts imported yet. Local system fonts are active by default with zero network calls.
+                </div>
+              ) : (
+                <ul className="divide-y divide-[var(--nx-border)] rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+                  {customFonts.map((f) => (
+                    <li key={f.id} className="flex items-center justify-between gap-3 p-4">
+                      <div>
+                        <div className="text-base text-[var(--nx-text)]" style={{ fontFamily: `"${f.id}"` }}>
+                          {f.name}
+                        </div>
+                        <div className="text-xs text-[var(--nx-text-muted)]">
+                          {f.format.toUpperCase()} · {Math.round(f.blob.size / 1024)} KB
+                          {f.addonId ? ' · Addon' : ''}
+                        </div>
+                      </div>
+                      {!f.addonId && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFont(f.id)}
+                          aria-label={`Delete ${f.name}`}
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {activeProfile === 'power' && section === 'extensions' && (
+            <section key="extensions" className="nx-tab-enter space-y-4">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Extensions</h2>
+              <div className={cardBg}>
+                <AddonsPanel
+                  addons={addons}
+                  activeTheme={activeTheme}
+                  onToggleAddon={onToggleAddon}
+                  onAddonsChanged={onDataChanged}
+                />
+              </div>
+            </section>
+          )}
+
+          {section === 'data' && (
+            <section key="data" className="nx-tab-enter space-y-6">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Security, install &amp; backups</h2>
+
+              <div className={`${cardBg} space-y-4`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--nx-radius)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                      {settings.pinHash && settings.pinSalt ? (
+                        <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                      ) : (
+                        <Lock className="h-5 w-5" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">Private PIN Vault</h3>
+                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        {settings.pinHash && settings.pinSalt
+                          ? 'PIN protection is active locally using salted SHA-256 hashing.'
+                          : 'Set an offline PIN to lock individual notes and mask their previews on Home.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onOpenPinSetup && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          onOpenPinSetup();
+                        }}
+                        className="nx-press min-h-[42px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                      >
+                        {settings.pinHash ? 'Change PIN' : 'Set PIN'}
+                      </button>
+                    )}
+                    {settings.pinHash && settings.pinSalt && isVaultUnlocked && onLockVaultNow && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('snap');
+                          onLockVaultNow();
+                        }}
+                        className="nx-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                      >
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Lock now</span>
+                      </button>
+                    )}
+                    {settings.pinHash && settings.pinSalt && onOpenPinRemove && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('warning');
+                          onOpenPinRemove();
+                        }}
+                        className="nx-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3 text-xs font-medium text-red-600 hover:border-red-400 cursor-pointer"
+                      >
+                        <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Remove PIN</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {settings.pinHash && settings.pinSalt && (
+                  <label className="block max-w-xs border-t border-[var(--nx-border)] pt-3">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Auto-lock vault timeout
+                    </span>
+                    <select
+                      value={String(settings.autoLockMinutes ?? 5)}
+                      onChange={(e) =>
+                        onUpdateSettings({ autoLockMinutes: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
+                    >
+                      <option value="0">Immediately when backgrounded</option>
+                      <option value="5">After 5 minutes</option>
+                      <option value="15">After 15 minutes</option>
+                      <option value="-1">Manual lock only</option>
+                    </select>
+                  </label>
+                )}
+              </div>
+
+              <div className={cardBg}>
+                <PWAInstallCard />
+              </div>
+
+              {activeProfile === 'power' && (
+                <div className={`${cardBg} space-y-3`}>
+                  <div className="flex items-start gap-2.5">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--nx-radius)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                      <FileJson className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                        Settings Config Export &amp; Import
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        Share or restore selected configuration sections as a standalone .json file. PIN lock hashes, notes, and media blobs are always excluded.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        setConfigModalMode('export');
+                      }}
+                      className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                    >
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <span>Export config</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        setConfigModalMode('import');
+                      }}
+                      className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-4 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                    >
+                      <Upload className="h-4 w-4" aria-hidden="true" />
+                      <span>Import config</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className={cardBg}>
+                <BackupPanel onRestored={onDataChanged} />
+              </div>
+            </section>
+          )}
+        </main>
+      )}
+
+      {profileSwitcherOpen && (
+        <ProfilePickerModal
+          mode="switch"
+          currentProfile={activeProfile}
+          savedSnapshots={settings.profileSnapshots}
+          onSelect={(target, forceClosestPreset) => {
+            setProfileSwitcherOpen(false);
+            if (target !== activeProfile || forceClosestPreset) {
+              void onSwitchProfile?.(target, forceClosestPreset);
+            }
+          }}
+          onClose={() => setProfileSwitcherOpen(false)}
+        />
+      )}
+
+      {configModalMode && activeProfile === 'power' && (
+        <SettingsConfigModal
+          mode={configModalMode}
+          settings={settings}
+          onApplied={(patch, meta) => {
+            if (Object.keys(patch).length > 0) {
+              void onUpdateSettings(patch);
+            }
+            if (meta.themesAdded > 0 || meta.presetsAdded > 0) {
+              void onDataChanged();
+            }
+          }}
+          onClose={() => setConfigModalMode(null)}
+        />
+      )}
+    </div>
+  );
+};
+
+export default SettingsView;

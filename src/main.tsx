@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
-import { isNativePlatform } from './core/native';
+import { isNativePlatform } from './ui/utils';
 import App from './App.tsx';
 import 'katex/dist/katex.min.css';
 import '@fontsource/plus-jakarta-sans/latin-400.css';

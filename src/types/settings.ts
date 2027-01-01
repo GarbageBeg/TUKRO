@@ -37,10 +37,8 @@ export type SettingsConfigSectionId =
   | 'animations'
   | 'toolbar'
   | 'presets'
-  | 'profiles'
-  | 'music';
+  | 'profiles';
 export type MorphStrength = 'off' | 'subtle' | 'fluid' | 'expressive';
-export type MusicDrawerMorphStyle = 'off' | 'slide' | 'spring-expand' | 'liquid-blur';
 export type OpeningAnimationStyle =
   | 'morph-icon'
   | 'letter-bloom'
@@ -317,7 +315,6 @@ export interface AnimationSettings {
 export interface MorphingConfig {
   cardMorph: MorphStrength;
   toolbarMorph: MorphStrength;
-  musicDrawerMorph: MusicDrawerMorphStyle;
   cornerMorph: boolean;
 }
 
