@@ -22,10 +22,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: './',
-          name: 'NOTESxFAST',
-          short_name: 'NOTESxFAST',
+          name: 'TUKRO',
+          short_name: 'TUKRO',
           description:
-            'Fully offline, local-first block notes app stored privately in IndexedDB.',
+            'Offline-first notes and local music workspace stored privately on your device.',
           theme_color: '#131417',
           background_color: '#131417',
           display: 'standalone',

@@ -1,9 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#2C4A3E"/>
-  <rect x="128" y="104" width="256" height="304" rx="28" fill="#F7F5F0"/>
-  <rect x="172" y="168" width="168" height="22" rx="11" fill="#2C4A3E"/>
-  <rect x="172" y="220" width="142" height="16" rx="8" fill="#66635B" opacity="0.65"/>
-  <rect x="172" y="260" width="168" height="16" rx="8" fill="#66635B" opacity="0.5"/>
-  <rect x="172" y="300" width="112" height="16" rx="8" fill="#66635B" opacity="0.4"/>
-  <rect x="172" y="348" width="64" height="14" rx="7" fill="#C26D4A"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#131417"/>
+  <g transform="translate(256 256)">
+    <!-- Outer architectural geometric T arch -->
+    <path d="M-126 -18 V-74 C-126 -108 -100 -132 -66 -132 C-34 -132 -14 -116 0 -98 C14 -116 34 -132 66 -132 C100 -132 126 -108 126 -74 V-18 H92 V-72 C92 -88 80 -98 64 -98 C44 -98 30 -82 30 -60 V106 C30 124 16 136 0 136 C-16 136 -30 124 -30 106 V-60 C-30 -82 -44 -98 -64 -98 C-80 -98 -92 -88 -92 -72 V-18 Z" fill="#ECEAE4"/>
+    <!-- Inner left pillar -->
+    <path d="M-74 106 V-32 C-74 -52 -62 -66 -46 -66 V-34 C-46 -28 -44 -20 -44 -14 V106 Z" fill="#ECEAE4"/>
+    <!-- Inner right pillar -->
+    <rect x="44" y="-12" width="30" height="118" rx="4" fill="#ECEAE4"/>
+    <!-- Periwinkle geometric accent notch -->
+    <path d="M44 -64 H62 C78 -64 88 -54 88 -38 V-26 C74 -34 58 -40 44 -40 Z" fill="#7AA2F7"/>
+    <!-- Ground base bar -->
+    <rect x="-56" y="108" width="112" height="32" rx="16" fill="#ECEAE4"/>
+  </g>
 </svg>

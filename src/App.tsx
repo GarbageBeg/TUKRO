@@ -21,7 +21,13 @@ import { popBackHandler, useBackHandler } from './core/backStack';
 import { createId } from './core/dates';
 import { ensureDailyEntry, reorderDailyLogBoxes } from './core/dailyNotes';
 import { collectNoteAllTags, db, ensureDbReady, loadAllCustomFonts, saveSettings } from './core/db';
-import { DEFAULT_POSTER_TEMPLATES, DEFAULT_SETTINGS, DEFAULT_THEMES } from './core/defaults';
+import {
+  DEFAULT_MORPHING_CONFIG,
+  DEFAULT_OPENING_ANIMATION,
+  DEFAULT_POSTER_TEMPLATES,
+  DEFAULT_SETTINGS,
+  DEFAULT_THEMES,
+} from './core/defaults';
 import { mergePrebuiltWithInstalled } from './core/extensionHost';
 import { configureHaptics, triggerHaptic } from './core/haptics';
 import { useMediaBlobUrl } from './core/imageUtils';
@@ -40,6 +46,8 @@ import { PinVaultModal } from './components/PinVaultModal';
 import { QuickScratchpadModal } from './components/QuickScratchpadModal';
 import { TrashBinModal } from './components/TrashBinModal';
 import { WallpaperBackdrop } from './components/WallpaperBackdrop';
+import { OpeningAnimationOverlay } from './components/OpeningAnimationOverlay';
+import { TukroLogo } from './components/TukroLogo';
 import { MusicPlayerBar } from './components/music/MusicPlayerBar';
 
 // Lazy-load secondary modules so the home screen boots instantaneously.
@@ -53,6 +61,7 @@ type RouteView =
 
 export default function App() {
   const [ready, setReady] = useState(false);
+  const [showOpening, setShowOpening] = useState(false);
   const [route, setRoute] = useState<RouteView>({ name: 'home' });
   const [notes, setNotes] = useState<NoteDocument[]>([]);
   const [folders, setFolders] = useState<FolderRecord[]>([]);
@@ -122,9 +131,34 @@ export default function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const s = await ensureDbReady();
+      let s = await ensureDbReady();
+      // Gently migrate default title bar text from legacy brand name while preserving custom titles
+      if (s.titleBar.text === 'NOTESxFAST') {
+        s = { ...s, titleBar: { ...s.titleBar, text: 'TUKRO' } };
+        await saveSettings(s);
+      }
       const loaded = await reloadAll(s);
       if (!active) return;
+
+      const openCfg = s.openingAnimation ?? DEFAULT_OPENING_ANIMATION;
+      if (openCfg.style !== 'none' && !s.performanceMode) {
+        const key = 'tukro.opening.played.v1';
+        const playedThisSession = (() => {
+          try {
+            return sessionStorage.getItem(key) === '1';
+          } catch {
+            return false;
+          }
+        })();
+        if (openCfg.frequency === 'every-open' || !playedThisSession) {
+          setShowOpening(true);
+          try {
+            sessionStorage.setItem(key, '1');
+          } catch {
+            // ignore storage errors
+          }
+        }
+      }
 
       const theme =
         loaded.allThemes.find((t) => t.id === s.activeThemeId) ?? DEFAULT_THEMES[0];
@@ -198,12 +232,13 @@ export default function App() {
     const anim = settings.animation;
     const animStyle = anim.style ?? 'blur-in';
     const isAnimOff = anim.speed === 'off' || animStyle === 'none';
-    const durationMs = isAnimOff
-      ? 0
-      : (anim.customDurationMs ?? ANIMATION_DURATION_MS[anim.speed]);
+    const baseDurationMs = anim.customDurationMs ?? ANIMATION_DURATION_MS[anim.speed];
+    const speedMult = Math.max(0.5, Math.min(2.5, anim.speedMultiplier ?? 1));
+    const durationMs = isAnimOff ? 0 : Math.max(50, Math.round(baseDurationMs / speedMult));
     const intensity = Math.max(0.4, Math.min(1.8, anim.intensity ?? 1));
     const distancePx = Math.round(10 * intensity);
     const scaleStart = (1 - 0.03 * intensity).toFixed(3);
+    const morphCfg = settings.morphing ?? DEFAULT_MORPHING_CONFIG;
 
     root.classList.toggle('dark', activeTheme.isDark);
     root.style.setProperty('--nx-bg', activeTheme.colors.background);
@@ -256,6 +291,10 @@ export default function App() {
       'data-immersive',
       settings.immersiveMode ? 'true' : 'false',
     );
+    root.setAttribute('data-card-morph', settings.performanceMode ? 'off' : morphCfg.cardMorph);
+    root.setAttribute('data-toolbar-morph', settings.performanceMode ? 'off' : morphCfg.toolbarMorph);
+    root.setAttribute('data-music-morph', settings.performanceMode ? 'off' : morphCfg.musicDrawerMorph);
+    root.setAttribute('data-corner-morph', morphCfg.cornerMorph ? 'true' : 'false');
 
     const scrollCfg = settings.scrollAnimation ?? {
       style: 'fade-rise' as const,
@@ -289,6 +328,7 @@ export default function App() {
     settings.blurOptions,
     settings.blurStyle,
     settings.immersiveMode,
+    settings.morphing,
     settings.noteSurface,
     settings.performanceMode,
     settings.scrollAnimation,
@@ -787,14 +827,22 @@ export default function App() {
 
   if (!ready) {
     return (
-      <div className="nx-app-shell flex items-center justify-center">
-        <span className="text-sm text-[var(--nx-text-muted)]">Opening NOTESxFAST…</span>
+      <div className="nx-app-shell flex flex-col items-center justify-center gap-3">
+        <TukroLogo size={44} />
+        <span className="text-sm text-[var(--nx-text-muted)]">Opening TUKRO…</span>
       </div>
     );
   }
 
   return (
     <div className="nx-app-shell relative">
+      {showOpening && (
+        <OpeningAnimationOverlay
+          config={settings.openingAnimation ?? DEFAULT_OPENING_ANIMATION}
+          performanceMode={Boolean(settings.performanceMode)}
+          onComplete={() => setShowOpening(false)}
+        />
+      )}
       {/* Custom Home Screen Wallpaper, Effects & Top-Layer Animation */}
       {route.name === 'home' && (
         <WallpaperBackdrop

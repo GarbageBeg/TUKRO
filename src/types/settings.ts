@@ -3,7 +3,25 @@ export type DailyBoxOrder = 'newest' | 'oldest';
 export type HomeViewMode = 'cards' | 'list' | 'gallery';
 export type HomeToolbarPosition = 'top' | 'bottom' | 'left' | 'right';
 export type AnimationSpeed = 'ultra-slow' | 'slow' | 'normal' | 'fast' | 'snappiest' | 'off';
-export type AnimationEasing = 'ease-out' | 'smooth' | 'snappy' | 'spring' | 'decelerate' | 'linear';
+export type AnimationEasing =
+  | 'ease-out'
+  | 'smooth'
+  | 'snappy'
+  | 'spring'
+  | 'gentle-spring'
+  | 'elastic'
+  | 'decelerate'
+  | 'linear';
+export type SettingsLayoutMode = 'hub' | 'list' | 'tabs';
+export type MorphStrength = 'off' | 'subtle' | 'fluid' | 'expressive';
+export type MusicDrawerMorphStyle = 'off' | 'slide' | 'spring-expand' | 'liquid-blur';
+export type OpeningAnimationStyle =
+  | 'morph-icon'
+  | 'letter-bloom'
+  | 'glass-ripple'
+  | 'zoom-wipe'
+  | 'none';
+export type OpeningAnimationFrequency = 'per-session' | 'every-open';
 export type AnimationPresetStyle =
   | 'fade-lift'
   | 'scale-pop'
@@ -226,11 +244,27 @@ export interface AnimationSettings {
   speed: AnimationSpeed;
   easing: AnimationEasing;
   respectReducedMotion: boolean;
+  /** Mochy-style global speed multiplier (0.5x slower to 2.5x snappier). */
+  speedMultiplier?: number;
   customDurationMs?: number; // 80–700 ms override
   style?: AnimationPresetStyle;
   intensity?: number; // 0.4–1.8 multiplier
   staggerCards?: boolean;
   interactiveMotion?: boolean;
+}
+
+export interface MorphingConfig {
+  cardMorph: MorphStrength;
+  toolbarMorph: MorphStrength;
+  musicDrawerMorph: MusicDrawerMorphStyle;
+  cornerMorph: boolean;
+}
+
+export interface OpeningAnimationConfig {
+  style: OpeningAnimationStyle;
+  frequency: OpeningAnimationFrequency;
+  speedMultiplier: number; // 0.5–2.0
+  showWordmark: boolean;
 }
 
 export type WallpaperAnimationId =
@@ -314,6 +348,9 @@ export interface AppSettings {
   dailyAutoCreate: boolean;
   quotes: QuoteSettings;
   animation: AnimationSettings;
+  morphing?: MorphingConfig;
+  openingAnimation?: OpeningAnimationConfig;
+  settingsLayout?: SettingsLayoutMode;
   scrollAnimation?: ScrollAnimationConfig;
   readingGestures?: ReadingGesturesConfig;
   editorFont: string;

@@ -100,13 +100,15 @@ export const ANIMATION_DURATION_MS: Record<
 };
 
 export const ANIMATION_EASING_CSS: Record<
-  'ease-out' | 'smooth' | 'snappy' | 'spring' | 'decelerate' | 'linear',
+  'ease-out' | 'smooth' | 'snappy' | 'spring' | 'gentle-spring' | 'elastic' | 'decelerate' | 'linear',
   string
 > = {
   'ease-out': 'cubic-bezier(0.22, 1, 0.36, 1)',
   smooth: 'cubic-bezier(0.32, 0.72, 0, 1)',
   snappy: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
   spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+  'gentle-spring': 'cubic-bezier(0.28, 1.24, 0.48, 1)',
+  elastic: 'cubic-bezier(0.22, 1.65, 0.44, 0.98)',
   decelerate: 'cubic-bezier(0, 0, 0.2, 1)',
   linear: 'linear',
 };

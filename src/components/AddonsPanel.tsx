@@ -559,7 +559,7 @@ export const AddonsPanel: React.FC<AddonsPanelProps> = ({
                 Tap <strong className="font-medium text-[var(--nx-text)]">Import extension</strong> at the top and select a <code className="font-mono">.json</code> manifest or a <code className="font-mono">.zip</code> archive containing <code className="font-mono">manifest.json</code> (plus optional local fonts/assets).
               </li>
               <li>
-                NOTESxFAST automatically validates the manifest schema, rejects path-traversal entries, and blocks standalone host executables or scripts (<code className="font-mono">.js</code>, <code className="font-mono">.exe</code>, <code className="font-mono">.sh</code>) inside ZIP files.
+                TUKRO automatically validates the manifest schema, rejects path-traversal entries, and blocks standalone host executables or scripts (<code className="font-mono">.js</code>, <code className="font-mono">.exe</code>, <code className="font-mono">.sh</code>) inside ZIP files.
               </li>
               <li>
                 Extensions start <strong className="font-medium text-[var(--nx-text)]">Off</strong> until you enable them. Toggling one on displays its exact requested permissions so you can approve or cancel.

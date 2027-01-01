@@ -33,12 +33,18 @@ import { getExternalMediaBridge, type ExternalMediaSnapshot } from '../../core/e
 import {
   isNativeAudioAvailable,
   nativeAudioLoad,
+  nativeAudioNext,
   nativeAudioPause,
   nativeAudioPlay,
+  nativeAudioPlayIndex,
+  nativeAudioPrevious,
   nativeAudioRelease,
   nativeAudioSeekTo,
+  nativeAudioSetQueue,
   nativeAudioSetVolume,
-  resolveNativeAudioUri,
+  nativeOpenAppSettings,
+  nativeRequestAudioPermission,
+  nativeScanDeviceMusic,
   subscribeNativeAudioEvents,
 } from '../../core/nativeAudioBridge';
 import { findActiveLyricIndex, formatAudioTime, parseLyrics } from '../../core/lrcParser';
@@ -117,22 +123,33 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(() => loadMusicPlayback().lastTimeSec);
   const [durationSec, setDurationSec] = useState(0);
+  const [isScanningDevice, setIsScanningDevice] = useState(false);
+  const [audioPermissionDenied, setAudioPermissionDenied] = useState(false);
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
+  const [preloadSrc, setPreloadSrc] = useState<string | null>(null);
+  const [activeSlot, setActiveSlot] = useState<0 | 1>(0);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState('');
   const [extSnapshot, setExtSnapshot] = useState<ExternalMediaSnapshot | null>(null);
   const [homeDockHeight, setHomeDockHeight] = useState(0);
 
   const barRef = useRef<HTMLDivElement>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
+  const slotARef = useRef<HTMLAudioElement>(null);
+  const slotBRef = useRef<HTMLAudioElement>(null);
+  const activeSlotRef = useRef<0 | 1>(0);
+  activeSlotRef.current = activeSlot;
+  const slotTrackIdRef = useRef<[string | null, string | null]>([null, null]);
+  const slotSrcRef = useRef<[string | null, string | null]>([null, null]);
   const sessionAudioFilesRef = useRef<Map<string, File>>(new Map());
+  const sessionAudioUrlsRef = useRef<Map<string, string>>(new Map());
   const sessionCoverFilesRef = useRef<Map<string, Blob>>(new Map());
-  const activeAudioUrlRef = useRef<string | null>(null);
   const activeCoverUrlRef = useRef<string | null>(null);
   const pendingResumeTimeRef = useRef<number | null>(loadMusicPlayback().lastTimeSec || null);
   const pendingAutoPlayRef = useRef(false);
   const suppressClickUntilRef = useRef(0);
   const useNativeAudio = isNativeAudioAvailable();
+  const nativeQueueSignatureRef = useRef<string>('');
+  const nativeQueueIdsRef = useRef<string[]>([]);
   const nativeLoadedTrackIdRef = useRef<string | null>(null);
   const nativeLastSyncRef = useRef<{ posSec: number; timestampMs: number; isPlaying: boolean }>({
     posSec: loadMusicPlayback().lastTimeSec || 0,
@@ -261,16 +278,26 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     });
   }, [activeFolder, activeTrack?.id, currentTimeSec]);
 
+  const getActiveAudioEl = useCallback(
+    () => (activeSlotRef.current === 0 ? slotARef.current : slotBRef.current),
+    [],
+  );
+  const getStandbyAudioEl = useCallback(
+    () => (activeSlotRef.current === 0 ? slotBRef.current : slotARef.current),
+    [],
+  );
+
   useEffect(() => {
     const targetVolume = settings.muted ? 0 : settings.volume;
     if (useNativeAudio) {
       void nativeAudioSetVolume(targetVolume).catch(() => {});
     }
-    const el = audioRef.current;
-    if (!el) return;
-    el.volume = targetVolume;
-    el.muted = settings.muted;
-  }, [settings.muted, settings.volume, useNativeAudio]);
+    for (const el of [slotARef.current, slotBRef.current]) {
+      if (!el) continue;
+      el.volume = targetVolume;
+      el.muted = settings.muted;
+    }
+  }, [activeSlot, settings.muted, settings.volume, useNativeAudio]);
 
   const updateSettings = useCallback((patch: Partial<MusicPlayerSettings>) => {
     setSettings((prev) => {
@@ -287,120 +314,18 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     }, 2800);
   }, []);
 
-  // Stable key so updating lyrics, duration, or art NEVER destroys the active audio blob URL
-  const activeAudioSourceKey = activeTrack
-    ? `${activeTrack.id}|${activeTrack.sourceType}|${activeTrack.streamUrl ?? ''}|${activeTrack.audioBlobId ?? ''}|${activeTrack.fileName ?? ''}|${activeTrack.mimeType ?? ''}`
-    : '';
-
-  const activeTrackRef = useRef<MusicTrack | null>(activeTrack);
-  activeTrackRef.current = activeTrack;
-
-  // Resolve active audio source URL (or native Media3 ExoPlayer URI on Android)
-  useEffect(() => {
-    let cancelled = false;
-    const track = activeTrackRef.current;
-    const cleanupAudioUrl = () => {
-      if (activeAudioUrlRef.current?.startsWith('blob:')) {
-        URL.revokeObjectURL(activeAudioUrlRef.current);
+  // Resolve a reusable direct URL for a track without duplicating bytes into app cache
+  const resolveDirectTrackUrl = useCallback(
+    async (track: MusicTrack): Promise<string | null> => {
+      if (track.contentUri) {
+        return track.contentUri;
       }
-      activeAudioUrlRef.current = null;
-    };
-
-    const resolveAudio = async () => {
-      if (!track || settings.mediaSource === 'external-android') {
-        cleanupAudioUrl();
-        setAudioSrc(null);
-        nativeLoadedTrackIdRef.current = null;
-        if (useNativeAudio) {
-          void nativeAudioRelease().catch(() => {});
-        }
-        if (!track) setIsPlaying(false);
-        return;
-      }
-
-      if (useNativeAudio) {
-        cleanupAudioUrl();
-        setAudioSrc(null);
-        try {
-          let nativeUri: string | null = null;
-          if (track.sourceType === 'stream') {
-            if (settings.onlineEnabled && track.streamUrl) {
-              nativeUri = track.streamUrl;
-            }
-          } else {
-            const memFile = sessionAudioFilesRef.current.get(track.id);
-            const sourceBlob =
-              memFile ??
-              (track.audioBlobId
-                ? await getMusicMediaBlob(track.audioBlobId).catch(() => null)
-                : null);
-            if (cancelled) return;
-            if (sourceBlob) {
-              const playable = ensurePlayableAudioBlob(
-                sourceBlob,
-                track.fileName,
-                track.mimeType,
-              );
-              nativeUri = await resolveNativeAudioUri(track.id, playable, track.fileName);
-            }
-          }
-
-          if (cancelled) return;
-          if (!nativeUri) {
-            nativeLoadedTrackIdRef.current = null;
-            return;
-          }
-
-          const shouldAutoPlay = pendingAutoPlayRef.current;
-          pendingAutoPlayRef.current = false;
-          const startPos = pendingResumeTimeRef.current ?? 0;
-          pendingResumeTimeRef.current = null;
-          nativeLastSyncRef.current = {
-            posSec: startPos,
-            timestampMs: Date.now(),
-            isPlaying: shouldAutoPlay,
-          };
-
-          const dur = await nativeAudioLoad({
-            uri: nativeUri,
-            autoPlay: shouldAutoPlay,
-            volume: settings.muted ? 0 : settings.volume,
-            startPositionSec: startPos,
-            title: track.title,
-            artist: track.artist,
-            album: track.album || track.folder || 'NOTESxFAST',
-          });
-          if (cancelled) return;
-          nativeLoadedTrackIdRef.current = track.id;
-          if (dur > 0) {
-            setDurationSec(dur);
-            if (!track.durationSec || Math.abs(track.durationSec - dur) > 1) {
-              setTracks((prev) =>
-                prev.map((t) => (t.id === track.id ? { ...t, durationSec: dur } : t)),
-              );
-            }
-          }
-        } catch (err) {
-          if (!cancelled) {
-            nativeLoadedTrackIdRef.current = null;
-            const msg = err instanceof Error ? err.message : 'Native playback error.';
-            showToast(msg);
-          }
-        }
-        return;
-      }
-
       if (track.sourceType === 'stream') {
-        if (!settings.onlineEnabled || !track.streamUrl) {
-          cleanupAudioUrl();
-          setAudioSrc(null);
-          return;
-        }
-        cleanupAudioUrl();
-        activeAudioUrlRef.current = track.streamUrl;
-        setAudioSrc(track.streamUrl);
-        return;
+        return settings.onlineEnabled && track.streamUrl ? track.streamUrl : null;
       }
+      const cachedUrl = sessionAudioUrlsRef.current.get(track.id);
+      if (cachedUrl) return cachedUrl;
+
       const memFile = sessionAudioFilesRef.current.get(track.id);
       if (memFile) {
         const playable = ensurePlayableAudioBlob(
@@ -409,56 +334,281 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
           track.mimeType || memFile.type,
         );
         const url = URL.createObjectURL(playable);
-        if (cancelled) {
-          URL.revokeObjectURL(url);
-          return;
-        }
-        cleanupAudioUrl();
-        activeAudioUrlRef.current = url;
-        setAudioSrc(url);
-        return;
+        sessionAudioUrlsRef.current.set(track.id, url);
+        return url;
       }
       if (track.audioBlobId) {
         const blob = await getMusicMediaBlob(track.audioBlobId).catch(() => null);
-        if (cancelled) return;
         if (blob) {
           const playable = ensurePlayableAudioBlob(blob, track.fileName, track.mimeType);
           const url = URL.createObjectURL(playable);
-          cleanupAudioUrl();
-          activeAudioUrlRef.current = url;
-          setAudioSrc(url);
-          return;
+          sessionAudioUrlsRef.current.set(track.id, url);
+          return url;
         }
       }
-      cleanupAudioUrl();
-      setAudioSrc(null);
+      return null;
+    },
+    [settings.onlineEnabled],
+  );
+
+  // Build stable signature for the current playable native Android queue
+  const queueSignature = useMemo(() => {
+    if (!useNativeAudio || settings.mediaSource === 'external-android') return '';
+    return queueTracks
+      .filter((t) => Boolean(t.contentUri || (t.sourceType === 'stream' && settings.onlineEnabled && t.streamUrl)))
+      .map((t) => `${t.id}:${t.contentUri ?? t.streamUrl ?? ''}`)
+      .join('|');
+  }, [queueTracks, settings.mediaSource, settings.onlineEnabled, useNativeAudio]);
+
+  // Stable key for active track source
+  const activeAudioSourceKey = activeTrack
+    ? `${activeTrack.id}|${activeTrack.sourceType}|${activeTrack.contentUri ?? ''}|${activeTrack.streamUrl ?? ''}|${activeTrack.audioBlobId ?? ''}|${activeTrack.fileName ?? ''}|${activeTrack.mimeType ?? ''}`
+    : '';
+
+  const activeTrackRef = useRef<MusicTrack | null>(activeTrack);
+  activeTrackRef.current = activeTrack;
+
+  // Sync full native Media3 ExoPlayer queue when tracks/folder change (zero file copies, gapless buffering)
+  useEffect(() => {
+    if (!useNativeAudio) return;
+    let cancelled = false;
+    const track = activeTrackRef.current;
+
+    const syncNative = async () => {
+      if (!track || settings.mediaSource === 'external-android') {
+        nativeQueueSignatureRef.current = '';
+        nativeQueueIdsRef.current = [];
+        nativeLoadedTrackIdRef.current = null;
+        await nativeAudioRelease().catch(() => {});
+        if (!track) setIsPlaying(false);
+        return;
+      }
+
+      const directQueue = queueTracks.filter((t) =>
+        Boolean(t.contentUri || (t.sourceType === 'stream' && settings.onlineEnabled && t.streamUrl)),
+      );
+
+      if (directQueue.length > 0 && directQueue.some((t) => t.id === track.id)) {
+        const targetIndex = Math.max(0, directQueue.findIndex((t) => t.id === track.id));
+        const isSameQueue = nativeQueueSignatureRef.current === queueSignature;
+
+        if (isSameQueue && nativeLoadedTrackIdRef.current === track.id) {
+          return;
+        }
+        if (isSameQueue) {
+          const shouldAutoPlay = pendingAutoPlayRef.current;
+          pendingAutoPlayRef.current = false;
+          const startPos = pendingResumeTimeRef.current ?? 0;
+          pendingResumeTimeRef.current = null;
+          nativeLoadedTrackIdRef.current = track.id;
+          nativeLastSyncRef.current = {
+            posSec: startPos,
+            timestampMs: Date.now(),
+            isPlaying: shouldAutoPlay,
+          };
+          await nativeAudioPlayIndex(targetIndex, shouldAutoPlay, startPos).catch(() => {});
+          return;
+        }
+
+        const shouldAutoPlay = pendingAutoPlayRef.current;
+        pendingAutoPlayRef.current = false;
+        const startPos = pendingResumeTimeRef.current ?? 0;
+        pendingResumeTimeRef.current = null;
+
+        try {
+          nativeQueueSignatureRef.current = queueSignature;
+          nativeQueueIdsRef.current = directQueue.map((t) => t.id);
+          nativeLoadedTrackIdRef.current = track.id;
+          nativeLastSyncRef.current = {
+            posSec: startPos,
+            timestampMs: Date.now(),
+            isPlaying: shouldAutoPlay,
+          };
+
+          const res = await nativeAudioSetQueue({
+            items: directQueue.map((t) => ({
+              id: t.id,
+              uri: t.contentUri || t.streamUrl || '',
+              title: t.title,
+              artist: t.artist,
+              album: t.album || t.folder || 'TUKRO',
+            })),
+            startIndex: targetIndex,
+            startPositionSec: startPos,
+            autoPlay: shouldAutoPlay,
+            volume: settings.muted ? 0 : settings.volume,
+          });
+          if (cancelled) return;
+          if (res.durationSec > 0) setDurationSec(res.durationSec);
+        } catch (err) {
+          if (!cancelled) {
+            nativeQueueSignatureRef.current = '';
+            nativeLoadedTrackIdRef.current = null;
+            showToast(err instanceof Error ? err.message : 'Native playback error.');
+          }
+        }
+        return;
+      }
+
+      // Fallback single-item load for stream/file URI if outside MediaStore queue
+      const fallbackUrl = track.contentUri || (track.sourceType === 'stream' && settings.onlineEnabled ? track.streamUrl : null);
+      if (fallbackUrl) {
+        const shouldAutoPlay = pendingAutoPlayRef.current;
+        pendingAutoPlayRef.current = false;
+        const startPos = pendingResumeTimeRef.current ?? 0;
+        pendingResumeTimeRef.current = null;
+        nativeQueueSignatureRef.current = '';
+        nativeQueueIdsRef.current = [track.id];
+        nativeLoadedTrackIdRef.current = track.id;
+        try {
+          const dur = await nativeAudioLoad({
+            id: track.id,
+            uri: fallbackUrl,
+            autoPlay: shouldAutoPlay,
+            volume: settings.muted ? 0 : settings.volume,
+            startPositionSec: startPos,
+            title: track.title,
+            artist: track.artist,
+            album: track.album || track.folder || 'TUKRO',
+          });
+          if (!cancelled && dur > 0) setDurationSec(dur);
+        } catch (err) {
+          if (!cancelled) {
+            nativeLoadedTrackIdRef.current = null;
+            showToast(err instanceof Error ? err.message : 'Native playback error.');
+          }
+        }
+      }
     };
 
-    void resolveAudio();
+    void syncNative();
     return () => {
       cancelled = true;
     };
-  }, [activeAudioSourceKey, settings.mediaSource, settings.onlineEnabled, useNativeAudio]);
+  }, [activeAudioSourceKey, queueSignature, queueTracks, settings.mediaSource, settings.muted, settings.onlineEnabled, settings.volume, showToast, useNativeAudio]);
 
-  // Reload HTML audio element & trigger queued auto-play when audioSrc swaps (web/PWA path)
+  // Web/PWA direct playback + standby next-track preloader (ping-pong dual <audio> slots)
   useEffect(() => {
     if (useNativeAudio) return;
-    const el = audioRef.current;
-    if (!el || !audioSrc) return;
-    el.load();
-    if (pendingAutoPlayRef.current && el.readyState >= 2) {
-      pendingAutoPlayRef.current = false;
-      void el.play().catch(() => {
-        showToast(
-          diagnoseAudioMediaError(
-            el.error,
-            activeTrackRef.current?.fileName,
-            activeTrackRef.current?.codecHint,
-          ),
-        );
-      });
+    let cancelled = false;
+    const track = activeTrackRef.current;
+
+    const resolveWeb = async () => {
+      if (!track || settings.mediaSource === 'external-android') {
+        slotARef.current?.pause();
+        slotBRef.current?.pause();
+        setAudioSrc(null);
+        setPreloadSrc(null);
+        slotTrackIdRef.current = [null, null];
+        slotSrcRef.current = [null, null];
+        if (!track) setIsPlaying(false);
+        return;
+      }
+
+      const url = await resolveDirectTrackUrl(track);
+      if (cancelled) return;
+      if (!url) {
+        setAudioSrc(null);
+        return;
+      }
+
+      const curSlot = activeSlotRef.current;
+      const standbySlot: 0 | 1 = curSlot === 0 ? 1 : 0;
+
+      // Instant promote if the standby slot already buffered this exact track
+      if (slotTrackIdRef.current[standbySlot] === track.id && slotSrcRef.current[standbySlot] === url) {
+        const oldEl = curSlot === 0 ? slotARef.current : slotBRef.current;
+        const newEl = standbySlot === 0 ? slotARef.current : slotBRef.current;
+        oldEl?.pause();
+        setActiveSlot(standbySlot);
+        activeSlotRef.current = standbySlot;
+        if (newEl) {
+          newEl.volume = settings.muted ? 0 : settings.volume;
+          newEl.muted = settings.muted;
+          newEl.currentTime = pendingResumeTimeRef.current ?? 0;
+          pendingResumeTimeRef.current = null;
+          if (Number.isFinite(newEl.duration) && newEl.duration > 0) {
+            setDurationSec(newEl.duration);
+          }
+          if (pendingAutoPlayRef.current) {
+            pendingAutoPlayRef.current = false;
+            void newEl.play().catch(() => {
+              showToast(diagnoseAudioMediaError(newEl.error, track.fileName, track.codecHint));
+            });
+          }
+        }
+        return;
+      }
+
+      // Already loaded in active slot
+      if (slotTrackIdRef.current[curSlot] === track.id && slotSrcRef.current[curSlot] === url) {
+        if (pendingAutoPlayRef.current) {
+          const el = curSlot === 0 ? slotARef.current : slotBRef.current;
+          if (el) {
+            pendingAutoPlayRef.current = false;
+            void el.play().catch(() => {
+              showToast(diagnoseAudioMediaError(el.error, track.fileName, track.codecHint));
+            });
+          }
+        }
+        return;
+      }
+
+      slotTrackIdRef.current[curSlot] = track.id;
+      slotSrcRef.current[curSlot] = url;
+      setAudioSrc(url);
+
+      const el = curSlot === 0 ? slotARef.current : slotBRef.current;
+      if (el) {
+        el.src = url;
+        el.load();
+        if (pendingAutoPlayRef.current) {
+          void el.play().catch(() => {
+            // Will retry on canPlay
+          });
+        }
+      }
+    };
+
+    void resolveWeb();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAudioSourceKey, resolveDirectTrackUrl, settings.mediaSource, settings.muted, settings.volume, showToast, useNativeAudio]);
+
+  // Silently preload the next track into the standby <audio> element so Next / auto-advance is instant
+  useEffect(() => {
+    if (useNativeAudio || settings.mediaSource === 'external-android' || !activeTrack) return;
+    const pool = queueTracks.length > 0 ? queueTracks : tracks;
+    if (pool.length <= 1) {
+      setPreloadSrc(null);
+      return;
     }
-  }, [audioSrc, showToast, useNativeAudio]);
+    const idx = pool.findIndex((t) => t.id === activeTrack.id);
+    if (idx < 0) return;
+    const nextTrack = pool[(idx + 1) % pool.length];
+    if (!nextTrack || nextTrack.id === activeTrack.id) return;
+
+    let cancelled = false;
+    void resolveDirectTrackUrl(nextTrack).then((url) => {
+      if (cancelled || !url) return;
+      const standbySlot: 0 | 1 = activeSlotRef.current === 0 ? 1 : 0;
+      if (slotTrackIdRef.current[standbySlot] === nextTrack.id && slotSrcRef.current[standbySlot] === url) {
+        return;
+      }
+      slotTrackIdRef.current[standbySlot] = nextTrack.id;
+      slotSrcRef.current[standbySlot] = url;
+      setPreloadSrc(url);
+      const standbyEl = standbySlot === 0 ? slotARef.current : slotBRef.current;
+      if (standbyEl) {
+        standbyEl.src = url;
+        standbyEl.load();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSlot, activeTrack, queueTracks, resolveDirectTrackUrl, settings.mediaSource, tracks, useNativeAudio]);
 
   const activeCoverSourceKey = activeTrack
     ? `${activeTrack.id}|${activeTrack.artBlobId ?? ''}|${activeTrack.artUrl ?? ''}`
@@ -518,8 +668,14 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
   }, [activeCoverSourceKey, settings.onlineEnabled]);
 
   useEffect(() => {
+    const audioUrls = sessionAudioUrlsRef.current;
     return () => {
-      if (activeAudioUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(activeAudioUrlRef.current);
+      slotARef.current?.pause();
+      slotBRef.current?.pause();
+      audioUrls.forEach((url) => {
+        if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+      });
+      audioUrls.clear();
       if (activeCoverUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(activeCoverUrlRef.current);
       if (useNativeAudio) {
         void nativeAudioRelease().catch(() => {});
@@ -622,14 +778,15 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
           const nextPos = durationSec > 0 ? Math.min(durationSec, snap.posSec + elapsed) : snap.posSec + elapsed;
           setCurrentTimeSec(nextPos);
         }
-      } else if (audioRef.current) {
-        setCurrentTimeSec(audioRef.current.currentTime);
+      } else {
+        const el = getActiveAudioEl();
+        if (el) setCurrentTimeSec(el.currentTime);
       }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [durationSec, isExternalMode, isPlaying, useNativeAudio]);
+  }, [durationSec, getActiveAudioEl, isExternalMode, isPlaying, useNativeAudio]);
 
   const handlePlay = useCallback(async () => {
     if (isExternalMode) {
@@ -654,12 +811,12 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
       }
       return;
     }
-    const el = audioRef.current;
-    if (!el || !audioSrc) {
+    const el = getActiveAudioEl();
+    if (!el || !el.src) {
       if (!activeTrack) setOpenDrawer('playlist');
       else {
         pendingAutoPlayRef.current = true;
-        showToast('Loading track or open Playlist to re-add local files.');
+        showToast('Pick the file/folder again from Playlist (direct storage mode).');
       }
       return;
     }
@@ -668,7 +825,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     } catch {
       showToast(diagnoseAudioMediaError(el.error, activeTrack?.fileName, activeTrack?.codecHint));
     }
-  }, [activeTrack, audioSrc, extBridge, isExternalMode, showToast, useNativeAudio]);
+  }, [activeTrack, extBridge, getActiveAudioEl, isExternalMode, showToast, useNativeAudio]);
 
   const handlePause = useCallback(async () => {
     pendingAutoPlayRef.current = false;
@@ -680,8 +837,8 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
       await nativeAudioPause().catch(() => {});
       return;
     }
-    audioRef.current?.pause();
-  }, [extBridge, isExternalMode, useNativeAudio]);
+    getActiveAudioEl()?.pause();
+  }, [extBridge, getActiveAudioEl, isExternalMode, useNativeAudio]);
 
   const handleTogglePlay = useCallback(() => {
     if (displayedPlaying) void handlePause();
@@ -704,14 +861,26 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
       void nativeAudioSeekTo(clamped).catch(() => {});
       return;
     }
-    const el = audioRef.current;
+    const el = getActiveAudioEl();
     if (el && Number.isFinite(clamped)) el.currentTime = clamped;
-  }, [durationSec, extBridge, isExternalMode, isPlaying, useNativeAudio]);
+  }, [durationSec, extBridge, getActiveAudioEl, isExternalMode, isPlaying, useNativeAudio]);
 
   const handleStepTrack = useCallback((delta: -1 | 1) => {
     if (isExternalMode) {
       if (delta > 0) void extBridge?.next();
       else void extBridge?.previous();
+      return;
+    }
+    if (useNativeAudio && nativeQueueIdsRef.current.length > 0) {
+      pendingResumeTimeRef.current = 0;
+      pendingAutoPlayRef.current = true;
+      setCurrentTimeSec(0);
+      nativeLastSyncRef.current = { posSec: 0, timestampMs: Date.now(), isPlaying: true };
+      if (delta > 0) {
+        void nativeAudioNext().catch(() => {});
+      } else {
+        void nativeAudioPrevious().catch(() => {});
+      }
       return;
     }
     const pool = queueTracks.length > 0 ? queueTracks : tracks;
@@ -723,23 +892,46 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     pendingAutoPlayRef.current = true;
     setCurrentTimeSec(0);
     if (nextTrack.id === activeTrack?.id) {
-      if (useNativeAudio) {
-        nativeLastSyncRef.current = { posSec: 0, timestampMs: Date.now(), isPlaying: true };
-        void nativeAudioSeekTo(0).then(() => nativeAudioPlay()).catch(() => {});
-        return;
-      }
-      const el = audioRef.current;
+      const el = getActiveAudioEl();
       if (el) {
         el.currentTime = 0;
         void el.play().catch(() => undefined);
       }
-    } else {
-      setDurationSec(0);
-      setActiveTrackId(nextTrack.id);
+      return;
     }
-  }, [activeTrack?.id, extBridge, isExternalMode, queueTracks, tracks, useNativeAudio]);
 
-  // Subscribe to native Android Media3 ExoPlayer events
+    // Immediate zero-delay slot swap on Web when standby slot already preloaded nextTrack
+    const standbySlot: 0 | 1 = activeSlotRef.current === 0 ? 1 : 0;
+    if (!useNativeAudio && slotTrackIdRef.current[standbySlot] === nextTrack.id) {
+      const oldEl = getActiveAudioEl();
+      const newEl = getStandbyAudioEl();
+      oldEl?.pause();
+      if (oldEl) oldEl.currentTime = 0;
+      activeSlotRef.current = standbySlot;
+      setActiveSlot(standbySlot);
+      if (newEl) {
+        newEl.currentTime = 0;
+        newEl.volume = settings.muted ? 0 : settings.volume;
+        newEl.muted = settings.muted;
+        if (Number.isFinite(newEl.duration) && newEl.duration > 0) {
+          setDurationSec(newEl.duration);
+        } else {
+          setDurationSec(nextTrack.durationSec ?? 0);
+        }
+        pendingAutoPlayRef.current = false;
+        void newEl.play().catch(() => {
+          showToast(diagnoseAudioMediaError(newEl.error, nextTrack.fileName, nextTrack.codecHint));
+        });
+      }
+      setActiveTrackId(nextTrack.id);
+      return;
+    }
+
+    setDurationSec(nextTrack.durationSec ?? 0);
+    setActiveTrackId(nextTrack.id);
+  }, [activeTrack?.id, extBridge, getActiveAudioEl, getStandbyAudioEl, isExternalMode, queueTracks, settings.muted, settings.volume, showToast, tracks, useNativeAudio]);
+
+  // Subscribe to native Android Media3 ExoPlayer events (including instant trackChanged from queue)
   const handleStepTrackRef = useRef(handleStepTrack);
   handleStepTrackRef.current = handleStepTrack;
   useEffect(() => {
@@ -749,10 +941,27 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         setIsPlaying(st.isPlaying);
         setCurrentTimeSec(st.positionSec);
         if (st.durationSec > 0) setDurationSec(st.durationSec);
+        if (st.trackId && st.trackId !== nativeLoadedTrackIdRef.current) {
+          nativeLoadedTrackIdRef.current = st.trackId;
+          setActiveTrackId(st.trackId);
+        }
         nativeLastSyncRef.current = {
           posSec: st.positionSec,
           timestampMs: Date.now(),
           isPlaying: st.isPlaying,
+        };
+      },
+      onTrackChanged: (ev) => {
+        if (ev.trackId) {
+          nativeLoadedTrackIdRef.current = ev.trackId;
+          setActiveTrackId(ev.trackId);
+        }
+        setCurrentTimeSec(ev.positionSec ?? 0);
+        if (ev.durationSec > 0) setDurationSec(ev.durationSec);
+        nativeLastSyncRef.current = {
+          posSec: ev.positionSec ?? 0,
+          timestampMs: Date.now(),
+          isPlaying: ev.isPlaying,
         };
       },
       onEnded: () => {
@@ -773,7 +982,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         ? new MediaMetadata({
             title: activeTrack.title,
             artist: activeTrack.artist,
-            album: activeTrack.album || activeTrack.folder || 'NOTESxFAST',
+            album: activeTrack.album || activeTrack.folder || 'TUKRO',
             artwork: coverUrl ? [{ src: coverUrl, sizes: '256x256' }] : [],
           })
         : null;
@@ -949,9 +1158,88 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     });
   };
 
+  const handleScanDeviceMusic = useCallback(async () => {
+    if (!useNativeAudio) return;
+    setIsScanningDevice(true);
+    setAudioPermissionDenied(false);
+    try {
+      const granted = await nativeRequestAudioPermission();
+      if (!granted) {
+        setAudioPermissionDenied(true);
+        showToast('Storage permission denied. Allow audio access to play directly from phone storage.');
+        return;
+      }
+      const deviceTracks = await nativeScanDeviceMusic();
+      if (deviceTracks.length === 0) {
+        showToast('No audio files found on device storage.');
+        return;
+      }
+
+      setTracks((prev) => {
+        const existingById = new Map(prev.map((t) => [t.id, t]));
+        const nextTracks: MusicTrack[] = [...prev];
+        let addedCount = 0;
+        for (const dt of deviceTracks) {
+          const prevTrack = existingById.get(dt.id);
+          if (prevTrack) {
+            const idx = nextTracks.findIndex((x) => x.id === dt.id);
+            if (idx >= 0) {
+              nextTracks[idx] = {
+                ...prevTrack,
+                contentUri: dt.contentUri,
+                mediaStoreId: dt.mediaStoreId,
+                relativePath: dt.relativePath,
+                folder: dt.folder || prevTrack.folder,
+                artUrl: dt.artUrl || prevTrack.artUrl,
+                durationSec: dt.durationSec || prevTrack.durationSec,
+              };
+            }
+            continue;
+          }
+          addedCount += 1;
+          nextTracks.push({
+            id: dt.id,
+            title: dt.title,
+            artist: dt.artist,
+            album: dt.album || undefined,
+            folder: dt.folder || 'Music',
+            fileName: dt.fileName,
+            mimeType: dt.mimeType,
+            durationSec: dt.durationSec > 0 ? dt.durationSec : undefined,
+            sourceType: 'local',
+            contentUri: dt.contentUri,
+            mediaStoreId: dt.mediaStoreId,
+            relativePath: dt.relativePath,
+            artUrl: dt.artUrl || undefined,
+            addedAt: Date.now(),
+          });
+        }
+        showToast(
+          addedCount > 0
+            ? `Linked ${addedCount} song${addedCount === 1 ? '' : 's'} directly from storage (0 MB cached).`
+            : `Library synced (${deviceTracks.length} songs ready).`,
+        );
+        return nextTracks;
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('PERMISSION_DENIED')) {
+        setAudioPermissionDenied(true);
+        showToast('Storage permission required to scan device music.');
+      } else {
+        showToast('Could not scan device music.');
+      }
+    } finally {
+      setIsScanningDevice(false);
+    }
+  }, [showToast, useNativeAudio]);
+
   const handleRemoveTrack = async (trackId: string) => {
     const target = tracks.find((t) => t.id === trackId);
     sessionAudioFilesRef.current.delete(trackId);
+    const oldUrl = sessionAudioUrlsRef.current.get(trackId);
+    if (oldUrl?.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
+    sessionAudioUrlsRef.current.delete(trackId);
     sessionCoverFilesRef.current.delete(trackId);
     if (target?.audioBlobId) await deleteMusicMediaBlob(target.audioBlobId).catch(() => undefined);
     if (target?.artBlobId) await deleteMusicMediaBlob(target.artBlobId).catch(() => undefined);
@@ -962,6 +1250,9 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     const targets = tracks.filter((t) => t.folder === folder);
     for (const target of targets) {
       sessionAudioFilesRef.current.delete(target.id);
+      const oldUrl = sessionAudioUrlsRef.current.get(target.id);
+      if (oldUrl?.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
+      sessionAudioUrlsRef.current.delete(target.id);
       sessionCoverFilesRef.current.delete(target.id);
       if (target.audioBlobId) await deleteMusicMediaBlob(target.audioBlobId).catch(() => undefined);
       if (target.artBlobId) await deleteMusicMediaBlob(target.artBlobId).catch(() => undefined);
@@ -984,13 +1275,13 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         void nativeAudioSeekTo(0).then(() => nativeAudioPlay()).catch(() => {});
         return;
       }
-      const el = audioRef.current;
+      const el = getActiveAudioEl();
       if (el) {
         el.currentTime = 0;
         void el.play().catch(() => undefined);
       }
     } else {
-      setDurationSec(0);
+      setDurationSec(first.durationSec ?? 0);
       setActiveTrackId(first.id);
     }
   };
@@ -1157,61 +1448,83 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
     return { bg: '#1c1e23', text: '#eceae4', accent: '#7aa2f7', progress: '#7aa2f7', border: '#2e323c', muted: '#a09c93' };
   }, [settings.customColors, settings.theme]);
 
-  const hiddenAudioElement = (
-    <audio
-      ref={audioRef}
-      src={audioSrc ?? undefined}
-      preload="auto"
-      playsInline
-      onPlay={() => setIsPlaying(true)}
-      onPause={() => setIsPlaying(false)}
-      onEnded={() => handleStepTrack(1)}
-      onCanPlay={(e) => {
-        if (pendingAutoPlayRef.current) {
-          pendingAutoPlayRef.current = false;
-          void e.currentTarget.play().catch(() => {
-            showToast(
-              diagnoseAudioMediaError(
-                e.currentTarget.error,
-                activeTrackRef.current?.fileName,
-                activeTrackRef.current?.codecHint,
-              ),
-            );
-          });
-        }
-      }}
-      onError={(e) => {
-        pendingAutoPlayRef.current = false;
-        if (audioSrc) {
-          showToast(
-            diagnoseAudioMediaError(
-              e.currentTarget.error,
-              activeTrackRef.current?.fileName,
-              activeTrackRef.current?.codecHint,
-            ),
-          );
-        }
-      }}
-      onTimeUpdate={(e) => setCurrentTimeSec(e.currentTarget.currentTime)}
-      onLoadedMetadata={(e) => {
-        const dur = e.currentTarget.duration;
-        if (Number.isFinite(dur)) {
-          setDurationSec(dur);
-          const cur = activeTrackRef.current;
-          if (cur && (!cur.durationSec || Math.abs(cur.durationSec - dur) > 1)) {
-            setTracks((prev) => prev.map((t) => (t.id === cur.id ? { ...t, durationSec: dur } : t)));
+  const renderAudioSlot = (slot: 0 | 1, refObj: React.RefObject<HTMLAudioElement | null>) => {
+    const isActive = activeSlot === slot;
+    return (
+      <audio
+        key={slot}
+        ref={refObj}
+        preload="auto"
+        playsInline
+        onPlay={() => {
+          if (activeSlotRef.current === slot) setIsPlaying(true);
+        }}
+        onPause={() => {
+          if (activeSlotRef.current === slot) setIsPlaying(false);
+        }}
+        onEnded={() => {
+          if (activeSlotRef.current === slot) handleStepTrack(1);
+        }}
+        onCanPlay={(e) => {
+          if (activeSlotRef.current === slot && pendingAutoPlayRef.current) {
+            pendingAutoPlayRef.current = false;
+            void e.currentTarget.play().catch(() => {
+              showToast(
+                diagnoseAudioMediaError(
+                  e.currentTarget.error,
+                  activeTrackRef.current?.fileName,
+                  activeTrackRef.current?.codecHint,
+                ),
+              );
+            });
           }
-        }
-        if (pendingResumeTimeRef.current && pendingResumeTimeRef.current > 0) {
-          e.currentTarget.currentTime = Math.min(
-            dur || pendingResumeTimeRef.current,
-            pendingResumeTimeRef.current,
-          );
-          pendingResumeTimeRef.current = null;
-        }
-      }}
-      className="hidden"
-    />
+        }}
+        onError={(e) => {
+          if (activeSlotRef.current === slot) {
+            pendingAutoPlayRef.current = false;
+            if (isActive && audioSrc) {
+              showToast(
+                diagnoseAudioMediaError(
+                  e.currentTarget.error,
+                  activeTrackRef.current?.fileName,
+                  activeTrackRef.current?.codecHint,
+                ),
+              );
+            }
+          }
+        }}
+        onTimeUpdate={(e) => {
+          if (activeSlotRef.current === slot) setCurrentTimeSec(e.currentTarget.currentTime);
+        }}
+        onLoadedMetadata={(e) => {
+          if (activeSlotRef.current !== slot) return;
+          const dur = e.currentTarget.duration;
+          if (Number.isFinite(dur)) {
+            setDurationSec(dur);
+            const cur = activeTrackRef.current;
+            if (cur && (!cur.durationSec || Math.abs(cur.durationSec - dur) > 1)) {
+              setTracks((prev) => prev.map((t) => (t.id === cur.id ? { ...t, durationSec: dur } : t)));
+            }
+          }
+          if (pendingResumeTimeRef.current && pendingResumeTimeRef.current > 0) {
+            e.currentTarget.currentTime = Math.min(
+              dur || pendingResumeTimeRef.current,
+              pendingResumeTimeRef.current,
+            );
+            pendingResumeTimeRef.current = null;
+          }
+        }}
+        data-preload-ready={Boolean(!isActive && preloadSrc)}
+        className="hidden"
+      />
+    );
+  };
+
+  const hiddenAudioElement = (
+    <>
+      {renderAudioSlot(0, slotARef)}
+      {renderAudioSlot(1, slotBRef)}
+    </>
   );
 
   if (!isVisible) {
@@ -1388,7 +1701,7 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         ref={barRef}
         role="region"
         aria-label="Music and Lyrics player"
-        className="fixed inset-x-2 z-40 mx-auto max-w-2xl overflow-hidden border shadow-xl sm:inset-x-4"
+        className="tk-music-pill fixed inset-x-2 z-40 mx-auto max-w-2xl overflow-hidden border shadow-xl sm:inset-x-4"
         style={{
           bottom: bottomStyle,
           borderRadius: `${settings.cornerRadius}px`,
@@ -1401,64 +1714,72 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = ({
         }}
       >
         {/* Collapsible Drawers Above Controls */}
-        {openDrawer === 'lyrics' && (
-          <MusicLyricsPanel
-            track={activeTrack}
-            currentTimeSec={currentTimeSec}
-            settings={settings}
-            palette={palette}
-            onSeek={handleSeek}
-            onSaveLyrics={handleSaveLyrics}
-            onClose={() => setOpenDrawer('none')}
-          />
-        )}
-        {openDrawer === 'playlist' && (
-          <MusicPlaylistDrawer
-            tracks={tracks}
-            activeTrackId={activeTrack?.id ?? null}
-            activeFolder={activeFolder}
-            settings={settings}
-            palette={palette}
-            onSelectFolder={setActiveFolder}
-            onPlayFolder={handlePlayFolder}
-            onRemoveFolder={(f) => void handleRemoveFolder(f)}
-            onSelectTrack={(id) => {
-              pendingResumeTimeRef.current = 0;
-              pendingAutoPlayRef.current = true;
-              setCurrentTimeSec(0);
-              if (id === activeTrack?.id) {
-                handleSeek(0);
-                void handlePlay();
-              } else {
-                setDurationSec(0);
-                setActiveTrackId(id);
-              }
-            }}
-            onAddImportedFiles={(entries, autoSelectFolder) =>
-              void handleAddImportedFiles(entries, autoSelectFolder)
-            }
-            onAttachCoverArt={(id, file) => void handleAttachCoverArt(id, file)}
-            onAddStreamUrl={handleAddStreamUrl}
-            onMoveTrack={handleMoveTrack}
-            onRemoveTrack={(id) => void handleRemoveTrack(id)}
-            onClose={() => setOpenDrawer('none')}
-          />
-        )}
-        {openDrawer === 'settings' && (
-          <MusicSettingsPanel
-            settings={settings}
-            palette={palette}
-            onUpdate={updateSettings}
-            onReset={() =>
-              updateSettings({
-                ...DEFAULT_MUSIC_SETTINGS,
-                buttonOrder: [...DEFAULT_MUSIC_SETTINGS.buttonOrder],
-                customPresets: settings.customPresets,
-              })
-            }
-            onClearCachedAudio={() => void handleClearCachedAudio()}
-            onClose={() => setOpenDrawer('none')}
-          />
+        {openDrawer !== 'none' && (
+          <div key={openDrawer} className="tk-music-drawer-enter">
+            {openDrawer === 'lyrics' && (
+              <MusicLyricsPanel
+                track={activeTrack}
+                currentTimeSec={currentTimeSec}
+                settings={settings}
+                palette={palette}
+                onSeek={handleSeek}
+                onSaveLyrics={handleSaveLyrics}
+                onClose={() => setOpenDrawer('none')}
+              />
+            )}
+            {openDrawer === 'playlist' && (
+              <MusicPlaylistDrawer
+                tracks={tracks}
+                activeTrackId={activeTrack?.id ?? null}
+                activeFolder={activeFolder}
+                settings={settings}
+                palette={palette}
+                onSelectFolder={setActiveFolder}
+                onPlayFolder={handlePlayFolder}
+                onRemoveFolder={(f) => void handleRemoveFolder(f)}
+                onSelectTrack={(id) => {
+                  pendingResumeTimeRef.current = 0;
+                  pendingAutoPlayRef.current = true;
+                  setCurrentTimeSec(0);
+                  if (id === activeTrack?.id) {
+                    handleSeek(0);
+                    void handlePlay();
+                  } else {
+                    setDurationSec(0);
+                    setActiveTrackId(id);
+                  }
+                }}
+                onAddImportedFiles={(entries, autoSelectFolder) =>
+                  void handleAddImportedFiles(entries, autoSelectFolder)
+                }
+                onScanDeviceMusic={() => void handleScanDeviceMusic()}
+                isScanningDevice={isScanningDevice}
+                permissionDenied={audioPermissionDenied}
+                onOpenAppSettings={() => void nativeOpenAppSettings()}
+                onAttachCoverArt={(id, file) => void handleAttachCoverArt(id, file)}
+                onAddStreamUrl={handleAddStreamUrl}
+                onMoveTrack={handleMoveTrack}
+                onRemoveTrack={(id) => void handleRemoveTrack(id)}
+                onClose={() => setOpenDrawer('none')}
+              />
+            )}
+            {openDrawer === 'settings' && (
+              <MusicSettingsPanel
+                settings={settings}
+                palette={palette}
+                onUpdate={updateSettings}
+                onReset={() =>
+                  updateSettings({
+                    ...DEFAULT_MUSIC_SETTINGS,
+                    buttonOrder: [...DEFAULT_MUSIC_SETTINGS.buttonOrder],
+                    customPresets: settings.customPresets,
+                  })
+                }
+                onClearCachedAudio={() => void handleClearCachedAudio()}
+                onClose={() => setOpenDrawer('none')}
+              />
+            )}
+          </div>
         )}
 
         {toastMsg && (

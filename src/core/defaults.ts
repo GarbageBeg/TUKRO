@@ -6,6 +6,8 @@ import type {
 } from '../types/document';
 import type {
   AppSettings,
+  MorphingConfig,
+  OpeningAnimationConfig,
   PosterTemplate,
   QuoteItem,
   ReadingGesturesConfig,
@@ -13,6 +15,20 @@ import type {
   ThemeDefinition,
 } from '../types/settings';
 import { DEFAULT_WALLPAPER_EFFECTS } from './wallpaperEffects';
+
+export const DEFAULT_MORPHING_CONFIG: MorphingConfig = {
+  cardMorph: 'fluid',
+  toolbarMorph: 'fluid',
+  musicDrawerMorph: 'spring-expand',
+  cornerMorph: true,
+};
+
+export const DEFAULT_OPENING_ANIMATION: OpeningAnimationConfig = {
+  style: 'morph-icon',
+  frequency: 'per-session',
+  speedMultiplier: 1,
+  showWordmark: true,
+};
 
 export const DEFAULT_THEMES: ThemeDefinition[] = [
   {
@@ -372,7 +388,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   titleBar: {
     visible: true,
-    text: 'NOTESxFAST',
+    text: 'TUKRO',
     font: 'editorial-serif',
     color: '',
     align: 'left',
@@ -439,14 +455,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
     frequency: 'daily',
   },
   animation: {
-    speed: 'slow',
-    easing: 'ease-out',
+    speed: 'normal',
+    easing: 'gentle-spring',
+    speedMultiplier: 1,
     respectReducedMotion: true,
     style: 'blur-in',
     intensity: 1,
     staggerCards: true,
     interactiveMotion: true,
   },
+  morphing: DEFAULT_MORPHING_CONFIG,
+  openingAnimation: DEFAULT_OPENING_ANIMATION,
+  settingsLayout: 'hub',
   scrollAnimation: DEFAULT_SCROLL_ANIMATION,
   readingGestures: DEFAULT_READING_GESTURES,
   editorFont: 'system-sans',
@@ -623,7 +643,7 @@ export function createStarterNotes(now = Date.now()): NoteDocument[] {
     createFeatureShowcaseNote(now),
     {
       id: 'welcome-note',
-      title: 'Welcome to NOTESxFAST',
+      title: 'Welcome to TUKRO',
       createdAt: now,
       updatedAt: now,
       tags: ['guide', 'welcome'],
@@ -633,7 +653,7 @@ export function createStarterNotes(now = Date.now()): NoteDocument[] {
           id: 'welcome-text-1',
           type: 'text',
           spans: [
-            { text: '## Everything stays privately on your device\n\nNOTESxFAST runs **100% offline** in IndexedDB—zero network calls, zero accounts. Try switching between **Reading** and **Edit** mode at the top, or tap these interactive tasks right in Reading mode:\n\n- [x] Offline storage and instant startup\n- [ ] Try swiping this card left or right on Home\n- [ ] Pick a custom wallpaper, surface style, and blur in Settings\n\n> You can also type ' },
+            { text: '## Everything stays privately on your device\n\nTUKRO runs **100% offline** in IndexedDB—zero network calls, zero accounts. Try switching between **Reading** and **Edit** mode at the top, or tap these interactive tasks right in Reading mode:\n\n- [x] Offline storage and instant startup\n- [ ] Explore the new Animation Studio & opening animations in Settings\n- [ ] Switch Settings between Category Hub, Grouped List, and Tabs\n\n> You can also type ' },
             { text: 'colored text', color: '#2c4a3e' },
             { text: ' or ' },
             { text: 'hex colors', color: '#a34a28' },

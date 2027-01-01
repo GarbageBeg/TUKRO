@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.notesxfast.app',
-  appName: 'NOTESxFAST',
+  appName: 'TUKRO',
   webDir: 'dist',
   backgroundColor: '#131417',
   android: {

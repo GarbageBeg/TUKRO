@@ -1,6 +1,6 @@
 {
-  "name": "NOTESxFAST",
-  "description": "Fully offline, local-first block notes PWA with themes, custom fonts, posters, daily logs, quotes, data-only addons, and zip backup.",
+  "name": "TUKRO",
+  "description": "Offline-first notes and local music workspace with Mochy-inspired motion studio, customizable themes, posters, daily logs, and zip backup.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

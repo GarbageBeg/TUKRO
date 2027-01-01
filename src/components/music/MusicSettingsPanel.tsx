@@ -885,7 +885,7 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
               <p>
                 {bridgeReady
                   ? notifAccessGranted === false
-                    ? 'Android External Media plugin is active. Grant Notification Access so NOTESxFAST can read and control Spotify, YouTube, or other music apps.'
+                    ? 'Android External Media plugin is active. Grant Notification Access so TUKRO can read and control Spotify, YouTube, or other music apps.'
                     : 'Native Android Media Bridge is active. Background app controls are ready.'
                   : 'Standard web browsers block controlling other apps’ music (OS sandbox). Install the native Android APK build to control Spotify, YouTube, or other apps directly.'}
               </p>
@@ -917,7 +917,7 @@ export const MusicSettingsPanel: React.FC<MusicSettingsPanelProps> = ({
                 onChange={(e) => onUpdate({ persistLocalAudio: e.target.checked })}
                 className="accent-[var(--nx-accent)] cursor-pointer"
               />
-              <span>Save local audio files offline</span>
+              <span>Copy browser files into app cache (off = direct storage)</span>
             </label>
             <button
               type="button"

@@ -19,7 +19,6 @@ import {
   Pin,
   PinOff,
   Quote,
-  RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -29,18 +28,13 @@ import {
   Upload,
   Wrench,
   X,
-  Zap,
 } from 'lucide-react';
 import type {
   AddonRecord,
-  AnimationEasing,
-  AnimationPresetStyle,
-  AnimationSpeed,
   AppSettings,
   BlurCustomOptions,
   CustomFontRecord,
   ExtensionPermission,
-  HapticStrength,
   HomeToolbarPosition,
   HomeViewMode,
   NoteOpenMode,
@@ -48,6 +42,7 @@ import type {
   ReadingGestureActionId,
   ReadingGesturesConfig,
   ScrollAnimationConfig,
+  SettingsLayoutMode,
   SurfaceStyleId,
   SwipeActionId,
   ThemeDefinition,
@@ -57,17 +52,16 @@ import type {
   WallpaperEffectsConfig,
 } from '../types/settings';
 import {
-  ANIMATION_DURATION_MS,
   READING_GESTURE_ACTION_META,
-  SCROLL_ANIMATION_META,
   SYSTEM_FONTS,
 } from '../core/constants';
+import { useBackHandler } from '../core/backStack';
 import { DEFAULT_READER_TYPOGRAPHY, DEFAULT_READING_GESTURES, DEFAULT_SCROLL_ANIMATION } from '../core/defaults';
 import type { ReaderTypographyConfig } from '../types/document';
 import { createId } from '../core/dates';
 import { db, registerCustomFont } from '../core/db';
 import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
-import { configureHaptics, triggerHaptic } from '../core/haptics';
+import { triggerHaptic } from '../core/haptics';
 import {
   blurOptionsFromPreset,
   SURFACE_STYLES,
@@ -79,6 +73,7 @@ import {
   WALLPAPER_ANIMATION_OPTIONS,
 } from '../core/wallpaperEffects';
 import { AddonsPanel } from './AddonsPanel';
+import { AnimationStudio } from './AnimationStudio';
 import { BackupPanel } from './BackupPanel';
 import { PWAInstallCard } from './PWAInstallButton';
 import { QuoteManager } from './QuoteManager';
@@ -112,19 +107,49 @@ type SettingsSection =
   | 'extensions'
   | 'data';
 
-const SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'appearance', label: 'Appearance', icon: Palette },
-  { id: 'home', label: 'Home screen', icon: Home },
-  { id: 'editor', label: 'Editor', icon: FilePenLine },
-  { id: 'reading', label: 'Reading mode', icon: BookOpen },
-  { id: 'music', label: 'Music', icon: Music },
-  { id: 'daily', label: 'Daily notes', icon: CalendarDays },
-  { id: 'toolbar', label: 'Toolbar', icon: Wrench },
-  { id: 'quotes', label: 'Quotes', icon: Quote },
-  { id: 'animations', label: 'Animations', icon: Sparkles },
-  { id: 'fonts', label: 'Fonts', icon: Type },
-  { id: 'extensions', label: 'Extensions', icon: Blocks },
-  { id: 'data', label: 'Data', icon: Database },
+interface SettingsSectionMeta {
+  id: SettingsSection;
+  label: string;
+  desc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const SECTIONS: SettingsSectionMeta[] = [
+  { id: 'appearance', label: 'Appearance', desc: 'Themes, wallpapers, surface styles & blur', icon: Palette },
+  { id: 'fonts', label: 'Fonts', desc: 'Import local .ttf & .woff2 offline fonts', icon: Type },
+  { id: 'quotes', label: 'Quotes', desc: 'Daily inspiration & custom quote deck', icon: Quote },
+  { id: 'home', label: 'Home screen', desc: 'Cards, list, gallery, title bar & swipes', icon: Home },
+  { id: 'editor', label: 'Editor', desc: 'Writing font, size & keyboard behavior', icon: FilePenLine },
+  { id: 'reading', label: 'Reading mode', desc: 'Gestures, typography & reading progress', icon: BookOpen },
+  { id: 'daily', label: 'Daily notes', desc: 'Daily log boxes vs note-per-day mode', icon: CalendarDays },
+  { id: 'toolbar', label: 'Toolbar', desc: 'Rows, columns, button sizes & icons', icon: Wrench },
+  { id: 'animations', label: 'Animation Studio', desc: 'Opening splash, morphing, speed & springs', icon: Sparkles },
+  { id: 'music', label: 'Music', desc: 'Offline player bar, lyrics & device audio', icon: Music },
+  { id: 'extensions', label: 'Extensions', desc: 'Sandboxed widgets & offline add-on packs', icon: Blocks },
+  { id: 'data', label: 'Privacy & data', desc: 'PIN vault, backups & app installation', icon: Database },
+];
+
+const SETTINGS_GROUPS: { title: string; subtitle: string; items: SettingsSection[] }[] = [
+  {
+    title: 'Personalize',
+    subtitle: 'Look, typography & atmosphere',
+    items: ['appearance', 'fonts', 'quotes'],
+  },
+  {
+    title: 'Workspace',
+    subtitle: 'Home screen, writing & reading flow',
+    items: ['home', 'editor', 'reading', 'daily', 'toolbar'],
+  },
+  {
+    title: 'Media & Motion',
+    subtitle: 'Mochy-style Animation Studio & music',
+    items: ['animations', 'music'],
+  },
+  {
+    title: 'System',
+    subtitle: 'Extensions, PIN vault & offline backup',
+    items: ['extensions', 'data'],
+  },
 ];
 
 interface SearchableSettingItem {
@@ -238,7 +263,7 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
     id: 'backup-install',
     section: 'data',
     title: 'Offline backup & app install',
-    summary: 'Export or restore complete JSON backups and install NOTESxFAST offline.',
+    summary: 'Export or restore complete JSON backups and install TUKRO offline.',
     keywords: 'backup export import restore json data pwa install offline',
   },
 ];
@@ -296,14 +321,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenPinRemove,
   onLockVaultNow,
 }) => {
+  const layoutMode: SettingsLayoutMode = settings.settingsLayout ?? 'hub';
   const [section, setSection] = useState<SettingsSection>(initialSection ?? 'appearance');
+  const [detailOpen, setDetailOpen] = useState<boolean>(Boolean(initialSection));
   const [musicSettings, setMusicSettings] = useState<MusicPlayerSettings>(() => loadMusicSettings());
   const [musicCacheMsg, setMusicCacheMsg] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [stylesExpanded, setStylesExpanded] = useState(false);
   const [pinnedPreview, setPinnedPreview] = useState(true);
   const [stickyHeaderHeight, setStickyHeaderHeight] = useState(112);
-  const [animPreviewKey, setAnimPreviewKey] = useState(0);
   const [fontError, setFontError] = useState('');
   const [fontMessage, setFontMessage] = useState('');
   const [wallError, setWallError] = useState('');
@@ -484,94 +510,160 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const cardBg = 'nx-surface-card rounded-[var(--nx-radius)] p-4';
 
   const isSearching = searchQuery.trim().length > 0;
+  const showingOverview = !isSearching && layoutMode !== 'tabs' && !detailOpen;
+  const activeSectionMeta = SECTIONS.find((s) => s.id === section);
+
+  const handleHeaderBack = () => {
+    if (isSearching) {
+      setSearchQuery('');
+      return;
+    }
+    if (layoutMode !== 'tabs' && detailOpen) {
+      setDetailOpen(false);
+      return;
+    }
+    onBack();
+  };
+
+  useBackHandler(
+    layoutMode !== 'tabs' && detailOpen && !isSearching,
+    () => setDetailOpen(false),
+  );
+
+  const openSection = (id: SettingsSection) => {
+    triggerHaptic('tap');
+    setSection(id);
+    setDetailOpen(true);
+    setSearchQuery('');
+  };
 
   return (
     <div className="nx-view-enter mx-auto w-full max-w-6xl px-4 pb-24 pt-3 sm:px-6 lg:px-8">
-      {/* Sticky Modern Header + Integrated Search */}
+      {/* Sticky Mochy-Style Header + Layout Switcher + Integrated Search */}
       <div
         ref={stickyHeaderRef}
         className="nx-sticky-bar nx-blur-bar -mx-4 border-b border-[var(--nx-border)] px-4 py-2.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={onBack}
-              className="nx-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--nx-radius)] px-2.5 py-2 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap cursor-pointer"
+              onClick={handleHeaderBack}
+              className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] px-2.5 py-2 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] whitespace-nowrap cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Back</span>
+              <span>{layoutMode !== 'tabs' && detailOpen && !isSearching ? 'Settings' : 'Back'}</span>
             </button>
-            <div>
+            <div className="min-w-0">
               <h1
-                className="text-lg font-semibold leading-tight text-[var(--nx-text)]"
+                className="truncate text-lg font-semibold leading-tight text-[var(--nx-text)]"
                 style={{ fontFamily: 'var(--nx-font-display)' }}
               >
-                Settings
+                {layoutMode !== 'tabs' && detailOpen && !isSearching
+                  ? activeSectionMeta?.label ?? 'Settings'
+                  : 'Settings'}
               </h1>
-              <p className="text-[11px] text-[var(--nx-text-muted)]">
-                Changes save automatically offline
+              <p className="truncate text-[11px] text-[var(--nx-text-muted)]">
+                {layoutMode !== 'tabs' && detailOpen && !isSearching
+                  ? activeSectionMeta?.desc ?? 'Saved automatically offline'
+                  : 'Changes save automatically offline'}
               </p>
             </div>
           </div>
 
-          <div className="relative w-full sm:w-72 md:w-80">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--nx-text-muted)]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search settings, toolbar, themes…"
-              aria-label="Search settings"
-              className="w-full min-h-[42px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] pl-9 pr-9 text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)] outline-none focus:border-[var(--nx-accent)]"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear settings search"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {/* Switchable Mochy Settings Layout */}
+            <div
+              role="group"
+              aria-label="Settings layout"
+              className="inline-flex items-center rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-0.5"
+            >
+              {(
+                [
+                  { id: 'hub', label: 'Hub' },
+                  { id: 'list', label: 'List' },
+                  { id: 'tabs', label: 'Tabs' },
+                ] as { id: SettingsLayoutMode; label: string }[]
+              ).map((opt) => {
+                const active = layoutMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      void onUpdateSettings({ settingsLayout: opt.id });
+                    }}
+                    className={`nx-press min-h-[36px] rounded-[calc(var(--nx-radius)-3px)] px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                        : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative flex-1 min-w-[180px] sm:w-64 md:w-72">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--nx-text-muted)]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search settings…"
+                aria-label="Search settings"
+                className="w-full min-h-[42px] rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] pl-9 pr-9 text-xs text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)] outline-none focus:border-[var(--nx-accent)]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear settings search"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Horizontal Tabbed Top Bar */}
-        <nav
-          aria-label="Settings sections"
-          className="nx-scroll-x -mx-4 mt-2.5 flex items-center gap-1 border-t border-[var(--nx-border)]/70 px-4 pt-1.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
-        >
-          {SECTIONS.map(({ id, label, icon: Icon }) => {
-            const active = !isSearching && section === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setSection(id);
-                  setSearchQuery('');
-                }}
-                aria-current={active ? 'page' : undefined}
-                className={`nx-transition inline-flex min-h-[40px] shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'border-[var(--nx-accent)] text-[var(--nx-accent)]'
-                    : 'border-transparent text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Horizontal Tabbed Bar (shown in Tabs layout) */}
+        {layoutMode === 'tabs' && (
+          <nav
+            aria-label="Settings sections"
+            className="nx-scroll-x -mx-4 mt-2.5 flex items-center gap-1 border-t border-[var(--nx-border)]/70 px-4 pt-1.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+          >
+            {SECTIONS.map(({ id, label, icon: Icon }) => {
+              const active = !isSearching && section === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => openSection(id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`nx-transition inline-flex min-h-[40px] shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'border-[var(--nx-accent)] text-[var(--nx-accent)]'
+                      : 'border-transparent text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </div>
 
-      {/* Search Filter Results or Active Tab Body */}
+      {/* Search Results / Mochy Overview (Hub or List) / Active Section Body */}
       {isSearching ? (
         <section className="mt-6 space-y-4" aria-label="Settings search results">
           <div className="flex items-center justify-between gap-2">
@@ -605,11 +697,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => {
-                      setSection(item.section);
-                      setSearchQuery('');
-                    }}
-                    className="nx-press nx-surface-card flex flex-col justify-between rounded-[var(--nx-radius)] p-4 text-left cursor-pointer hover:border-[var(--nx-accent)]"
+                    onClick={() => openSection(item.section)}
+                    className="nx-press nx-morph-card nx-surface-card flex flex-col justify-between rounded-[var(--nx-radius)] p-4 text-left cursor-pointer hover:border-[var(--nx-accent)]"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--nx-accent)]">
@@ -632,6 +721,89 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
         </section>
+      ) : showingOverview ? (
+        <main className="mt-6 space-y-8" aria-label="Settings categories">
+          {layoutMode === 'hub' ? (
+            SETTINGS_GROUPS.map((group) => (
+              <section key={group.title} className="space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2
+                    className="text-base font-semibold text-[var(--nx-text)]"
+                    style={{ fontFamily: 'var(--nx-font-display)' }}
+                  >
+                    {group.title}
+                  </h2>
+                  <span className="text-xs text-[var(--nx-text-muted)]">{group.subtitle}</span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {group.items.map((itemId) => {
+                    const meta = SECTIONS.find((s) => s.id === itemId);
+                    if (!meta) return null;
+                    const Icon = meta.icon;
+                    return (
+                      <button
+                        key={meta.id}
+                        type="button"
+                        onClick={() => openSection(meta.id)}
+                        className="nx-surface-card nx-morph-card nx-press group flex min-h-[76px] w-full items-center gap-3.5 rounded-[var(--nx-radius)] p-4 text-left hover:border-[var(--nx-accent)] cursor-pointer"
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-2px)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                          <Icon className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-[var(--nx-text)] truncate">
+                            {meta.label}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[var(--nx-text-muted)] line-clamp-1">
+                            {meta.desc}
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))
+          ) : (
+            SETTINGS_GROUPS.map((group) => (
+              <section key={group.title} className="space-y-2">
+                <div className="px-1">
+                  <h2 className="text-sm font-semibold text-[var(--nx-text)]">{group.title}</h2>
+                  <p className="text-xs text-[var(--nx-text-muted)]">{group.subtitle}</p>
+                </div>
+                <div className="nx-surface-card overflow-hidden rounded-[var(--nx-radius)] divide-y divide-[var(--nx-border)]">
+                  {group.items.map((itemId) => {
+                    const meta = SECTIONS.find((s) => s.id === itemId);
+                    if (!meta) return null;
+                    const Icon = meta.icon;
+                    return (
+                      <button
+                        key={meta.id}
+                        type="button"
+                        onClick={() => openSection(meta.id)}
+                        className="nx-press flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-[var(--nx-surface-alt)]/60 cursor-pointer"
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                          <Icon className="h-4 w-4" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-[var(--nx-text)] truncate">
+                            {meta.label}
+                          </div>
+                          <div className="text-xs text-[var(--nx-text-muted)] truncate">
+                            {meta.desc}
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)]" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))
+          )}
+        </main>
       ) : (
         <main className="mt-6 min-w-0 space-y-6">
           {section === 'appearance' && (
@@ -1284,7 +1456,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           App background surface
                         </h3>
                         <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                          Controls the overall background finish of NOTESxFAST.
+                          Controls the overall background finish of TUKRO.
                         </p>
                         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                           {SURFACE_STYLES.map((style) => {
@@ -2491,470 +2663,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {section === 'animations' && (
             <section key="animations" className="nx-tab-enter space-y-5">
               <div>
-                <h2 className="text-base font-semibold text-[var(--nx-text)]">Animations &amp; Motion</h2>
+                <h2 className="text-base font-semibold text-[var(--nx-text)]">Animation Studio</h2>
                 <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                  Applies across page transitions, note cards, popovers, accordions, and buttons.
+                  Customize opening animations, global speed multiplier, spring curves, card and toolbar morphing, and the music pill-to-drawer transition.
                 </p>
               </div>
-
-              <div className={`${cardBg} flex items-center justify-between gap-4`}>
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[var(--nx-text)]">
-                    Performance mode
-                  </div>
-                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                    Flattens card glass blurs, pauses ambient wallpaper animations, and simplifies card reveals for smoother scrolling on any device.
-                  </p>
-                </div>
-                <label className="inline-flex min-h-[44px] shrink-0 items-center gap-2 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.performanceMode)}
-                    onChange={(e) => onUpdateSettings({ performanceMode: e.target.checked })}
-                    className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
-                  />
-                  <span>{settings.performanceMode ? 'On' : 'Off'}</span>
-                </label>
-              </div>
-
-              {/* Scroll Animations Gallery */}
-              {(() => {
-                const sa: ScrollAnimationConfig =
-                  settings.scrollAnimation ?? DEFAULT_SCROLL_ANIMATION;
-                const updateSA = (patch: Partial<ScrollAnimationConfig>) =>
-                  onUpdateSettings({ scrollAnimation: { ...sa, ...patch } });
-
-                return (
-                  <div className={`${cardBg} space-y-4`}>
-                    <div>
-                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">
-                        Scroll animations (Home &amp; notes)
-                      </h3>
-                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                        Choose how cards and note blocks animate smoothly as you scroll.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-                      {SCROLL_ANIMATION_META.map((opt) => {
-                        const active = sa.style === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => {
-                              triggerHaptic('tap');
-                              void updateSA({ style: opt.id });
-                            }}
-                            className={`nx-press min-h-[54px] rounded-[var(--nx-radius)] border px-3 py-2 text-left cursor-pointer ${
-                              active
-                                ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
-                                : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
-                            }`}
-                          >
-                            <div className="text-xs font-semibold truncate">{opt.label}</div>
-                            <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--nx-text-muted)]">
-                              {opt.desc}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
-                      <label className="block">
-                        <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
-                          <span>Scroll motion intensity</span>
-                          <span className="font-mono text-[var(--nx-text)]">
-                            {sa.intensity.toFixed(1)}×
-                          </span>
-                        </span>
-                        <input
-                          type="range"
-                          min={0.4}
-                          max={1.6}
-                          step={0.1}
-                          value={sa.intensity}
-                          onChange={(e) => updateSA({ intensity: Number(e.target.value) })}
-                          className="mt-2.5 w-full accent-[var(--nx-accent)]"
-                        />
-                      </label>
-
-                      <div className="flex flex-col gap-1">
-                        <label className="inline-flex min-h-[36px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={sa.smoothScroll}
-                            onChange={(e) => updateSA({ smoothScroll: e.target.checked })}
-                            className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
-                          />
-                          <span>Smooth scrolling</span>
-                        </label>
-                        <label className="inline-flex min-h-[36px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={sa.repeat}
-                            onChange={(e) => updateSA({ repeat: e.target.checked })}
-                            className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
-                          />
-                          <span>Replay animation when scrolling back</span>
-                        </label>
-                        <label className="inline-flex min-h-[36px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={sa.progressBar}
-                            onChange={(e) => updateSA({ progressBar: e.target.checked })}
-                            className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
-                          />
-                          <span>Show top reading progress hairline</span>
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className={`${cardBg} space-y-5`}>
-                <div>
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                    Animation style
-                  </span>
-                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {(
-                      [
-                        { id: 'fade-lift', label: 'Fade & Lift', desc: 'Crisp upward settle' },
-                        { id: 'scale-pop', label: 'Scale & Pop', desc: 'Centered zoom bloom' },
-                        { id: 'slide-up', label: 'Slide Up', desc: 'Pronounced travel' },
-                        { id: 'spring-bounce', label: 'Spring Bounce', desc: 'Elastic overshoot' },
-                        { id: 'blur-in', label: 'Blur Dissolve', desc: 'Soft optical focus' },
-                        { id: 'glide-left', label: 'Glide Lateral', desc: 'Sleek side slide' },
-                        { id: 'flip-in', label: 'Editorial Tilt', desc: '3D perspective lift' },
-                        { id: 'zoom-fade', label: 'Zoom Fade', desc: 'Subtle depth pull-in' },
-                        { id: 'slide-down', label: 'Drop Curtain', desc: 'Calm top-down reveal' },
-                        { id: 'ribbon-sweep', label: 'Ribbon Sweep', desc: 'Clean clip-path wipe' },
-                        { id: 'drift-up', label: 'Soft Drift', desc: 'Whisper-gentle rise' },
-                        { id: 'gentle', label: 'Gentle Fade', desc: 'Opacity dissolve' },
-                        { id: 'none', label: 'Off', desc: 'Instant snaps' },
-                      ] as { id: AnimationPresetStyle; label: string; desc: string }[]
-                    ).map((opt) => {
-                      const active = (settings.animation.style ?? 'blur-in') === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            void onUpdateSettings({
-                              animation: { ...settings.animation, style: opt.id },
-                            });
-                            setAnimPreviewKey((k) => k + 1);
-                          }}
-                          className={`nx-press min-h-[50px] rounded-[var(--nx-radius)] border px-3 py-2 text-left cursor-pointer ${
-                            active
-                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
-                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
-                          }`}
-                        >
-                          <div className="text-xs font-semibold">{opt.label}</div>
-                          <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--nx-text-muted)]">
-                            {opt.desc}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <label className="block">
-                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">Speed preset</span>
-                    <select
-                      value={settings.animation.speed}
-                      onChange={(e) => {
-                        void onUpdateSettings({
-                          animation: {
-                            ...settings.animation,
-                            speed: e.target.value as AnimationSpeed,
-                            customDurationMs: undefined,
-                          },
-                        });
-                        setAnimPreviewKey((k) => k + 1);
-                      }}
-                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
-                    >
-                      <option value="ultra-slow">Ultra slow (600ms)</option>
-                      <option value="slow">Slow (420ms)</option>
-                      <option value="normal">Normal (260ms)</option>
-                      <option value="fast">Fast (150ms)</option>
-                      <option value="snappiest">Snappiest (95ms)</option>
-                      <option value="off">Off (0ms)</option>
-                    </select>
-                  </label>
-
-                  <label className="block">
-                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">Easing curve</span>
-                    <select
-                      value={settings.animation.easing}
-                      onChange={(e) => {
-                        void onUpdateSettings({
-                          animation: {
-                            ...settings.animation,
-                            easing: e.target.value as AnimationEasing,
-                          },
-                        });
-                        setAnimPreviewKey((k) => k + 1);
-                      }}
-                      className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
-                    >
-                      <option value="ease-out">Calm ease-out</option>
-                      <option value="smooth">Smooth ease-in-out</option>
-                      <option value="snappy">Snappy</option>
-                      <option value="spring">Spring overshoot</option>
-                      <option value="decelerate">Sharp decelerate</option>
-                      <option value="linear">Linear</option>
-                    </select>
-                  </label>
-
-                  <label className="block">
-                    <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
-                      <span>Custom duration</span>
-                      <span className="font-mono text-[var(--nx-text)]">
-                        {settings.animation.customDurationMs ??
-                          ANIMATION_DURATION_MS[settings.animation.speed]}
-                        ms
-                      </span>
-                    </span>
-                    <input
-                      type="range"
-                      min={80}
-                      max={700}
-                      step={10}
-                      value={
-                        settings.animation.customDurationMs ??
-                        (ANIMATION_DURATION_MS[settings.animation.speed] || 260)
-                      }
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          animation: {
-                            ...settings.animation,
-                            speed:
-                              settings.animation.speed === 'off'
-                                ? 'normal'
-                                : settings.animation.speed,
-                            customDurationMs: Number(e.target.value),
-                          },
-                        })
-                      }
-                      className="mt-2.5 w-full accent-[var(--nx-accent)]"
-                    />
-                  </label>
-
-                  <label className="block">
-                    <span className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
-                      <span>Motion intensity (distance &amp; pop)</span>
-                      <span className="font-mono text-[var(--nx-text)]">
-                        {(settings.animation.intensity ?? 1).toFixed(1)}×
-                      </span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={1.8}
-                      step={0.1}
-                      value={settings.animation.intensity ?? 1}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          animation: {
-                            ...settings.animation,
-                            intensity: Number(e.target.value),
-                          },
-                        })
-                      }
-                      className="mt-2.5 w-full accent-[var(--nx-accent)]"
-                    />
-                  </label>
-                </div>
-
-                <div className="space-y-3 border-t border-[var(--nx-border)] pt-3">
-                  <label className="flex min-h-[44px] items-center justify-between gap-3 cursor-pointer">
-                    <div>
-                      <div className="text-sm font-medium text-[var(--nx-text)]">
-                        Staggered card &amp; note entrances
-                      </div>
-                      <div className="text-xs text-[var(--nx-text-muted)]">
-                        Cascades home cards and grid tiles smoothly in sequence.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.animation.staggerCards !== false}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          animation: { ...settings.animation, staggerCards: e.target.checked },
-                        })
-                      }
-                      className="h-5 w-5 accent-[var(--nx-accent)] cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="flex min-h-[44px] items-center justify-between gap-3 cursor-pointer">
-                    <div>
-                      <div className="text-sm font-medium text-[var(--nx-text)]">
-                        Tactile press &amp; hover motion
-                      </div>
-                      <div className="text-xs text-[var(--nx-text-muted)]">
-                        Subtle press feedback on buttons and lift on cards across the app.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.animation.interactiveMotion !== false}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          animation: { ...settings.animation, interactiveMotion: e.target.checked },
-                        })
-                      }
-                      className="h-5 w-5 accent-[var(--nx-accent)] cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="flex min-h-[44px] items-center justify-between gap-3 cursor-pointer">
-                    <div>
-                      <div className="text-sm font-medium text-[var(--nx-text)]">
-                        Respect system reduced-motion preference
-                      </div>
-                      <div className="text-xs text-[var(--nx-text-muted)]">
-                        Disables motion automatically when your device prefers reduced motion.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.animation.respectReducedMotion}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          animation: {
-                            ...settings.animation,
-                            respectReducedMotion: e.target.checked,
-                          },
-                        })
-                      }
-                      className="h-5 w-5 accent-[var(--nx-accent)] cursor-pointer"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {/* Tactile Haptics Engine */}
-              <div className={`${cardBg} space-y-4`}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold text-[var(--nx-text)]">Tactile Haptics</h3>
-                    <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                      Calibrated physical pulses on Android and supported devices for taps, grid snaps, and confirmations.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      configureHaptics(
-                        settings.hapticsEnabled ?? true,
-                        settings.hapticStrength ?? 'medium',
-                      );
-                      triggerHaptic('snap');
-                    }}
-                    className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
-                  >
-                    <Zap className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
-                    <span>Test haptic</span>
-                  </button>
-                </div>
-
-                <label className="flex min-h-[44px] items-center justify-between gap-3 cursor-pointer">
-                  <div>
-                    <div className="text-sm font-medium text-[var(--nx-text)]">Enable tactile haptics</div>
-                    <div className="text-xs text-[var(--nx-text-muted)]">
-                      Automatically falls back safely when unsupported.
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.hapticsEnabled ?? true}
-                    onChange={(e) => {
-                      const nextEnabled = e.target.checked;
-                      configureHaptics(nextEnabled, settings.hapticStrength ?? 'medium');
-                      if (nextEnabled) triggerHaptic('tap');
-                      void onUpdateSettings({ hapticsEnabled: nextEnabled });
-                    }}
-                    className="h-5 w-5 accent-[var(--nx-accent)] cursor-pointer"
-                  />
-                </label>
-
-                <div>
-                  <span className="text-xs font-medium text-[var(--nx-text-muted)]">Pulse strength</span>
-                  <div className="mt-1.5 grid grid-cols-3 gap-2">
-                    {(['light', 'medium', 'crisp'] as HapticStrength[]).map((strength) => {
-                      const active = (settings.hapticStrength ?? 'medium') === strength;
-                      return (
-                        <button
-                          key={strength}
-                          type="button"
-                          aria-pressed={active}
-                          disabled={settings.hapticsEnabled === false}
-                          onClick={() => {
-                            configureHaptics(settings.hapticsEnabled ?? true, strength);
-                            triggerHaptic('snap');
-                            void onUpdateSettings({ hapticStrength: strength });
-                          }}
-                          className={`nx-press min-h-[42px] rounded-[var(--nx-radius)] border text-xs font-medium capitalize disabled:opacity-45 cursor-pointer ${
-                            active
-                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
-                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
-                          }`}
-                        >
-                          {strength}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Live Whole-App Animation Preview */}
-              <div className={`${cardBg} space-y-3`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--nx-text)]">
-                    Live motion preview
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setAnimPreviewKey((k) => k + 1)}
-                    className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    Replay preview
-                  </button>
-                </div>
-                <div key={animPreviewKey} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {[0, 1, 2].map((idx) => (
-                    <div
-                      key={idx}
-                      className="nx-item-enter nx-press rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] p-3"
-                      style={{ animationDelay: `${idx * 45}ms` }}
-                    >
-                      <div className="text-xs font-semibold text-[var(--nx-text)]">
-                        Card {idx + 1}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-[var(--nx-text-muted)] tabular-nums">
-                        {settings.animation.style ?? 'blur-in'} ·{' '}
-                        {settings.animation.customDurationMs ??
-                          ANIMATION_DURATION_MS[settings.animation.speed]}
-                        ms
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <AnimationStudio settings={settings} onUpdateSettings={onUpdateSettings} />
             </section>
           )}
 

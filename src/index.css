@@ -991,3 +991,316 @@ button:not(:disabled):active,
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--nx-text-muted) 50%, transparent);
 }
+
+/* =====================================================================
+   TUKRO Opening Animations (4 Customizable Styles)
+   ===================================================================== */
+.tk-opening-overlay {
+  transition:
+    opacity calc(240ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1),
+    transform calc(240ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.tk-opening-exit {
+  opacity: 0;
+  transform: scale(1.03);
+  pointer-events: none;
+}
+
+/* 1. Morphing Shape to TUKRO Icon */
+@keyframes tkMorphShell {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) rotate(-18deg);
+    border-radius: 50% 42% 58% 40% / 44% 56% 42% 58%;
+  }
+  42% {
+    opacity: 1;
+    transform: scale(1.06) rotate(4deg);
+    border-radius: 36% 62% 38% 60% / 58% 36% 62% 40%;
+  }
+  72% {
+    transform: scale(0.98) rotate(-1deg);
+    border-radius: 30px;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+    border-radius: 28px;
+  }
+}
+
+@keyframes tkMorphGlyph {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tkWordmarkRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.tk-open-morph-shell {
+  animation: tkMorphShell calc(760ms / var(--tk-open-speed, 1)) cubic-bezier(0.28, 1.24, 0.48, 1) both;
+}
+
+.tk-open-morph-glyph {
+  animation: tkMorphGlyph calc(720ms / var(--tk-open-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1) calc(120ms / var(--tk-open-speed, 1)) both;
+}
+
+.tk-open-wordmark {
+  animation: tkWordmarkRise calc(460ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1) calc(320ms / var(--tk-open-speed, 1)) both;
+}
+
+/* 2. Elastic Letter-by-Letter Bloom */
+@keyframes tkLetterBloom {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.68);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.tk-open-bloom-icon {
+  animation: tkMorphGlyph calc(520ms / var(--tk-open-speed, 1)) cubic-bezier(0.28, 1.24, 0.48, 1) both;
+}
+
+.tk-open-letter {
+  animation: tkLetterBloom calc(560ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1.65, 0.44, 0.98) both;
+}
+
+.tk-open-accent-bar {
+  animation: tkWordmarkRise calc(420ms / var(--tk-open-speed, 1)) cubic-bezier(0.28, 1.24, 0.48, 1) calc(180ms / var(--tk-open-speed, 1)) both;
+}
+
+/* 3. Soft Glass Ripple & Wordmark Fade */
+@keyframes tkGlassRipple {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+@keyframes tkGlassCore {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.tk-open-ripple-ring {
+  position: absolute;
+  inset: 16px;
+  border-radius: 9999px;
+  border: 1.5px solid color-mix(in srgb, var(--nx-accent) 45%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--nx-accent) 14%, transparent) 0%, transparent 70%);
+  animation: tkGlassRipple calc(1050ms / var(--tk-open-speed, 1)) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tk-open-ripple-2 {
+  animation-delay: calc(180ms / var(--tk-open-speed, 1));
+}
+
+.tk-open-ripple-core {
+  animation: tkGlassCore calc(520ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tk-open-wordmark-soft {
+  animation: nxBackdropFade calc(560ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1) calc(220ms / var(--tk-open-speed, 1)) both;
+}
+
+/* 4. Crisp Zoom-Out Logo Wipe */
+@keyframes tkZoomWipe {
+  0% {
+    opacity: 0;
+    transform: scale(1.38);
+    filter: blur(4px);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.98);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+}
+
+.tk-open-zoom-stage {
+  animation: tkZoomWipe calc(540ms / var(--tk-open-speed, 1)) cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+/* =====================================================================
+   Mochy-Inspired Card, Toolbar & Music Drawer Morphing
+   ===================================================================== */
+[data-card-morph="subtle"] .nx-morph-card {
+  transition:
+    transform calc(var(--nx-anim-duration) * 0.7) var(--nx-anim-easing),
+    border-color calc(var(--nx-anim-duration) * 0.6) ease,
+    border-radius calc(var(--nx-anim-duration) * 0.7) var(--nx-anim-easing);
+}
+
+[data-card-morph="fluid"] .nx-morph-card {
+  transition:
+    transform var(--nx-anim-duration) var(--nx-anim-easing),
+    box-shadow var(--nx-anim-duration) var(--nx-anim-easing),
+    border-color calc(var(--nx-anim-duration) * 0.75) ease,
+    border-radius var(--nx-anim-duration) var(--nx-anim-easing);
+}
+
+[data-card-morph="expressive"] .nx-morph-card {
+  transition:
+    transform calc(var(--nx-anim-duration) * 1.15) cubic-bezier(0.22, 1.48, 0.44, 0.98),
+    box-shadow var(--nx-anim-duration) var(--nx-anim-easing),
+    border-color var(--nx-anim-duration) ease,
+    border-radius calc(var(--nx-anim-duration) * 1.15) cubic-bezier(0.22, 1.48, 0.44, 0.98);
+}
+
+@media (hover: hover) {
+  [data-card-morph="fluid"] .nx-morph-card:hover {
+    transform: translate3d(0, -2px, 0) scale(1.008);
+  }
+  [data-card-morph="expressive"] .nx-morph-card:hover {
+    transform: translate3d(0, -4px, 0) scale(1.016);
+  }
+}
+
+[data-corner-morph="true"][data-card-morph="fluid"] .nx-morph-card:active,
+[data-corner-morph="true"][data-card-morph="expressive"] .nx-morph-card:active {
+  border-radius: calc(var(--nx-radius) + 6px);
+}
+
+/* Toolbar Morphing */
+[data-toolbar-morph="subtle"] .nx-morph-toolbar {
+  transition:
+    transform calc(var(--nx-anim-duration) * 0.65) var(--nx-anim-easing),
+    border-radius calc(var(--nx-anim-duration) * 0.65) var(--nx-anim-easing),
+    opacity calc(var(--nx-anim-duration) * 0.65) ease;
+}
+
+[data-toolbar-morph="fluid"] .nx-morph-toolbar,
+[data-toolbar-morph="expressive"] .nx-morph-toolbar {
+  transition:
+    transform var(--nx-anim-duration) var(--nx-anim-easing),
+    border-radius var(--nx-anim-duration) var(--nx-anim-easing),
+    box-shadow var(--nx-anim-duration) var(--nx-anim-easing),
+    opacity calc(var(--nx-anim-duration) * 0.75) ease;
+}
+
+/* Mini Music Pill -> Drawer Morphing */
+@keyframes tkDrawerSlide {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tkDrawerSpringExpand {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.92);
+    border-radius: 36px;
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.012);
+    border-radius: 20px;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    border-radius: 18px;
+  }
+}
+
+@keyframes tkDrawerLiquidBlur {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.94);
+    filter: blur(8px);
+    border-radius: 40px;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+    border-radius: 18px;
+  }
+}
+
+.tk-music-drawer-enter {
+  transform-origin: center bottom;
+}
+
+[data-music-morph="off"] .tk-music-drawer-enter {
+  animation: none !important;
+}
+
+[data-music-morph="slide"] .tk-music-drawer-enter {
+  animation: tkDrawerSlide var(--nx-anim-duration) var(--nx-anim-easing) both;
+}
+
+[data-music-morph="spring-expand"] .tk-music-drawer-enter {
+  animation: tkDrawerSpringExpand calc(var(--nx-anim-duration) * 1.1) cubic-bezier(0.28, 1.28, 0.48, 1) both;
+}
+
+[data-music-morph="liquid-blur"] .tk-music-drawer-enter {
+  animation: tkDrawerLiquidBlur calc(var(--nx-anim-duration) * 1.18) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-music-morph="spring-expand"] .tk-music-pill,
+[data-music-morph="liquid-blur"] .tk-music-pill {
+  transition:
+    transform var(--nx-anim-duration) var(--nx-anim-easing),
+    border-radius var(--nx-anim-duration) var(--nx-anim-easing),
+    box-shadow var(--nx-anim-duration) var(--nx-anim-easing);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-opening-overlay,
+  .tk-music-drawer-enter,
+  .nx-morph-card,
+  .nx-morph-toolbar {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+

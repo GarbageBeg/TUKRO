@@ -32,7 +32,7 @@ import type {
 } from '../types/settings';
 import { useBackHandler } from '../core/backStack';
 import { HOME_TOOLBAR_META, resolveFontStack } from '../core/constants';
-import { formatMonthHeading, formatShortDate, getMonthKey } from '../core/dates';
+import { formatMonthHeading, formatRelativeTime, formatShortDate, getMonthKey } from '../core/dates';
 import {
   collectNoteAllTags,
   extractFirstImageBlobId,
@@ -1270,6 +1270,37 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const tagModalNote = tagModalNoteId ? notes.find((n) => n.id === tagModalNoteId) : undefined;
   const pinnedCount = notes.filter((n) => n.pinned).length;
 
+  const { greetingLabel, todayLabel } = useMemo(() => {
+    const now = new Date();
+    const hour = now.getHours();
+    const greeting =
+      hour >= 5 && hour < 12
+        ? 'Good morning'
+        : hour >= 12 && hour < 17
+          ? 'Good afternoon'
+          : 'Good evening';
+    const dateText = now.toLocaleDateString(undefined, {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+    });
+    return { greetingLabel: greeting, todayLabel: dateText };
+  }, []);
+
+  const continueNote = useMemo(() => {
+    if (notes.length === 0) return null;
+    const sorted = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
+    return sorted.find((n) => !(n.locked && hasPinVault && !isVaultUnlocked)) ?? null;
+  }, [notes, hasPinVault, isVaultUnlocked]);
+
+  const favoriteNotes = useMemo(
+    () =>
+      notes
+        .filter((n) => n.pinned)
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+    [notes],
+  );
+
   const scrollAnim = settings.scrollAnimation ?? DEFAULT_SCROLL_ANIMATION;
   useScrollMotion({
     style: scrollAnim.style,
@@ -1294,9 +1325,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 color: settings.titleBar.color || 'var(--nx-text)',
               }}
             >
-              {settings.titleBar.text || 'NOTESxFAST'}
+              {settings.titleBar.text || 'TUKRO'}
             </h1>
           </header>
+        )}
+
+        {/* Warm Home Greeting */}
+        {!hasFilters && (
+          <section aria-label="Home greeting" className="mt-5">
+            <h2
+              className="font-semibold tracking-tight text-[var(--nx-text)]"
+              style={{
+                fontFamily: 'var(--nx-font-display)',
+                fontSize: 'clamp(1.5rem, 3vw, 2.25rem)',
+                lineHeight: 1.15,
+                textWrap: 'balance',
+              }}
+            >
+              {greetingLabel}
+            </h2>
+            <p className="mt-1.5 text-sm text-[var(--nx-text-muted)] tabular-nums">
+              {todayLabel}
+              {' · '}
+              {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+              {pinnedCount > 0 ? ` · ${pinnedCount} ${pinnedCount === 1 ? 'favorite' : 'favorites'}` : ''}
+            </p>
+          </section>
         )}
 
         {/* Daily Quote */}
@@ -1319,7 +1373,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Top Home Toolbar */}
         {dockPos === 'top' && (
           <div
-            className={`nx-dock-enter mt-5 rounded-[var(--nx-radius)] ${
+            className={`nx-dock-enter nx-morph-toolbar mt-5 rounded-[var(--nx-radius)] ${
               tbSurface === 'minimal' ? 'p-0' : 'border border-[var(--nx-border)] p-2'
             } ${tbSurface === 'frosted' ? 'nx-blur-bar' : ''}`}
             style={dockSurfaceStyle}
@@ -1410,6 +1464,92 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </button>
             </div>
           </section>
+        )}
+
+        {/* Continue Writing & Favorites Shelves */}
+        {!hasFilters && notes.length > 0 && (continueNote || favoriteNotes.length > 0) && (
+          <div className="mt-6 space-y-6">
+            {continueNote && (() => {
+              const cFolder = continueNote.folderId ? folderMap.get(continueNote.folderId) : undefined;
+              const cPreview = extractNotePreview(continueNote, 150);
+              return (
+                <section aria-label="Continue writing">
+                  <div className="mb-2 flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
+                    <span className="font-medium tracking-wide uppercase">Continue writing</span>
+                    <span className="tabular-nums">Edited {formatRelativeTime(continueNote.updatedAt)}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openNoteSmart(continueNote.id)}
+                    className="nx-surface-card nx-morph-card nx-press group flex w-full min-h-[44px] flex-col rounded-[var(--nx-radius)] p-4 text-left transition-colors hover:border-[var(--nx-accent)] cursor-pointer sm:p-5"
+                  >
+                    <h3
+                      className="truncate text-lg font-semibold text-[var(--nx-text)] sm:text-xl"
+                      style={{ fontFamily: 'var(--nx-font-display)' }}
+                    >
+                      {continueNote.title.trim() || 'Untitled note'}
+                    </h3>
+                    {cPreview && (
+                      <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-[var(--nx-text-muted)]">
+                        {cPreview}
+                      </p>
+                    )}
+                    <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--nx-text-muted)] tabular-nums">
+                      {cFolder && <span>{cFolder}</span>}
+                      {cFolder && <span aria-hidden="true">·</span>}
+                      <span>{formatShortDate(continueNote.updatedAt)}</span>
+                    </div>
+                  </button>
+                </section>
+              );
+            })()}
+
+            {favoriteNotes.length > 0 && (
+              <section aria-label="Favorites">
+                <div className="mb-2 flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
+                  <span className="inline-flex items-center gap-1.5 font-medium tracking-wide uppercase">
+                    <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+                    Favorites
+                  </span>
+                  <span className="tabular-nums">{favoriteNotes.length}</span>
+                </div>
+                <div className="flex gap-3 overflow-x-auto pb-1 snap-x snap-mandatory sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-3">
+                  {favoriteNotes.map((fav) => {
+                    const fMasked = Boolean(fav.locked && hasPinVault && !isVaultUnlocked);
+                    const fFolder = fav.folderId ? folderMap.get(fav.folderId) : undefined;
+                    const fPreview = fMasked ? 'Locked note' : extractNotePreview(fav, 96);
+                    return (
+                      <button
+                        key={fav.id}
+                        type="button"
+                        onClick={() => openNoteSmart(fav.id)}
+                        className="nx-surface-card nx-morph-card nx-press flex min-h-[44px] w-[72vw] max-w-[260px] shrink-0 snap-start flex-col justify-between rounded-[var(--nx-radius)] p-3.5 text-left transition-colors hover:border-[var(--nx-accent)] cursor-pointer sm:w-auto sm:max-w-none"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            {fMasked && <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--nx-text-muted)]" aria-hidden="true" />}
+                            <h3 className="truncate text-sm font-semibold text-[var(--nx-text)]">
+                              {fav.title.trim() || 'Untitled note'}
+                            </h3>
+                          </div>
+                          {fPreview && (
+                            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--nx-text-muted)]">
+                              {fPreview}
+                            </p>
+                          )}
+                        </div>
+                        <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                          {fFolder && <span className="truncate">{fFolder}</span>}
+                          {fFolder && <span aria-hidden="true">·</span>}
+                          <span className="shrink-0">{formatRelativeTime(fav.updatedAt)}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </div>
         )}
 
         {/* Quiet metadata count */}

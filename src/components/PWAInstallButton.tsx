@@ -97,7 +97,7 @@ export function PWAInstallButton() {
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Install NOTESxFAST"
+            aria-label="Install TUKRO"
             onClick={() => setShowIOSGuide(false)}
           >
             <div
@@ -110,7 +110,7 @@ export function PWAInstallButton() {
                 <br />
                 2. Scroll down and choose <strong>Add to Home Screen</strong>.
                 <br />
-                3. Tap <strong>Add</strong> to launch NOTESxFAST offline.
+                3. Tap <strong>Add</strong> to launch TUKRO offline.
               </p>
               <button
                 type="button"
@@ -139,10 +139,10 @@ export function PWAInstallCard() {
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--nx-text)]">
             <Smartphone className="h-4 w-4 text-[var(--nx-text-muted)]" aria-hidden="true" />
-            Install NOTESxFAST on your phone
+            Install TUKRO on your phone
           </h3>
           <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-            Run NOTESxFAST fullscreen from your home screen with full offline access.
+            Run TUKRO fullscreen from your home screen with full offline access.
           </p>
         </div>
 

@@ -81,7 +81,7 @@ export async function exportAddonAsZip(addon: AddonRecord): Promise<void> {
       `1. Edit manifest.json (keep "format": "notesxfast-addon").`,
       `2. Change "id" to a unique slug if keeping both copies installed.`,
       `3. Zip manifest.json together with any optional fonts/images.`,
-      `4. Import in NOTESxFAST via Settings -> Extensions -> Import extension.`,
+      `4. Import in TUKRO via Settings -> Extensions -> Import extension.`,
     ].join('\n'),
   );
   const blob = await zip.generateAsync({ type: 'blob' });
@@ -95,7 +95,7 @@ export const SAMPLE_DATA_PACK_JSON = JSON.stringify(
     id: 'sample-studio-data-pack',
     name: 'Studio Data Starter Pack',
     description: 'Sample theme, quotes, Markdown template, and poster preset — zero widget scripts.',
-    author: 'NOTESxFAST',
+    author: 'TUKRO',
     kind: 'data',
     permissions: [],
     themes: [
@@ -123,7 +123,7 @@ export const SAMPLE_DATA_PACK_JSON = JSON.stringify(
       },
     ],
     quotes: [
-      { id: 'q1', text: 'Write lightly, organize calmly.', author: 'NOTESxFAST Sample' },
+      { id: 'q1', text: 'Write lightly, organize calmly.', author: 'TUKRO Sample' },
     ],
     markdownTemplates: [
       {
@@ -159,7 +159,7 @@ export async function downloadSampleZipBundle(): Promise<void> {
   zip.file(
     'README.txt',
     [
-      'NOTESxFAST Sample Extension Bundle (.zip)',
+      'TUKRO Sample Extension Bundle (.zip)',
       '=======================================',
       '',
       'Contents:',

@@ -136,6 +136,9 @@ export interface MusicTrack {
   codecHint?: string;
   durationSec?: number;
   sourceType: 'local' | 'stream';
+  contentUri?: string;
+  mediaStoreId?: number;
+  relativePath?: string;
   audioBlobId?: string;
   artBlobId?: string;
   streamUrl?: string;
@@ -241,7 +244,7 @@ export const DEFAULT_MUSIC_GESTURES: MusicGesturesConfig = {
 };
 
 export const DEFAULT_MUSIC_SETTINGS: MusicPlayerSettings = {
-  enabled: true,
+  enabled: false,
   theme: 'dark',
   customColors: {
     background: '#1c1e23',
@@ -265,7 +268,7 @@ export const DEFAULT_MUSIC_SETTINGS: MusicPlayerSettings = {
   lyricHighlight: 'background',
   position: 'auto',
   visibilityScope: 'always',
-  persistLocalAudio: true,
+  persistLocalAudio: false,
   autoReadEmbeddedLyrics: true,
   onlineEnabled: false,
   lyricsApiEndpoint: 'https://lrclib.net/api/get',

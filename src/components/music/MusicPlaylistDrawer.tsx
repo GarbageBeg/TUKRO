@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Folder,
   FolderPlus,
+  HardDrive,
   ImagePlus,
   Link2,
   ListMusic,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { MUSIC_AUDIO_ACCEPT, type MusicPlayerSettings, type MusicTrack } from '../../types/music';
 import { formatAudioTime } from '../../core/lrcParser';
+import { isNativeAudioAvailable } from '../../core/nativeAudioBridge';
 
 export interface ImportedFileEntry {
   file: File;
@@ -98,6 +100,10 @@ interface MusicPlaylistDrawerProps {
   onRemoveFolder: (folder: string) => void;
   onSelectTrack: (trackId: string) => void;
   onAddImportedFiles: (entries: ImportedFileEntry[], autoSelectFolder?: string) => void;
+  onScanDeviceMusic?: () => void;
+  isScanningDevice?: boolean;
+  permissionDenied?: boolean;
+  onOpenAppSettings?: () => void;
   onAttachCoverArt: (trackId: string, file: File) => void;
   onAddStreamUrl: (title: string, artist: string, url: string) => void;
   onMoveTrack: (trackId: string, delta: -1 | 1) => void;
@@ -116,12 +122,17 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
   onRemoveFolder,
   onSelectTrack,
   onAddImportedFiles,
+  onScanDeviceMusic,
+  isScanningDevice = false,
+  permissionDenied = false,
+  onOpenAppSettings,
   onAttachCoverArt,
   onAddStreamUrl,
   onMoveTrack,
   onRemoveTrack,
   onClose,
 }) => {
+  const isNativeAudio = isNativeAudioAvailable();
   const audioInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
@@ -277,6 +288,23 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
+          {isNativeAudio && onScanDeviceMusic && (
+            <button
+              type="button"
+              disabled={isScanningDevice}
+              onClick={onScanDeviceMusic}
+              aria-label="Scan music directly from device storage"
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2 text-[11px] font-medium cursor-pointer disabled:opacity-60"
+              style={{
+                borderColor: palette.accent,
+                color: palette.accent,
+                backgroundColor: `color-mix(in srgb, ${palette.accent} 10%, transparent)`,
+              }}
+            >
+              <HardDrive className="h-3 w-3" aria-hidden="true" />
+              {isScanningDevice ? 'Scanning…' : 'Device'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => audioInputRef.current?.click()}
@@ -476,6 +504,38 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
         </form>
       )}
 
+      {/* Permission recovery banner on Android */}
+      {isNativeAudio && permissionDenied && (
+        <div
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-[11px]"
+          style={{ borderColor: palette.border, color: palette.muted }}
+        >
+          <span>Storage permission is needed to play songs directly from your phone.</span>
+          <div className="flex items-center gap-1.5">
+            {onScanDeviceMusic && (
+              <button
+                type="button"
+                onClick={onScanDeviceMusic}
+                className="min-h-[28px] rounded-md border px-2 text-[11px] font-medium cursor-pointer"
+                style={{ borderColor: palette.accent, color: palette.accent }}
+              >
+                Allow
+              </button>
+            )}
+            {onOpenAppSettings && (
+              <button
+                type="button"
+                onClick={onOpenAppSettings}
+                className="min-h-[28px] rounded-md border px-2 text-[11px] font-medium cursor-pointer"
+                style={{ borderColor: palette.border, color: palette.text }}
+              >
+                Settings
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Track list */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {visibleTracks.length === 0 ? (
@@ -483,7 +543,9 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
             <Music className="h-5 w-5" style={{ color: palette.muted }} aria-hidden="true" />
             <p className="text-xs" style={{ color: palette.muted }}>
               {tracks.length === 0
-                ? 'Tap Files or Folder (or drag & drop a music folder) to load MP3, M4A, FLAC, WAV, OGG, or OPUS tracks plus matching .lrc files.'
+                ? isNativeAudio
+                  ? 'Tap Device to scan and play music directly from phone storage (no copies cached), or pick Files/Folder.'
+                  : 'Tap Files or Folder (or drag & drop a music folder) to play MP3, M4A, FLAC, WAV, OGG, or OPUS tracks straight from disk.'
                 : 'No tracks in this folder sub-playlist.'}
             </p>
           </div>
@@ -572,14 +634,15 @@ export const MusicPlaylistDrawer: React.FC<MusicPlaylistDrawerProps> = ({
         )}
       </div>
 
-      {!settings.persistLocalAudio && tracks.some((t) => t.sourceType === 'local') && (
-        <div
-          className="shrink-0 border-t px-3 py-1.5 text-[10px]"
-          style={{ borderColor: palette.border, color: palette.muted }}
-        >
-          Metadata-only mode: re-pick local files or folders after reloading the app.
-        </div>
-      )}
+      {!settings.persistLocalAudio &&
+        tracks.some((t) => t.sourceType === 'local' && !t.contentUri) && (
+          <div
+            className="shrink-0 border-t px-3 py-1.5 text-[10px]"
+            style={{ borderColor: palette.border, color: palette.muted }}
+          >
+            Direct storage mode: zero files copied into app cache. Re-pick browser files after a full reload.
+          </div>
+        )}
     </div>
   );
 };
