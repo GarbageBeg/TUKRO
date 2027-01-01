@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Folder, Layers, Play, Type } from 'lucide-react';
+import { Check, Folder, Palette, Play, Type } from 'lucide-react';
 import { SYSTEM_FONTS } from '../editor/syntax';
 import {
   DEFAULT_HOME_CUSTOMIZATION,
@@ -7,6 +7,7 @@ import {
   DEFAULT_OPENING_ANIMATION,
   DEFAULT_READER_TYPOGRAPHY,
 } from '../storage/defaults';
+import { ThemeEditor } from './ThemeEditor';
 import { triggerHaptic } from './utils';
 import {
   ADVANCED_LAYOUT_PRESETS,
@@ -23,6 +24,7 @@ import {
 } from './userProfiles';
 import type {
   AppSettings,
+  CustomFontRecord,
   HomeToolbarPosition,
   OpeningAnimationStyle,
   ThemeDefinition,
@@ -662,8 +664,11 @@ interface AdvancedSectionPanelProps {
   section: string;
   settings: AppSettings;
   themes: ThemeDefinition[];
+  customFonts: CustomFontRecord[];
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSelectTheme: (themeId: string, extraPatch?: Partial<AppSettings>) => Promise<void>;
+  onSaveTheme: (theme: ThemeDefinition) => Promise<void>;
+  onDeleteTheme: (themeId: string) => Promise<void>;
 }
 
 const OPENING_STYLE_OPTIONS: { id: OpeningAnimationStyle; label: string; desc: string }[] = [
@@ -678,12 +683,14 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
   section,
   settings,
   themes,
+  customFonts,
   onUpdateSettings,
   onSelectTheme,
+  onSaveTheme,
+  onDeleteTheme,
 }) => {
   if (section === 'appearance') {
     const activeLook = detectActiveLookPresetId(settings, ADVANCED_LOOK_PRESETS);
-    const builtInThemes = themes.filter((t) => t.builtIn);
     return (
       <section key="adv-appearance" className="nx-tab-enter space-y-5">
         <div>
@@ -707,38 +714,24 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
           />
         </div>
 
-        <div className={`${CARD_CLASS} space-y-3`}>
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--nx-text)]">
-            <Layers size={16} className="text-[var(--nx-accent)]" />
-            <span>Built-in themes</span>
+        <div className={`${CARD_CLASS} space-y-4`}>
+          <div className="flex items-start gap-2.5">
+            <Palette size={17} className="mt-0.5 shrink-0 text-[var(--nx-accent)]" />
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--nx-text)]">Theme Studio</h3>
+              <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                Switch themes, create custom color palettes, manage named syntax colors, or import and export theme files.
+              </p>
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {builtInThemes.map((t) => {
-              const active = settings.activeThemeId === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    triggerHaptic('tick');
-                    void onSelectTheme(t.id);
-                  }}
-                  className={`nx-press rounded-[var(--nx-radius)] border p-2.5 text-left cursor-pointer ${
-                    active
-                      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)]'
-                      : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
-                  }`}
-                >
-                  <div className="mb-2 flex gap-1" aria-hidden="true">
-                    <span className="h-3.5 flex-1 rounded-sm" style={{ backgroundColor: t.colors.background }} />
-                    <span className="h-3.5 flex-1 rounded-sm" style={{ backgroundColor: t.colors.accent }} />
-                  </div>
-                  <div className="truncate text-xs font-medium text-[var(--nx-text)]">{t.name}</div>
-                </button>
-              );
-            })}
-          </div>
+          <ThemeEditor
+            themes={themes}
+            activeThemeId={settings.activeThemeId}
+            customFonts={customFonts}
+            onSelectTheme={(id) => void onSelectTheme(id)}
+            onSaveTheme={onSaveTheme}
+            onDeleteTheme={onDeleteTheme}
+          />
         </div>
       </section>
     );

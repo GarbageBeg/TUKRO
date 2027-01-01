@@ -4,10 +4,10 @@ import {
   Blocks,
   BookOpen,
   CalendarDays,
+  ChevronDown,
   ChevronRight,
   Database,
   Download,
-  FileJson,
   FilePenLine,
   Home,
   Lock,
@@ -42,7 +42,6 @@ import { AddonsPanel } from '../extensions/AddonsPanel';
 import { AdvancedSectionPanel, NormalSectionPanel } from './AdaptiveSettingsPanels';
 import { BackupPanel } from './BackupPanel';
 import { ProfilePickerModal } from './ProfilePickerModal';
-import { PWAInstallCard } from './PWAInstallButton';
 import { QuoteManager } from './QuoteManager';
 import { SettingsConfigModal } from './SettingsConfigModal';
 import {
@@ -85,7 +84,7 @@ const SECTIONS: SettingsSectionMeta[] = [
   { id: 'toolbar', label: 'Toolbar', desc: 'Rows, columns, button sizes & icons', icon: Wrench },
   { id: 'animations', label: 'Animation Studio', desc: 'Opening splash, morphing, speed & springs', icon: Sparkles },
   { id: 'extensions', label: 'Extensions', desc: 'Sandboxed widgets & offline add-on packs', icon: Blocks },
-  { id: 'data', label: 'Privacy & data', desc: 'PIN vault, backups & app installation', icon: Database },
+  { id: 'data', label: 'Privacy & data', desc: 'PIN vault, privacy policy & local backups', icon: Database },
 ];
 
 const POWER_AND_ADVANCED_GROUPS: { title: string; subtitle: string; items: SettingsSection[] }[] = [
@@ -124,7 +123,7 @@ const NORMAL_GROUPS: { title: string; subtitle: string; items: SettingsSection[]
   },
   {
     title: 'System',
-    subtitle: 'PIN vault, backups & offline install',
+    subtitle: 'PIN vault, privacy policy & local backups',
     items: ['data'],
   },
 ];
@@ -230,11 +229,11 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
     keywords: 'pin lock vault security privacy password recovery unlock auto-lock',
   },
   {
-    id: 'backup-install',
+    id: 'backup-privacy',
     section: 'data',
-    title: 'Offline backup & app install',
-    summary: 'Export or restore complete JSON backups and install TUKRO offline.',
-    keywords: 'backup export import restore json data pwa install offline',
+    title: 'Full ZIP backup & privacy policy',
+    summary: 'Export or restore complete workspace ZIP backups and review offline privacy guarantees.',
+    keywords: 'backup export import restore zip data privacy policy offline local',
   },
 ];
 
@@ -348,6 +347,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
   const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(false);
   const [configModalMode, setConfigModalMode] = useState<'export' | 'import' | null>(null);
+  const [privacyPolicyOpen, setPrivacyPolicyOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [stickyHeaderHeight, setStickyHeaderHeight] = useState(112);
   const [fontError, setFontError] = useState('');
@@ -651,19 +651,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {activeProfile === 'power' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('tap');
-                    setConfigModalMode('export');
-                  }}
-                  className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
-                >
-                  <FileJson className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
-                  <span>Config export</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setConfigModalMode('export');
+                }}
+                className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                <span>Export config</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setConfigModalMode('import');
+                }}
+                className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                <span>Import config</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -831,16 +840,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {' · '}
                 {activeProfileMeta.tagline}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('tap');
-                  setProfileSwitcherOpen(true);
-                }}
-                className="nx-press min-h-[36px] rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
-              >
-                Switch profile
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setConfigModalMode('export');
+                  }}
+                  className="nx-press inline-flex min-h-[36px] items-center gap-1.5 rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                  <span>Export</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setConfigModalMode('import');
+                  }}
+                  className="nx-press inline-flex min-h-[36px] items-center gap-1.5 rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                  <span>Import</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setProfileSwitcherOpen(true);
+                  }}
+                  className="nx-press min-h-[36px] rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                >
+                  Switch profile
+                </button>
+              </div>
             </div>
           )}
 
@@ -860,8 +893,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               section={section}
               settings={settings}
               themes={themes}
+              customFonts={customFonts}
               onUpdateSettings={onUpdateSettings}
               onSelectTheme={onSelectTheme}
+              onSaveTheme={onSaveTheme}
+              onDeleteTheme={onDeleteTheme}
             />
           )}
 
@@ -1142,7 +1178,66 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {section === 'data' && (
             <section key="data" className="nx-tab-enter space-y-6">
-              <h2 className="text-base font-semibold text-[var(--nx-text)]">Security, install &amp; backups</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-base font-semibold text-[var(--nx-text)]">Privacy, vault &amp; backups</h2>
+                <button
+                  type="button"
+                  aria-expanded={privacyPolicyOpen}
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setPrivacyPolicyOpen((v) => !v);
+                  }}
+                  className={`nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    privacyPolicyOpen
+                      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                      : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                  }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                  <span>Privacy Policy</span>
+                  <ChevronDown
+                    className={`nx-transition h-3.5 w-3.5 shrink-0 ${privacyPolicyOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+
+              <div className="nx-accordion" data-open={privacyPolicyOpen ? 'true' : 'false'}>
+                <div className="nx-accordion-inner">
+                  <div className={`${cardBg} space-y-3`}>
+                    <div className="flex items-center justify-between gap-2 border-b border-[var(--nx-border)] pb-2.5">
+                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                        TUKRO Offline Privacy Policy
+                      </h3>
+                      <span className="text-[11px] text-[var(--nx-text-muted)]">
+                        100% On-Device
+                      </span>
+                    </div>
+                    <div className="space-y-2.5 text-xs leading-relaxed text-[var(--nx-text-muted)]">
+                      <p>
+                        <strong className="font-semibold text-[var(--nx-text)]">Local-Only Storage:</strong>{' '}
+                        All notes, folders, daily logs, custom fonts, themes, and media attachments are stored privately on your device inside local IndexedDB storage. TUKRO operates completely offline with no cloud accounts or remote databases.
+                      </p>
+                      <p>
+                        <strong className="font-semibold text-[var(--nx-text)]">Zero Tracking or Telemetry:</strong>{' '}
+                        TUKRO collects no analytics, usage metrics, crash telemetry, advertising identifiers, or personal data. Nothing is transmitted over the network in the background.
+                      </p>
+                      <p>
+                        <strong className="font-semibold text-[var(--nx-text)]">PIN Vault Security:</strong>{' '}
+                        When you enable the Private PIN Vault, your PIN and recovery phrase are processed strictly on-device using salted SHA-256 hashing and never leave your device.
+                      </p>
+                      <p>
+                        <strong className="font-semibold text-[var(--nx-text)]">Your Exports &amp; Backups:</strong>{' '}
+                        Full `.zip` backups, note exports, and settings `.json` configs are generated locally and shared only when you explicitly initiate an export. Settings configs always exclude PIN hashes, notes, and media files.
+                      </p>
+                      <p>
+                        <strong className="font-semibold text-[var(--nx-text)]">Sandboxed Extensions:</strong>{' '}
+                        Optional widget add-ons run in isolated sandboxes and only receive permissions you approve.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
 
               <div className={`${cardBg} space-y-4`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1228,52 +1323,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div className={cardBg}>
-                <PWAInstallCard />
-              </div>
-
-              {activeProfile === 'power' && (
-                <div className={`${cardBg} space-y-3`}>
-                  <div className="flex items-start gap-2.5">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--nx-radius)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
-                      <FileJson className="h-5 w-5" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">
-                        Settings Config Export &amp; Import
-                      </h3>
-                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                        Share or restore selected configuration sections as a standalone .json file. PIN lock hashes, notes, and media blobs are always excluded.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('tap');
-                        setConfigModalMode('export');
-                      }}
-                      className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
-                    >
-                      <Download className="h-4 w-4" aria-hidden="true" />
-                      <span>Export config</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('tap');
-                        setConfigModalMode('import');
-                      }}
-                      className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-4 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
-                    >
-                      <Upload className="h-4 w-4" aria-hidden="true" />
-                      <span>Import config</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className={cardBg}>
                 <BackupPanel onRestored={onDataChanged} />
               </div>
             </section>
@@ -1296,7 +1345,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         />
       )}
 
-      {configModalMode && activeProfile === 'power' && (
+      {configModalMode && (
         <SettingsConfigModal
           mode={configModalMode}
           settings={settings}

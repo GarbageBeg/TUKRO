@@ -60,12 +60,12 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
   advanced: {
     id: 'advanced',
     label: 'Advanced',
-    tagline: 'Curated built-in presets',
+    tagline: 'Curated presets & Theme Studio',
     summary:
-      'Ready-made visual, layout, reading, and motion combinations without raw sliders.',
+      'Ready-made visual, layout, reading, and motion combinations plus full Theme Studio customization.',
     highlights: [
-      'Built-in look, layout & reading sets',
-      'Opening splash & motion presets',
+      'Look, layout, reading & motion presets',
+      'Full Theme Studio for custom palettes',
       'Toolbar placement & lightbox gestures',
     ],
   },
@@ -74,11 +74,11 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
     label: 'Power',
     tagline: 'Full creative control',
     summary:
-      'Every studio, slider, custom font, extension, and selective config import/export.',
+      'Every studio, slider, custom font, extension, and fine-grained workspace setting.',
     highlights: [
       'Full Animation Studio & custom springs',
       'Theme colors, fonts, blur & extensions',
-      'Selective Settings Config export/import',
+      'Complete Home, Editor & Toolbar studios',
     ],
   },
 };
