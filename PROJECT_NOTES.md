@@ -4,15 +4,15 @@ Offline-first React 19 + Vite + TypeScript + Dexie (IndexedDB) + Tailwind CSS v4
 
 ## Entry & App Shell
 - `src/main.tsx` — Boots React, registers offline PWA service worker (browser only), loads KaTeX + `@fontsource` fonts + `index.css`.
-- `src/App.tsx` — Root state (`notes`, `folders`, `settings`, `themes`, `quotes`, `posterTemplates`, `addons`, `customFonts`), Dexie hydration, CSS var/theme/motion syncing, hardware back/ESC handling, PIN vault lock timer, routing (`home` | `editor` | `settings`), global modals.
+- `src/App.tsx` — Root state (`notes`, `folders`, `settings`, `themes`, `quotes`, `posterTemplates`, `addons`, `customFonts`), instant launch-cache splash while Dexie hydrates, CSS var/theme/motion syncing, atomic theme/settings writes, hardware back/ESC handling, PIN vault lock timer, routing (`home` | `editor` | `settings`), global modals.
 
 ## Types (`src/types/`)
 - `document.ts` — `NoteDocument`, `NoteBlock` (`text`|`box`|`image`|`poster`), `TextSpan`, `FolderRecord`, `NoteSnapshotRecord`, `BoxStylePreset`, `NoteTemplateRecord`, `FixedGridConfig`.
 - `settings.ts` — `AppSettings`, `ThemeDefinition`, `ToolbarConfig`, `HomeCustomizationConfig`, `AnimationConfig`, `MorphingConfig`, `OpeningAnimationConfig`, `ScrollAnimationConfig`, `WallpaperEffectsConfig`, `AddonRecord`, `UserProfileMode`.
 
 ## Storage (`src/storage/`)
-- `db.ts` — `NotesxFastDB` Dexie schema + `ensureDbReady`, `saveSettings`, `saveNoteSnapshot`, `purgeExpiredTrash`, custom font loader, text/tag/preview extractors.
-- `defaults.ts` — Default themes, settings, box/poster/note templates, morph/scroll/opening defaults, starter notes & quotes.
+- `db.ts` — `NotesxFastDB` Dexie schema + `ensureDbReady` (safe built-in backfill), serialized `saveSettings` write queue, `saveNoteSnapshot`, `purgeExpiredTrash`, custom font loader, text/tag/preview extractors.
+- `defaults.ts` — 10 curated light/pastel/dark/OLED/high-contrast themes, 6 quick note templates, 9 starter quotes, box/poster presets, morph/scroll/opening defaults.
 - `daily.ts` — `ensureDailyEntry`, `reorderDailyLogBoxes` for daily box/note journaling.
 - `backup.ts` — Full `.zip` workspace backup/restore (`JSZip`), image compression, `useMediaBlobUrl`.
 - `configIO.ts` — Settings/theme/quote/toolbar JSON config export & import.

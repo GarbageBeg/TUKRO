@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { OpeningAnimationConfig } from '../types/settings';
 import { TukroLogo } from '../ui/TukroLogo';
 
 interface OpeningAnimationOverlayProps {
   config: OpeningAnimationConfig;
   performanceMode?: boolean;
+  canExit?: boolean;
   onComplete: () => void;
   /** Optional label for accessibility; defaults to "Opening TUKRO". */
   label?: string;
@@ -21,15 +22,19 @@ const BASE_DURATION_MS: Record<Exclude<OpeningAnimationConfig['style'], 'none'>,
 
 /**
  * Full-screen customizable opening animation overlay supporting all four
- * launch styles. Tap anywhere to skip immediately.
+ * launch styles. Tap anywhere to skip immediately once ready.
  */
 export const OpeningAnimationOverlay: React.FC<OpeningAnimationOverlayProps> = ({
   config,
   performanceMode = false,
+  canExit = true,
   onComplete,
   label = 'Opening TUKRO',
 }) => {
   const [exiting, setExiting] = useState(false);
+  const [animFinished, setAnimFinished] = useState(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   const reduced =
     typeof window !== 'undefined' &&
@@ -40,23 +45,43 @@ export const OpeningAnimationOverlay: React.FC<OpeningAnimationOverlayProps> = (
 
   useEffect(() => {
     if (effectiveStyle === 'none' || performanceMode || reduced) {
-      onComplete();
+      setAnimFinished(true);
       return;
     }
 
     const totalMs = Math.round(BASE_DURATION_MS[effectiveStyle] / speed);
-    const exitStartMs = Math.max(260, totalMs - 240);
-
-    const tExit = window.setTimeout(() => setExiting(true), exitStartMs);
-    const tDone = window.setTimeout(() => onComplete(), totalMs);
+    const tDone = window.setTimeout(() => setAnimFinished(true), Math.max(300, totalMs - 220));
 
     return () => {
-      window.clearTimeout(tExit);
       window.clearTimeout(tDone);
     };
-  }, [effectiveStyle, speed, performanceMode, reduced, onComplete]);
+  }, [effectiveStyle, speed, performanceMode, reduced]);
 
-  if (effectiveStyle === 'none' || performanceMode || reduced) return null;
+  useEffect(() => {
+    if (!animFinished || !canExit) return;
+    if (effectiveStyle === 'none' || performanceMode || reduced) {
+      onCompleteRef.current();
+      return;
+    }
+    setExiting(true);
+    const tExit = window.setTimeout(() => {
+      onCompleteRef.current();
+    }, 220);
+    return () => window.clearTimeout(tExit);
+  }, [animFinished, canExit, effectiveStyle, performanceMode, reduced]);
+
+  if (effectiveStyle === 'none' || performanceMode || reduced) {
+    if (!canExit) {
+      return (
+        <div
+          role="status"
+          aria-label={label}
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-[var(--nx-bg)]"
+        />
+      );
+    }
+    return null;
+  }
 
   const durStyle = {
     '--tk-open-speed': `${speed}`,
@@ -67,8 +92,7 @@ export const OpeningAnimationOverlay: React.FC<OpeningAnimationOverlayProps> = (
       role="status"
       aria-label={label}
       onClick={() => {
-        setExiting(true);
-        window.setTimeout(onComplete, 160);
+        setAnimFinished(true);
       }}
       style={durStyle}
       className={`tk-opening-overlay fixed inset-0 z-[120] flex flex-col items-center justify-center bg-[var(--nx-bg)] text-[var(--nx-text)] select-none cursor-pointer ${

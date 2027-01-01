@@ -88,7 +88,7 @@ const SECTIONS: SettingsSectionMeta[] = [
   { id: 'data', label: 'Privacy & data', desc: 'PIN vault, backups & app installation', icon: Database },
 ];
 
-const SETTINGS_GROUPS: { title: string; subtitle: string; items: SettingsSection[] }[] = [
+const POWER_AND_ADVANCED_GROUPS: { title: string; subtitle: string; items: SettingsSection[] }[] = [
   {
     title: 'Personalize',
     subtitle: 'Look, typography & atmosphere',
@@ -108,6 +108,24 @@ const SETTINGS_GROUPS: { title: string; subtitle: string; items: SettingsSection
     title: 'System',
     subtitle: 'Extensions, PIN vault & offline backup',
     items: ['extensions', 'data'],
+  },
+];
+
+const NORMAL_GROUPS: { title: string; subtitle: string; items: SettingsSection[] }[] = [
+  {
+    title: 'Look & Reading',
+    subtitle: 'Themes, fonts & reading comfort',
+    items: ['appearance', 'fonts', 'reading'],
+  },
+  {
+    title: 'Workspace',
+    subtitle: 'Home layout, daily notes & toolbar dock',
+    items: ['home', 'daily', 'toolbar'],
+  },
+  {
+    title: 'System',
+    subtitle: 'PIN vault, backups & offline install',
+    items: ['data'],
   },
 ];
 
@@ -172,9 +190,9 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'toolbar-studio',
     section: 'toolbar',
-    title: 'Collapsible toolbar rows, columns, size & icons',
-    summary: 'Customize multi-row/column editor dock, compress/expand quick row, button sizes, icons, and colors.',
-    keywords: 'toolbar rows columns size icon emoji image color button label reorder hide compress expand',
+    title: 'Toolbar dock position, rows & labels',
+    summary: 'Dock Home toolbar top, bottom, left or right and customize rows, sizes & icons.',
+    keywords: 'toolbar dock top bottom left right rows columns size icon emoji image color button label reorder hide compress expand',
   },
   {
     id: 'quotes',
@@ -193,9 +211,9 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'custom-fonts',
     section: 'fonts',
-    title: 'Import offline fonts',
-    summary: 'Load local .ttf and .woff2 font files directly into IndexedDB.',
-    keywords: 'font ttf woff2 upload custom offline',
+    title: 'Writing fonts, size & offline imports',
+    summary: 'Choose a writing font family, adjust base text size, or import local .ttf/.woff2 files.',
+    keywords: 'font typeface writing size ttf woff2 upload custom offline',
   },
   {
     id: 'extensions',
@@ -230,7 +248,7 @@ interface SettingsViewProps {
   toolbarLayouts: ToolbarLayoutAddon[];
   onBack: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
-  onSelectTheme: (themeId: string) => Promise<void>;
+  onSelectTheme: (themeId: string, extraPatch?: Partial<AppSettings>) => Promise<void>;
   onSaveTheme: (theme: ThemeDefinition) => Promise<void>;
   onDeleteTheme: (themeId: string) => Promise<void>;
   onSaveQuote: (quote: QuoteItem) => Promise<void>;
@@ -283,14 +301,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     () => SECTIONS.filter((s) => allowedSections.has(s.id)),
     [allowedSections],
   );
-  const visibleGroups = useMemo(
-    () =>
-      SETTINGS_GROUPS.map((g) => ({
+  const visibleGroups = useMemo(() => {
+    const source = activeProfile === 'normal' ? NORMAL_GROUPS : POWER_AND_ADVANCED_GROUPS;
+    return source
+      .map((g) => ({
         ...g,
         items: g.items.filter((id) => allowedSections.has(id)),
-      })).filter((g) => g.items.length > 0),
-    [allowedSections],
-  );
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [activeProfile, allowedSections]);
+  const sectionStatusMap = useMemo<Record<SettingsSection, string>>(() => {
+    const fontLabel =
+      SYSTEM_FONTS.find((f) => f.id === settings.editorFont)?.label ??
+      customFonts.find((f) => f.id === settings.editorFont)?.name ??
+      'Default';
+    const enabledAddons = addons.filter((a) => a.enabled).length;
+    const dockSide = (settings.homeToolbarPosition ?? 'top').replace(/^./, (c) => c.toUpperCase());
+    const homeLabel =
+      settings.homeView === 'list'
+        ? 'List'
+        : settings.homeView === 'gallery'
+          ? 'Gallery'
+          : 'Cards';
+    const dailyLabel =
+      settings.dailyMode === 'box'
+        ? 'Log Box'
+        : settings.dailyMode === 'note'
+          ? 'Daily Note'
+          : 'Off';
+    return {
+      appearance: activeTheme.name,
+      fonts: `${fontLabel.split(' (')[0]} · ${settings.editorFontSize}px`,
+      quotes: settings.quotes?.enabled ? `${quotes.length} active` : 'Off',
+      home: homeLabel,
+      editor: `${settings.editorFontSize}px`,
+      reading: `${settings.readerTypography?.pageWidth ?? 'balanced'}`,
+      daily: dailyLabel,
+      toolbar: `${dockSide} dock`,
+      animations: settings.performanceMode ? 'Reduced' : settings.openingAnimation?.style ?? 'morph',
+      extensions: `${enabledAddons} enabled`,
+      data: settings.pinHash ? 'PIN active' : 'Local storage',
+    };
+  }, [activeTheme.name, addons, customFonts, quotes.length, settings]);
   const activeProfileMeta = USER_PROFILE_META[activeProfile];
   const [section, setSection] = useState<SettingsSection>('appearance');
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
@@ -637,30 +689,93 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </h2>
                   <span className="text-xs text-[var(--nx-text-muted)]">{group.subtitle}</span>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {group.items.map((itemId) => {
+                <div className="grid grid-cols-2 gap-3">
+                  {group.items.map((itemId, idx) => {
                     const meta = SECTIONS.find((s) => s.id === itemId);
                     if (!meta) return null;
                     const Icon = meta.icon;
+                    const spanFull =
+                      group.items.length === 1 || (idx === 0 && group.items.length % 2 === 1);
+                    const statusText = sectionStatusMap[meta.id];
+
+                    if (spanFull) {
+                      return (
+                        <button
+                          key={meta.id}
+                          type="button"
+                          onClick={() => openSection(meta.id)}
+                          className="col-span-2 nx-surface-card nx-morph-card nx-press group flex min-h-[92px] w-full items-center justify-between gap-4 rounded-[var(--nx-radius)] p-4 sm:p-5 text-left hover:border-[var(--nx-accent)] cursor-pointer"
+                        >
+                          <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-2px)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                              <Icon className="h-5 w-5" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-base font-semibold text-[var(--nx-text)] truncate">
+                                {meta.label}
+                              </div>
+                              <div className="mt-0.5 text-xs text-[var(--nx-text-muted)] line-clamp-2">
+                                {meta.desc}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-3">
+                            {meta.id === 'appearance' ? (
+                              <div className="hidden sm:flex items-center gap-1.5" aria-hidden="true">
+                                <span
+                                  className="h-4 w-4 rounded-full border border-black/15"
+                                  style={{ backgroundColor: activeTheme.colors.background }}
+                                />
+                                <span
+                                  className="h-4 w-4 rounded-full border border-black/15"
+                                  style={{ backgroundColor: activeTheme.colors.surfaceAlt }}
+                                />
+                                <span
+                                  className="h-4 w-4 rounded-full border border-black/15"
+                                  style={{ backgroundColor: activeTheme.colors.accent }}
+                                />
+                              </div>
+                            ) : null}
+                            <span className="hidden sm:inline text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                              {statusText}
+                            </span>
+                            <ChevronRight
+                              className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)] transition-transform group-hover:translate-x-0.5"
+                              aria-hidden="true"
+                            />
+                          </div>
+                        </button>
+                      );
+                    }
+
                     return (
                       <button
                         key={meta.id}
                         type="button"
                         onClick={() => openSection(meta.id)}
-                        className="nx-surface-card nx-morph-card nx-press group flex min-h-[76px] w-full items-center gap-3.5 rounded-[var(--nx-radius)] p-4 text-left hover:border-[var(--nx-accent)] cursor-pointer"
+                        className="nx-surface-card nx-morph-card nx-press group flex min-h-[126px] w-full flex-col justify-between gap-3 rounded-[var(--nx-radius)] p-4 text-left hover:border-[var(--nx-accent)] cursor-pointer"
                       >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-2px)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
-                          <Icon className="h-5 w-5" aria-hidden="true" />
+                        <div className="flex w-full items-start justify-between gap-2">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-2px)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                            <Icon className="h-5 w-5" aria-hidden="true" />
+                          </div>
+                          <ChevronRight
+                            className="mt-1 h-4 w-4 shrink-0 text-[var(--nx-text-muted)] transition-transform group-hover:translate-x-0.5"
+                            aria-hidden="true"
+                          />
                         </div>
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 w-full">
                           <div className="text-sm font-semibold text-[var(--nx-text)] truncate">
                             {meta.label}
                           </div>
-                          <div className="mt-0.5 text-xs text-[var(--nx-text-muted)] line-clamp-1">
+                          <div className="mt-0.5 text-xs text-[var(--nx-text-muted)] line-clamp-2">
                             {meta.desc}
                           </div>
+                          <div className="mt-2 truncate text-[11px] font-medium text-[var(--nx-accent)] tabular-nums">
+                            {statusText}
+                          </div>
                         </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                       </button>
                     );
                   })}
@@ -669,10 +784,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             ))
           ) : (
             visibleGroups.map((group) => (
-              <section key={group.title} className="space-y-2">
-                <div className="px-1">
-                  <h2 className="text-sm font-semibold text-[var(--nx-text)]">{group.title}</h2>
-                  <p className="text-xs text-[var(--nx-text-muted)]">{group.subtitle}</p>
+              <section key={group.title} className="space-y-1.5">
+                <div className="flex items-baseline justify-between px-1">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-text-muted)]">
+                    {group.title}
+                  </h2>
                 </div>
                 <div className="nx-surface-card overflow-hidden rounded-[var(--nx-radius)] divide-y divide-[var(--nx-border)]">
                   {group.items.map((itemId) => {
@@ -684,20 +800,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         key={meta.id}
                         type="button"
                         onClick={() => openSection(meta.id)}
-                        className="nx-press flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-[var(--nx-surface-alt)]/60 cursor-pointer"
+                        className="nx-press flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--nx-surface-alt)]/60 cursor-pointer"
                       >
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
-                          <Icon className="h-4 w-4" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-semibold text-[var(--nx-text)] truncate">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Icon className="h-4 w-4 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                          <span className="truncate text-sm font-medium text-[var(--nx-text)]">
                             {meta.label}
-                          </div>
-                          <div className="text-xs text-[var(--nx-text-muted)] truncate">
-                            {meta.desc}
-                          </div>
+                          </span>
                         </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)]" aria-hidden="true" />
+                        <div className="flex shrink-0 items-center gap-2 max-w-[48%]">
+                          <span className="truncate text-xs text-[var(--nx-text-muted)] tabular-nums">
+                            {sectionStatusMap[meta.id]}
+                          </span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)]" aria-hidden="true" />
+                        </div>
                       </button>
                     );
                   })}
@@ -732,6 +848,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <NormalSectionPanel
               section={section}
               settings={settings}
+              themes={themes}
+              customFonts={customFonts}
               onUpdateSettings={onUpdateSettings}
               onSelectTheme={onSelectTheme}
             />

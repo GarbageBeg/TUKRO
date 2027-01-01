@@ -50,11 +50,11 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
     label: 'Normal',
     tagline: 'Simple & distraction-free',
     summary:
-      'Clean essentials and familiar presets with complex customization tucked away.',
+      'Clean essentials, curated themes, fonts, and quick toggles without studio clutter.',
     highlights: [
-      '4 classic light & dark themes',
-      'Cards or List layout & text size',
-      'Simple Daily Notes toggle',
+      '10 light, pastel, dark & OLED themes',
+      'Fonts, text size, toolbar dock & layout',
+      'Simple Daily Notes & quick toggles',
     ],
   },
   advanced: {
@@ -85,9 +85,11 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
 
 export const NORMAL_ALLOWED_SECTIONS: ProfileSettingsSectionId[] = [
   'appearance',
+  'fonts',
   'home',
   'reading',
   'daily',
+  'toolbar',
   'data',
 ];
 
@@ -165,11 +167,16 @@ export interface PresetOption<TPatch = Partial<AppSettings>> {
   patch: TPatch;
 }
 
-export const NORMAL_THEME_PRESETS: PresetOption[] = [
+export interface ThemePresetOption extends PresetOption {
+  tone: 'light' | 'dark';
+}
+
+export const NORMAL_THEME_PRESETS: ThemePresetOption[] = [
   {
     id: 'normal-clean-light',
     label: 'Clean Light',
     description: 'Crisp blue accent on bright slate paper',
+    tone: 'light',
     previewColors: ['#f4f6f8', '#ffffff', '#1d4ed8'],
     patch: {
       activeThemeId: 'nordic-crisp',
@@ -182,6 +189,7 @@ export const NORMAL_THEME_PRESETS: PresetOption[] = [
     id: 'normal-calm-paper',
     label: 'Calm Paper',
     description: 'Warm off-white editorial surface with deep moss',
+    tone: 'light',
     previewColors: ['#f7f5f0', '#efece4', '#2c4a3e'],
     patch: {
       activeThemeId: 'editorial-paper',
@@ -191,12 +199,26 @@ export const NORMAL_THEME_PRESETS: PresetOption[] = [
     },
   },
   {
-    id: 'normal-midnight-dark',
-    label: 'Midnight Dark',
-    description: 'Low-glare charcoal ink for evening writing',
-    previewColors: ['#131417', '#1c1e23', '#7aa2f7'],
+    id: 'normal-matcha-cream',
+    label: 'Matcha Cream',
+    description: 'Cozy botanical cream with soft sage accent',
+    tone: 'light',
+    previewColors: ['#f4f6ef', '#e7ecdc', '#4a6b48'],
     patch: {
-      activeThemeId: 'midnight-ink',
+      activeThemeId: 'matcha-cream',
+      appSurface: 'solid-paper',
+      noteSurface: 'solid-paper',
+      blurStyle: 'none',
+    },
+  },
+  {
+    id: 'normal-blush-pastel',
+    label: 'Blush Pastel',
+    description: 'Warm rose-ivory pastel stationery palette',
+    tone: 'light',
+    previewColors: ['#faf2f4', '#f2e4e8', '#a84a68'],
+    patch: {
+      activeThemeId: 'blush-pastel',
       appSurface: 'solid-paper',
       noteSurface: 'solid-paper',
       blurStyle: 'none',
@@ -206,11 +228,77 @@ export const NORMAL_THEME_PRESETS: PresetOption[] = [
     id: 'normal-warm-sepia',
     label: 'Warm Sepia',
     description: 'Soft archival book tone with sienna accent',
+    tone: 'light',
     previewColors: ['#f3ece1', '#fbf7f0', '#8a3b2b'],
     patch: {
       activeThemeId: 'sepia-archive',
       appSurface: 'warm-sepia',
       noteSurface: 'warm-sepia',
+      blurStyle: 'none',
+    },
+  },
+  {
+    id: 'normal-high-contrast-chalk',
+    label: 'High-Contrast Chalk',
+    description: 'Ultra-crisp ink on pure white for maximum clarity',
+    tone: 'light',
+    previewColors: ['#ffffff', '#eceff2', '#09090b'],
+    patch: {
+      activeThemeId: 'high-contrast-chalk',
+      appSurface: 'hairline-minimal',
+      noteSurface: 'high-contrast',
+      blurStyle: 'none',
+    },
+  },
+  {
+    id: 'normal-midnight-dark',
+    label: 'Midnight Dark',
+    description: 'Low-glare charcoal ink for evening writing',
+    tone: 'dark',
+    previewColors: ['#131417', '#1c1e23', '#7aa2f7'],
+    patch: {
+      activeThemeId: 'midnight-ink',
+      appSurface: 'solid-paper',
+      noteSurface: 'solid-paper',
+      blurStyle: 'none',
+    },
+  },
+  {
+    id: 'normal-forest-moss',
+    label: 'Forest Moss',
+    description: 'Deep evergreen dusk with calm mint highlights',
+    tone: 'dark',
+    previewColors: ['#111915', '#19241e', '#6cc495'],
+    patch: {
+      activeThemeId: 'forest-moss',
+      appSurface: 'solid-paper',
+      noteSurface: 'solid-paper',
+      blurStyle: 'none',
+    },
+  },
+  {
+    id: 'normal-twilight-plum',
+    label: 'Twilight Plum',
+    description: 'Cozy plum dusk surface with soft lilac accent',
+    tone: 'dark',
+    previewColors: ['#18141f', '#221d2d', '#c09cf7'],
+    patch: {
+      activeThemeId: 'twilight-plum',
+      appSurface: 'solid-paper',
+      noteSurface: 'solid-paper',
+      blurStyle: 'none',
+    },
+  },
+  {
+    id: 'normal-oled-obsidian',
+    label: 'OLED Pure Black',
+    description: 'True #000000 canvas with high-contrast gold accent',
+    tone: 'dark',
+    previewColors: ['#000000', '#0c0c0e', '#ffd166'],
+    patch: {
+      activeThemeId: 'oled-obsidian',
+      appSurface: 'high-contrast',
+      noteSurface: 'high-contrast',
       blurStyle: 'none',
     },
   },
@@ -328,6 +416,54 @@ export const ADVANCED_LOOK_PRESETS: PresetOption[] = [
     patch: {
       activeThemeId: 'midnight-ink',
       appSurface: 'hairline-minimal',
+      noteSurface: 'high-contrast',
+      blurStyle: 'none',
+      blurOptions: { radius: 0, saturation: 100, brightness: 100, contrast: 100 },
+      wallpaperEffects: { ...DEFAULT_WALLPAPER_EFFECTS, animation: 'none' },
+    },
+  },
+  {
+    id: 'adv-matcha-botanical',
+    label: 'Botanical Matcha',
+    description: 'Cozy matcha paper texture with gentle organic warmth',
+    previewColors: ['#f4f6ef', '#e7ecdc', '#4a6b48'],
+    patch: {
+      activeThemeId: 'matcha-cream',
+      appSurface: 'satin-matte',
+      noteSurface: 'paper-grain',
+      blurStyle: 'none',
+      blurOptions: { radius: 0, saturation: 100, brightness: 100, contrast: 100 },
+      wallpaperEffects: { ...DEFAULT_WALLPAPER_EFFECTS, animation: 'none' },
+    },
+  },
+  {
+    id: 'adv-twilight-glass',
+    label: 'Twilight Velvet',
+    description: 'Deep plum frosted cards with subtle night-sky glow',
+    previewColors: ['#18141f', '#2c253b', '#c09cf7'],
+    patch: {
+      activeThemeId: 'twilight-plum',
+      appSurface: 'frosted-glass',
+      noteSurface: 'frosted-glass',
+      blurStyle: 'soft',
+      blurOptions: { radius: 9, saturation: 114, brightness: 98, contrast: 102 },
+      wallpaperEffects: {
+        ...DEFAULT_WALLPAPER_EFFECTS,
+        animation: 'starfield',
+        animOpacity: 32,
+        animSpeed: 0.8,
+        showAnimWithoutWallpaper: true,
+      },
+    },
+  },
+  {
+    id: 'adv-oled-trueblack',
+    label: 'OLED Pure Studio',
+    description: 'Zero-backlight black canvas with crisp gold contrast',
+    previewColors: ['#000000', '#0c0c0e', '#ffd166'],
+    patch: {
+      activeThemeId: 'oled-obsidian',
+      appSurface: 'high-contrast',
       noteSurface: 'high-contrast',
       blurStyle: 'none',
       blurOptions: { radius: 0, saturation: 100, brightness: 100, contrast: 100 },
@@ -603,8 +739,10 @@ function findClosestNormalThemeId(
   currentThemeId: string,
   themes: ThemeDefinition[],
 ): string {
-  const allowedIds = ['nordic-crisp', 'editorial-paper', 'midnight-ink', 'sepia-archive'];
-  if (allowedIds.includes(currentThemeId)) return currentThemeId;
+  const presetThemeIds = NORMAL_THEME_PRESETS.map((p) => p.patch.activeThemeId).filter(
+    (id): id is string => Boolean(id),
+  );
+  if (presetThemeIds.includes(currentThemeId)) return currentThemeId;
   const active = themes.find((t) => t.id === currentThemeId);
   if (active?.isDark) return 'midnight-ink';
   return 'editorial-paper';
@@ -664,19 +802,22 @@ export function mapToClosestProfilePreset(
       NORMAL_THEME_PRESETS[1];
     const useList = settings.homeView === 'list';
     const densityPreset = useList ? NORMAL_DENSITY_PRESETS[1] : NORMAL_DENSITY_PRESETS[0];
-    const clampedSize = Math.min(20, Math.max(14, Math.round(settings.editorFontSize)));
+    const clampedSize = Math.min(22, Math.max(14, Math.round(settings.editorFontSize)));
 
     return {
       ...base,
       ...themePreset.patch,
       ...densityPreset.patch,
-      homeToolbarPosition: 'top',
+      homeToolbarPosition: settings.homeToolbarPosition ?? 'top',
       editorFontSize: clampedSize,
-      editorFont: 'system-sans',
-      readerTypography: { ...DEFAULT_READER_TYPOGRAPHY },
+      editorFont: settings.editorFont || 'system-sans',
+      readerTypography: {
+        ...DEFAULT_READER_TYPOGRAPHY,
+        ...(settings.readerTypography ?? {}),
+      },
       homeCustomization: {
         ...DEFAULT_HOME_CUSTOMIZATION,
-        showFolders: false,
+        showFolders: Boolean(settings.homeCustomization?.showFolders),
         scrollDirection: 'vertical',
         reverseOrder: false,
         startAtEnd: false,
@@ -698,7 +839,7 @@ export function mapToClosestProfilePreset(
         toolbarMorph: 'subtle',
         cornerMorph: false,
       },
-      openingAnimation: {
+      openingAnimation: settings.openingAnimation ?? {
         style: 'morph-icon',
         frequency: 'per-session',
         speedMultiplier: 1,
@@ -707,7 +848,7 @@ export function mapToClosestProfilePreset(
       scrollAnimation: { ...DEFAULT_SCROLL_ANIMATION, style: 'fade-rise', intensity: 0.65 },
       lightboxGestures: { ...DEFAULT_LIGHTBOX_GESTURES },
       readingGestures: { ...DEFAULT_READING_GESTURES },
-      settingsLayout: 'hub',
+      settingsLayout: settings.settingsLayout ?? 'hub',
     };
   }
 

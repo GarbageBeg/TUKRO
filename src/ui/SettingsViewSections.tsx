@@ -61,7 +61,7 @@ export interface PowerAppearanceSectionProps {
   customFonts: CustomFontRecord[];
   stickyHeaderHeight: number;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
-  onSelectTheme: (themeId: string) => Promise<void>;
+  onSelectTheme: (themeId: string, extraPatch?: Partial<AppSettings>) => Promise<void>;
   onSaveTheme: (theme: ThemeDefinition) => Promise<void>;
   onDeleteTheme: (themeId: string) => Promise<void>;
 }

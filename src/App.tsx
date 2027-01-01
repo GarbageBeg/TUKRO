@@ -7,6 +7,7 @@ import type {
   CustomFontRecord,
   ExtensionPermission,
   MarkdownTemplateDef,
+  OpeningAnimationConfig,
   PosterTemplate,
   QuoteItem,
   ThemeDefinition,
@@ -40,7 +41,6 @@ import { ProfilePickerModal } from './ui/ProfilePickerModal';
 import { QuickScratchpadModal } from './ui/QuickScratchpadModal';
 import { blurOptionsFromPreset, computeBlurFilter } from './ui/surfaces';
 import { TrashBinModal } from './ui/TrashBinModal';
-import { TukroLogo } from './ui/TukroLogo';
 import { buildProfileSwitchPatch, extractProfileSnapshot } from './ui/userProfiles';
 import {
   applyImmersiveMode,
@@ -63,14 +63,100 @@ type RouteView =
   | { name: 'editor'; noteId: string; initialMode?: 'read' | 'edit' }
   | { name: 'settings' };
 
+const LAUNCH_CACHE_KEY = 'tukro.launch.v1';
+const OPENING_SESSION_KEY = 'tukro.opening.played.v1';
+
+interface LaunchCache {
+  activeThemeId: string;
+  openingAnimation: OpeningAnimationConfig;
+  performanceMode: boolean;
+  theme?: ThemeDefinition;
+}
+
+function readLaunchCache(): LaunchCache | null {
+  try {
+    const raw = localStorage.getItem(LAUNCH_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LaunchCache>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      activeThemeId:
+        typeof parsed.activeThemeId === 'string'
+          ? parsed.activeThemeId
+          : DEFAULT_SETTINGS.activeThemeId,
+      openingAnimation: parsed.openingAnimation ?? DEFAULT_OPENING_ANIMATION,
+      performanceMode: Boolean(parsed.performanceMode),
+      theme: parsed.theme,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLaunchCache(settings: AppSettings, activeTheme: ThemeDefinition): void {
+  try {
+    const payload: LaunchCache = {
+      activeThemeId: settings.activeThemeId,
+      openingAnimation: settings.openingAnimation ?? DEFAULT_OPENING_ANIMATION,
+      performanceMode: Boolean(settings.performanceMode),
+      theme: activeTheme,
+    };
+    localStorage.setItem(LAUNCH_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function shouldShowOpeningOnBoot(
+  openCfg: OpeningAnimationConfig,
+  performanceMode: boolean,
+): boolean {
+  if (openCfg.style === 'none' || performanceMode) return false;
+  try {
+    const playedThisSession = sessionStorage.getItem(OPENING_SESSION_KEY) === '1';
+    if (openCfg.frequency === 'every-open' || !playedThisSession) {
+      sessionStorage.setItem(OPENING_SESSION_KEY, '1');
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export default function App() {
+  const [initialBoot] = useState<{
+    settings: AppSettings;
+    themes: ThemeDefinition[];
+    showOpening: boolean;
+  }>(() => {
+    const cached = readLaunchCache();
+    const bootSettings: AppSettings = cached
+      ? {
+          ...DEFAULT_SETTINGS,
+          activeThemeId: cached.activeThemeId,
+          openingAnimation: cached.openingAnimation,
+          performanceMode: cached.performanceMode,
+        }
+      : DEFAULT_SETTINGS;
+    const bootThemes =
+      cached?.theme && !DEFAULT_THEMES.some((t) => t.id === cached.theme?.id)
+        ? [cached.theme, ...DEFAULT_THEMES]
+        : cached?.theme
+          ? DEFAULT_THEMES.map((t) => (t.id === cached.theme?.id ? cached.theme : t))
+          : DEFAULT_THEMES;
+    const openCfg = bootSettings.openingAnimation ?? DEFAULT_OPENING_ANIMATION;
+    const showOpening = shouldShowOpeningOnBoot(openCfg, Boolean(bootSettings.performanceMode));
+    return { settings: bootSettings, themes: bootThemes, showOpening };
+  });
+
   const [ready, setReady] = useState(false);
-  const [showOpening, setShowOpening] = useState(false);
+  const [showOpening, setShowOpening] = useState(initialBoot.showOpening);
   const [route, setRoute] = useState<RouteView>({ name: 'home' });
   const [notes, setNotes] = useState<NoteDocument[]>([]);
   const [folders, setFolders] = useState<FolderRecord[]>([]);
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [themes, setThemes] = useState<ThemeDefinition[]>(DEFAULT_THEMES);
+  const [settings, setSettings] = useState<AppSettings>(initialBoot.settings);
+  const [themes, setThemes] = useState<ThemeDefinition[]>(initialBoot.themes);
   const [quotes, setQuotes] = useState<QuoteItem[]>([]);
   const [posterTemplates, setPosterTemplates] = useState<PosterTemplate[]>(
     DEFAULT_POSTER_TEMPLATES,
@@ -145,27 +231,14 @@ export default function App() {
       if (!active) return;
 
       const openCfg = s.openingAnimation ?? DEFAULT_OPENING_ANIMATION;
-      if (openCfg.style !== 'none' && !s.performanceMode) {
-        const key = 'tukro.opening.played.v1';
-        const playedThisSession = (() => {
-          try {
-            return sessionStorage.getItem(key) === '1';
-          } catch {
-            return false;
-          }
-        })();
-        if (openCfg.frequency === 'every-open' || !playedThisSession) {
-          setShowOpening(true);
-          try {
-            sessionStorage.setItem(key, '1');
-          } catch {
-            // ignore storage errors
-          }
-        }
+      if (openCfg.style === 'none' || s.performanceMode) {
+        setShowOpening(false);
       }
 
       const theme =
         loaded.allThemes.find((t) => t.id === s.activeThemeId) ?? DEFAULT_THEMES[0];
+      writeLaunchCache(s, theme);
+
       if (s.dailyMode && s.dailyAutoCreate) {
         const createdOrExisting = await ensureDailyEntry(s, theme, false);
         if (createdOrExisting && active) {
@@ -322,10 +395,16 @@ export default function App() {
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', activeTheme.colors.background);
 
+    if (ready) {
+      writeLaunchCache(settings, activeTheme);
+    }
+
     void applyImmersiveMode(settings.immersiveMode, activeTheme.isDark);
   }, [
     activeTheme,
     customFonts,
+    ready,
+    settings,
     settings.animation,
     settings.appSurface,
     settings.blurOptions,
@@ -419,18 +498,21 @@ export default function App() {
   );
 
   const handleUpdateSettings = useCallback(async (patch: Partial<AppSettings>) => {
-    const next = await saveSettings(patch);
-    if (next.userProfileSelected && !patch.profileSnapshots) {
-      const tier: UserProfileMode = next.userProfile ?? 'normal';
-      const nextSnapshots = {
-        ...(next.profileSnapshots ?? {}),
-        [tier]: extractProfileSnapshot(next),
-      };
-      const persisted = await saveSettings({ profileSnapshots: nextSnapshots });
-      setSettings(persisted);
-      return;
-    }
-    setSettings(next);
+    const persisted = await saveSettings((current) => {
+      const merged: AppSettings = { ...current, ...patch, id: 'app-settings' };
+      if (merged.userProfileSelected && !patch.profileSnapshots) {
+        const tier: UserProfileMode = merged.userProfile ?? 'normal';
+        return {
+          ...patch,
+          profileSnapshots: {
+            ...(merged.profileSnapshots ?? {}),
+            [tier]: extractProfileSnapshot(merged),
+          },
+        };
+      }
+      return patch;
+    });
+    setSettings(persisted);
   }, []);
 
   const handleSelectProfile = useCallback(
@@ -743,19 +825,33 @@ export default function App() {
   }, []);
 
   const handleSelectTheme = useCallback(
-    async (themeId: string) => {
+    async (themeId: string, extraPatch?: Partial<AppSettings>) => {
       const target = themes.find((t) => t.id === themeId);
-      const patch: Partial<AppSettings> = { activeThemeId: themeId };
-      if (target) {
-        patch.animation = {
-          ...settings.animation,
-          speed: target.animationSpeed,
-          easing: target.animationEasing,
+      const persisted = await saveSettings((current) => {
+        const patch: Partial<AppSettings> = {
+          ...(extraPatch ?? {}),
+          activeThemeId: themeId,
         };
-      }
-      await handleUpdateSettings(patch);
+        if (target && !extraPatch?.animation) {
+          patch.animation = {
+            ...current.animation,
+            speed: target.animationSpeed,
+            easing: target.animationEasing,
+          };
+        }
+        const merged: AppSettings = { ...current, ...patch, id: 'app-settings' };
+        if (merged.userProfileSelected) {
+          const tier: UserProfileMode = merged.userProfile ?? 'normal';
+          patch.profileSnapshots = {
+            ...(merged.profileSnapshots ?? {}),
+            [tier]: extractProfileSnapshot(merged),
+          };
+        }
+        return patch;
+      });
+      setSettings(persisted);
     },
-    [handleUpdateSettings, settings.animation, themes],
+    [themes],
   );
 
   const handleSaveTheme = useCallback(
@@ -868,34 +964,30 @@ export default function App() {
   const activeNote =
     route.name === 'editor' ? notes.find((n) => n.id === route.noteId) : undefined;
 
-  if (!ready) {
-    return (
-      <div className="nx-app-shell flex flex-col items-center justify-center gap-3">
-        <TukroLogo size={44} />
-        <span className="text-sm text-[var(--nx-text-muted)]">Opening TUKRO…</span>
-      </div>
-    );
-  }
-
   return (
     <div className="nx-app-shell relative">
       {showOpening && (
         <OpeningAnimationOverlay
           config={settings.openingAnimation ?? DEFAULT_OPENING_ANIMATION}
           performanceMode={Boolean(settings.performanceMode)}
+          canExit={ready}
           onComplete={() => setShowOpening(false)}
         />
       )}
-      {ready && !showOpening && !settings.userProfileSelected && (
-        <ProfilePickerModal
-          mode="onboarding"
-          currentProfile={settings.userProfile ?? 'normal'}
-          savedSnapshots={settings.profileSnapshots}
-          onSelect={(target, forceClosestPreset) => {
-            void handleSelectProfile(target, forceClosestPreset);
-          }}
-        />
-      )}
+      {!ready ? (
+        <div className="min-h-[100dvh]" aria-hidden="true" />
+      ) : (
+        <>
+          {!showOpening && !settings.userProfileSelected && (
+            <ProfilePickerModal
+              mode="onboarding"
+              currentProfile={settings.userProfile ?? 'normal'}
+              savedSnapshots={settings.profileSnapshots}
+              onSelect={(target, forceClosestPreset) => {
+                void handleSelectProfile(target, forceClosestPreset);
+              }}
+            />
+          )}
       {/* Custom Home Screen Wallpaper, Effects & Top-Layer Animation */}
       {route.name === 'home' && (
         <WallpaperBackdrop
@@ -1236,7 +1328,9 @@ export default function App() {
         />
       )}
 
-      <OfflineIndicator />
+          <OfflineIndicator />
+        </>
+      )}
     </div>
   );
 }

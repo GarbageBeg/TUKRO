@@ -139,21 +139,43 @@ export async function ensureDbReady(): Promise<AppSettings> {
       return { ...DEFAULT_SETTINGS, appOpenCount: 1, lastOpenedAt: now };
     }
 
-    const existingThemeCount = await db.themes.count();
-    if (existingThemeCount === 0) {
-      await db.themes.bulkPut(DEFAULT_THEMES);
+    const [
+      existingThemeIds,
+      existingPosterIds,
+      existingBoxPresetIds,
+      existingNoteTplIds,
+      existingQuoteIds,
+    ] = await Promise.all([
+      db.themes.toCollection().primaryKeys(),
+      db.posterTemplates.toCollection().primaryKeys(),
+      db.boxPresets.toCollection().primaryKeys(),
+      db.noteTemplates.toCollection().primaryKeys(),
+      db.quotes.toCollection().primaryKeys(),
+    ]);
+
+    const missingThemes = DEFAULT_THEMES.filter((t) => !existingThemeIds.includes(t.id));
+    if (missingThemes.length > 0) {
+      await db.themes.bulkPut(missingThemes);
     }
-    const existingPosterCount = await db.posterTemplates.count();
-    if (existingPosterCount === 0) {
-      await db.posterTemplates.bulkPut(DEFAULT_POSTER_TEMPLATES);
+
+    const missingPosters = DEFAULT_POSTER_TEMPLATES.filter((p) => !existingPosterIds.includes(p.id));
+    if (missingPosters.length > 0) {
+      await db.posterTemplates.bulkPut(missingPosters);
     }
-    const existingBoxPresetCount = await db.boxPresets.count();
-    if (existingBoxPresetCount === 0) {
-      await db.boxPresets.bulkPut(DEFAULT_BOX_PRESETS);
+
+    const missingBoxPresets = DEFAULT_BOX_PRESETS.filter((b) => !existingBoxPresetIds.includes(b.id));
+    if (missingBoxPresets.length > 0) {
+      await db.boxPresets.bulkPut(missingBoxPresets);
     }
-    const existingNoteTplCount = await db.noteTemplates.count();
-    if (existingNoteTplCount === 0) {
-      await db.noteTemplates.bulkPut(DEFAULT_NOTE_TEMPLATES);
+
+    const missingNoteTpls = DEFAULT_NOTE_TEMPLATES.filter((t) => !existingNoteTplIds.includes(t.id));
+    if (missingNoteTpls.length > 0) {
+      await db.noteTemplates.bulkPut(missingNoteTpls);
+    }
+
+    const missingStarterQuotes = createStarterQuotes(now).filter((q) => !existingQuoteIds.includes(q.id));
+    if (missingStarterQuotes.length > 0) {
+      await db.quotes.bulkPut(missingStarterQuotes);
     }
 
     await purgeExpiredTrash(30).catch(() => 0);
@@ -363,15 +385,29 @@ export async function saveNoteSnapshot(
   return record;
 }
 
-export async function saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
-  const current = (await db.settings.get('app-settings')) ?? DEFAULT_SETTINGS;
-  const next: AppSettings = {
-    ...current,
-    ...patch,
-    id: 'app-settings',
+let settingsWriteQueue: Promise<AppSettings> = Promise.resolve(DEFAULT_SETTINGS);
+
+export function saveSettings(
+  patchOrUpdater:
+    | Partial<AppSettings>
+    | ((current: AppSettings) => Partial<AppSettings>),
+): Promise<AppSettings> {
+  const run = async (): Promise<AppSettings> => {
+    const current = (await db.settings.get('app-settings')) ?? DEFAULT_SETTINGS;
+    const patch =
+      typeof patchOrUpdater === 'function' ? patchOrUpdater(current) : patchOrUpdater;
+    const next: AppSettings = {
+      ...current,
+      ...patch,
+      id: 'app-settings',
+    };
+    await db.settings.put(next);
+    return next;
   };
-  await db.settings.put(next);
-  return next;
+
+  const nextTask = settingsWriteQueue.then(run, run);
+  settingsWriteQueue = nextTask;
+  return nextTask;
 }
 
 const loadedFontIds = new Set<string>();
