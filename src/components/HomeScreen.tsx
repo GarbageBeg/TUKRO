@@ -3,6 +3,7 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronRight,
   FileText,
   Folder,
   FolderPlus,
@@ -11,6 +12,7 @@ import {
   LayoutTemplate,
   List,
   Lock,
+  Pencil,
   Pin,
   Plus,
   Search,
@@ -42,8 +44,9 @@ import {
 } from '../core/db';
 import { useMediaBlobUrl } from '../core/imageUtils';
 import { triggerHaptic } from '../core/haptics';
+import { useLongPress } from '../core/longPress';
 import { HomeToolbarButtonIconView } from '../core/toolbarIcons';
-import { DEFAULT_SCROLL_ANIMATION } from '../core/defaults';
+import { DEFAULT_HOME_CUSTOMIZATION, DEFAULT_SCROLL_ANIMATION } from '../core/defaults';
 import { useScrollMotion } from '../hooks/useScrollMotion';
 import { ScrollProgressBar } from './ScrollProgressBar';
 import { FolderPickerModal, ManageFoldersModal, TagEditorModal } from './FolderTagModals';
@@ -102,7 +105,11 @@ interface NoteItemProps {
   isDark: boolean;
   index: number;
   isLockedMasked?: boolean;
+  selectMode?: boolean;
+  selected?: boolean;
+  longPressEnabled?: boolean;
   onOpen: (id: string, mode?: 'read' | 'edit') => void;
+  onLongPress?: (note: NoteDocument) => void;
   onSwipeAction: (note: NoteDocument, action: SwipeActionId) => void;
 }
 
@@ -114,9 +121,17 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
   isDark,
   index,
   isLockedMasked = false,
+  selectMode = false,
+  selected = false,
+  longPressEnabled = false,
   onOpen,
+  onLongPress,
   onSwipeAction,
 }) => {
+  const longPress = useLongPress({
+    enabled: longPressEnabled && Boolean(onLongPress),
+    onLongPress: () => onLongPress?.(note),
+  });
   const opts = viewMode === 'cards' ? settings.cards : settings.list;
   const thumbBlobId = !isLockedMasked && opts.showThumbnail ? extractFirstImageBlobId(note) : undefined;
   const thumbUrl = useMediaBlobUrl(thumbBlobId);
@@ -160,8 +175,11 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
       className={viewMode === 'cards' ? 'h-full' : ''}
     >
       <article
-        className={`nx-home-item nx-scroll-item nx-item-enter nx-press nx-card-lift nx-surface-card group relative overflow-hidden focus-within:border-[var(--nx-accent)] ${
+        {...longPress.handlers}
+        className={`nx-home-item nx-scroll-item nx-item-enter nx-press nx-card-lift nx-surface-card group relative overflow-hidden focus-within:border-[var(--nx-accent)] transition-transform duration-150 ${
           viewMode === 'cards' ? 'h-full' : ''
+        } ${longPress.pressing ? 'scale-[0.98]' : ''} ${
+          selected ? 'ring-2 ring-[var(--nx-accent)]' : ''
         }`}
         style={{
           borderRadius: opts.cornerRadius,
@@ -169,6 +187,18 @@ const NoteCardOrRow: React.FC<NoteItemProps> = ({
           animationDelay: `${Math.min(index, 10) * 24}ms`,
         }}
       >
+        {selectMode && (
+          <div
+            aria-hidden="true"
+            className={`absolute right-2.5 top-2.5 z-20 flex h-6 w-6 items-center justify-center rounded-full border ${
+              selected
+                ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                : 'border-[var(--nx-border)] bg-[var(--nx-surface)]/90'
+            }`}
+          >
+            {selected && <Check className="h-3.5 w-3.5" />}
+          </div>
+        )}
         {hasWallpaper && wallpaperUrl && (
           <>
             <img
@@ -322,7 +352,11 @@ interface GalleryTileProps {
   isDark: boolean;
   index: number;
   isLockedMasked?: boolean;
+  selectMode?: boolean;
+  selected?: boolean;
+  longPressEnabled?: boolean;
   onOpen: (id: string, mode?: 'read' | 'edit') => void;
+  onLongPress?: (note: NoteDocument) => void;
   onSwipeAction: (note: NoteDocument, action: SwipeActionId) => void;
 }
 
@@ -333,9 +367,17 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
   isDark,
   index,
   isLockedMasked = false,
+  selectMode = false,
+  selected = false,
+  longPressEnabled = false,
   onOpen,
+  onLongPress,
   onSwipeAction,
 }) => {
+  const longPress = useLongPress({
+    enabled: longPressEnabled && Boolean(onLongPress),
+    onLongPress: () => onLongPress?.(note),
+  });
   const g = settings.gallery;
   const firstContentImage = note.blocks.find(
     (b) => (b.type === 'image' && b.blobId) || (b.type === 'poster' && b.imageBlobId),
@@ -380,13 +422,28 @@ const NoteGalleryTile: React.FC<GalleryTileProps> = ({
       onTrigger={(action) => onSwipeAction(note, action)}
     >
       <article
-        className="nx-home-item nx-scroll-item nx-item-enter nx-press nx-card-lift nx-surface-card relative flex flex-col overflow-hidden focus-within:border-[var(--nx-accent)]"
+        {...longPress.handlers}
+        className={`nx-home-item nx-scroll-item nx-item-enter nx-press nx-card-lift nx-surface-card relative flex flex-col overflow-hidden focus-within:border-[var(--nx-accent)] transition-transform duration-150 ${
+          longPress.pressing ? 'scale-[0.98]' : ''
+        } ${selected ? 'ring-2 ring-[var(--nx-accent)]' : ''}`}
         style={{
           borderRadius: g.cornerRadius,
           boxShadow: shadowStyle(g.shadow, isDark),
           animationDelay: `${Math.min(index, 12) * 24}ms`,
         }}
       >
+        {selectMode && (
+          <div
+            aria-hidden="true"
+            className={`absolute right-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border ${
+              selected
+                ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                : 'border-[var(--nx-border)] bg-[var(--nx-surface)]/90'
+            }`}
+          >
+            {selected && <Check className="h-3.5 w-3.5" />}
+          </div>
+        )}
         <div className={`relative w-full overflow-hidden bg-[var(--nx-surface-alt)]/60 ${aspectClass}`}>
           <button
             type="button"
@@ -547,8 +604,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [tagModalNoteId, setTagModalNoteId] = useState<string | null>(null);
   const [manageFoldersOpen, setManageFoldersOpen] = useState(false);
   const [undoToast, setUndoToast] = useState<{ note: NoteDocument; timer: number } | null>(null);
+  const [quickActionNoteId, setQuickActionNoteId] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchFolderOpen, setBatchFolderOpen] = useState(false);
+  const [batchTagOpen, setBatchTagOpen] = useState(false);
+  const [batchTagDraft, setBatchTagDraft] = useState('');
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const [indexExpanded, setIndexExpanded] = useState(true);
   const viewBtnRef = React.useRef<HTMLButtonElement>(null);
   const filtersBtnRef = React.useRef<HTMLButtonElement>(null);
+  const notesScrollRef = React.useRef<HTMLDivElement>(null);
+
+  const hc = settings.homeCustomization ?? DEFAULT_HOME_CUSTOMIZATION;
+  const isHorizontal = hc.scrollDirection === 'horizontal';
 
   useBackHandler(searchOpen, () => {
     setSearchOpen(false);
@@ -556,13 +625,70 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   });
   useBackHandler(viewMenuOpen, () => setViewMenuOpen(false));
   useBackHandler(filtersMenuOpen, () => setFiltersMenuOpen(false));
+  useBackHandler(Boolean(quickActionNoteId), () => setQuickActionNoteId(null));
+  useBackHandler(batchFolderOpen, () => setBatchFolderOpen(false));
+  useBackHandler(batchTagOpen, () => setBatchTagOpen(false));
+  useBackHandler(selectMode && !batchFolderOpen && !batchTagOpen, () => {
+    setSelectMode(false);
+    setSelectedIds(new Set());
+  });
 
   const folderMap = useMemo(
     () => new Map(folders.map((f) => [f.id, f.name])),
     [folders],
   );
 
+  const toggleSelectNote = (noteId: string) => {
+    triggerHaptic('tick');
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(noteId)) next.delete(noteId);
+      else next.add(noteId);
+      return next;
+    });
+  };
+
+  const handleCardLongPress = (note: NoteDocument) => {
+    if (selectMode) {
+      toggleSelectNote(note.id);
+      return;
+    }
+    const mode = hc.longPressMode;
+    if (mode === 'none') return;
+    triggerHaptic('snap');
+    switch (mode) {
+      case 'menu':
+        setQuickActionNoteId(note.id);
+        break;
+      case 'select':
+        setSelectMode(true);
+        setSelectedIds(new Set([note.id]));
+        break;
+      case 'pin':
+        void onTogglePin(note.id);
+        break;
+      case 'folder':
+        setFolderModalNoteId(note.id);
+        break;
+      case 'tags':
+        setTagModalNoteId(note.id);
+        break;
+      case 'edit':
+        onOpenNote(note.id, 'edit');
+        break;
+      case 'delete':
+        triggerDeleteWithUndo(note.id);
+        break;
+      default:
+        break;
+    }
+  };
+
   const openNoteSmart = (noteId: string, forcedMode?: 'read' | 'edit') => {
+    if (selectMode && !forcedMode) {
+      toggleSelectNote(noteId);
+      return;
+    }
     triggerHaptic('tap');
     if (forcedMode) {
       onOpenNote(noteId, forcedMode);
@@ -700,14 +826,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const filteredNotes = useMemo(() => {
     const q = query.trim().toLowerCase();
     const sorted = [...notes].sort((a, b) => {
-      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-      return b.updatedAt - a.updatedAt;
+      if (hc.pinnedFirst && Boolean(a.pinned) !== Boolean(b.pinned)) {
+        return a.pinned ? -1 : 1;
+      }
+      let cmp = 0;
+      if (hc.sortBy === 'created') {
+        cmp = (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt);
+      } else if (hc.sortBy === 'title') {
+        cmp = (a.title || 'Untitled').localeCompare(b.title || 'Untitled');
+      } else {
+        cmp = b.updatedAt - a.updatedAt;
+      }
+      return hc.reverseOrder ? -cmp : cmp;
     });
     return sorted.filter((n) => {
       if (activeFolderFilter === '__pinned__' && !n.pinned) return false;
+      if (activeFolderFilter === '__unfiled__' && n.folderId) return false;
       if (
         activeFolderFilter !== '__all__' &&
         activeFolderFilter !== '__pinned__' &&
+        activeFolderFilter !== '__unfiled__' &&
         n.folderId !== activeFolderFilter
       ) {
         return false;
@@ -720,7 +858,37 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       if (n.locked && !isVaultUnlocked) return false;
       return extractNotePlainText(n).toLowerCase().includes(q);
     });
-  }, [activeFolderFilter, activeTagFilter, isVaultUnlocked, notes, query]);
+  }, [
+    activeFolderFilter,
+    activeTagFilter,
+    hc.pinnedFirst,
+    hc.reverseOrder,
+    hc.sortBy,
+    isVaultUnlocked,
+    notes,
+    query,
+  ]);
+
+  const visibleHomeFolders = useMemo(() => {
+    if (!hc.showFolders) return [] as { folder: FolderRecord; count: number }[];
+    const rows = folders.map((folder) => ({
+      folder,
+      count: notes.filter((n) => n.folderId === folder.id).length,
+    }));
+    return hc.showEmptyFolders ? rows : rows.filter((r) => r.count > 0);
+  }, [folders, hc.showEmptyFolders, hc.showFolders, notes]);
+
+  useEffect(() => {
+    if (!hc.startAtEnd) return;
+    const id = window.requestAnimationFrame(() => {
+      if (isHorizontal && notesScrollRef.current) {
+        notesScrollRef.current.scrollLeft = notesScrollRef.current.scrollWidth;
+      } else if (!isHorizontal) {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'auto' });
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [hc.startAtEnd, isHorizontal, activeFolderFilter, activeTagFilter, notes.length]);
 
   const { regularNotes, dailyGroups } = useMemo(() => {
     if (settings.dailyMode !== 'note') {
@@ -1137,8 +1305,92 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   };
 
-  const renderNoteCollection = (list: NoteDocument[]) => {
+  const renderNoteCollection = (list: NoteDocument[], includeGridFolders = false) => {
     const isMasked = (n: NoteDocument) => Boolean(n.locked && hasPinVault && !isVaultUnlocked);
+    const lpEnabled = hc.longPressMode !== 'none';
+    const gridFolderCards =
+      includeGridFolders &&
+      hc.showFolders &&
+      hc.folderLayout === 'grid' &&
+      activeFolderFilter === '__all__' &&
+      visibleHomeFolders.length > 0
+        ? visibleHomeFolders.map(({ folder, count }) => (
+            <button
+              key={`folder-card-${folder.id}`}
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setActiveFolderFilter(folder.id);
+              }}
+              className={`nx-surface-card nx-press flex min-h-[44px] flex-col justify-between rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-4 text-left hover:border-[var(--nx-accent)] cursor-pointer ${
+                isHorizontal ? 'w-[70vw] max-w-[240px] shrink-0 snap-start' : 'h-full'
+              }`}
+            >
+              <Folder className="h-5 w-5 text-[var(--nx-accent)]" aria-hidden="true" />
+              <div className="mt-4 min-w-0">
+                <h3 className="truncate text-sm font-semibold text-[var(--nx-text)]">
+                  {folder.name}
+                </h3>
+                {hc.showFolderCounts && (
+                  <p className="mt-0.5 text-xs text-[var(--nx-text-muted)] tabular-nums">
+                    {count} {count === 1 ? 'note' : 'notes'}
+                  </p>
+                )}
+              </div>
+            </button>
+          ))
+        : null;
+
+    if (isHorizontal) {
+      return (
+        <div
+          key="horizontal-shelf"
+          ref={notesScrollRef}
+          className="nx-view-enter flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory"
+        >
+          {gridFolderCards}
+          {list.map((n, idx) => (
+            <div
+              key={n.id}
+              className="w-[78vw] max-w-[300px] shrink-0 snap-start"
+            >
+              {settings.homeView === 'gallery' ? (
+                <NoteGalleryTile
+                  note={n}
+                  folderName={n.folderId ? folderMap.get(n.folderId) : undefined}
+                  settings={settings}
+                  isDark={activeTheme.isDark}
+                  index={idx}
+                  isLockedMasked={isMasked(n)}
+                  selectMode={selectMode}
+                  selected={selectedIds.has(n.id)}
+                  longPressEnabled={lpEnabled}
+                  onOpen={openNoteSmart}
+                  onLongPress={handleCardLongPress}
+                  onSwipeAction={handleSwipeAction}
+                />
+              ) : (
+                <NoteCardOrRow
+                  note={n}
+                  folderName={n.folderId ? folderMap.get(n.folderId) : undefined}
+                  viewMode="cards"
+                  settings={settings}
+                  isDark={activeTheme.isDark}
+                  index={idx}
+                  isLockedMasked={isMasked(n)}
+                  selectMode={selectMode}
+                  selected={selectedIds.has(n.id)}
+                  longPressEnabled={lpEnabled}
+                  onOpen={openNoteSmart}
+                  onLongPress={handleCardLongPress}
+                  onSwipeAction={handleSwipeAction}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      );
+    }
 
     if (settings.homeView === 'gallery') {
       return (
@@ -1147,6 +1399,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           className={`nx-view-enter grid ${galleryGridCols}`}
           style={{ gap: settings.gallery.spacing }}
         >
+          {gridFolderCards}
           {list.map((n, idx) => (
             <NoteGalleryTile
               key={n.id}
@@ -1156,7 +1409,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               isDark={activeTheme.isDark}
               index={idx}
               isLockedMasked={isMasked(n)}
+              selectMode={selectMode}
+              selected={selectedIds.has(n.id)}
+              longPressEnabled={lpEnabled}
               onOpen={openNoteSmart}
+              onLongPress={handleCardLongPress}
               onSwipeAction={handleSwipeAction}
             />
           ))}
@@ -1165,6 +1422,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
 
     if (settings.homeView === 'list') {
+      if (gridFolderCards) {
+        return (
+          <div key="list-with-folders" className="nx-view-enter space-y-2.5">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              {gridFolderCards}
+            </div>
+            <div className="space-y-2" style={{ gap: settings.list.spacing }}>
+              {list.map((n, idx) => (
+                <NoteCardOrRow
+                  key={n.id}
+                  note={n}
+                  folderName={n.folderId ? folderMap.get(n.folderId) : undefined}
+                  viewMode="list"
+                  settings={settings}
+                  isDark={activeTheme.isDark}
+                  index={idx}
+                  isLockedMasked={isMasked(n)}
+                  selectMode={selectMode}
+                  selected={selectedIds.has(n.id)}
+                  longPressEnabled={lpEnabled}
+                  onOpen={openNoteSmart}
+                  onLongPress={handleCardLongPress}
+                  onSwipeAction={handleSwipeAction}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      }
       return (
         <div key="list-view" className="nx-view-enter">
           <VirtualList
@@ -1181,7 +1467,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 isDark={activeTheme.isDark}
                 index={idx}
                 isLockedMasked={isMasked(n)}
+                selectMode={selectMode}
+                selected={selectedIds.has(n.id)}
+                longPressEnabled={lpEnabled}
                 onOpen={openNoteSmart}
+                onLongPress={handleCardLongPress}
                 onSwipeAction={handleSwipeAction}
               />
             )}
@@ -1190,7 +1480,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       );
     }
 
-    const useChunking = list.length >= 48;
+    const useChunking = list.length >= 48 && !gridFolderCards;
     if (!useChunking) {
       return (
         <div
@@ -1198,6 +1488,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           className={`nx-view-enter grid ${cardGridCols}`}
           style={{ gap: settings.cards.spacing }}
         >
+          {gridFolderCards}
           {list.map((n, idx) => (
             <NoteCardOrRow
               key={n.id}
@@ -1208,7 +1499,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               isDark={activeTheme.isDark}
               index={idx}
               isLockedMasked={isMasked(n)}
+              selectMode={selectMode}
+              selected={selectedIds.has(n.id)}
+              longPressEnabled={lpEnabled}
               onOpen={openNoteSmart}
+              onLongPress={handleCardLongPress}
               onSwipeAction={handleSwipeAction}
             />
           ))}
@@ -1246,7 +1541,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   isDark={activeTheme.isDark}
                   index={rowIdx * colCount + colIdx}
                   isLockedMasked={isMasked(n)}
+                  selectMode={selectMode}
+                  selected={selectedIds.has(n.id)}
+                  longPressEnabled={lpEnabled}
                   onOpen={openNoteSmart}
+                  onLongPress={handleCardLongPress}
                   onSwipeAction={handleSwipeAction}
                 />
               ))}
@@ -1552,6 +1851,163 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
 
+        {/* Home Folder Shelf (bar / cards / index) */}
+        {hc.showFolders && visibleHomeFolders.length > 0 && hc.folderLayout === 'bar' && (
+          <nav
+            aria-label="Folders"
+            className="mt-5 flex items-center gap-1.5 overflow-x-auto pb-1"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setActiveFolderFilter('__all__');
+              }}
+              aria-pressed={activeFolderFilter === '__all__'}
+              className={`nx-press min-h-[38px] shrink-0 rounded-[var(--nx-radius)] border px-3 text-xs font-medium cursor-pointer ${
+                activeFolderFilter === '__all__'
+                  ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                  : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]'
+              }`}
+            >
+              All{hc.showFolderCounts ? ` (${notes.length})` : ''}
+            </button>
+            {visibleHomeFolders.map(({ folder, count }) => {
+              const active = activeFolderFilter === folder.id;
+              return (
+                <button
+                  key={folder.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setActiveFolderFilter(active ? '__all__' : folder.id);
+                  }}
+                  aria-pressed={active}
+                  className={`nx-press inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-[var(--nx-radius)] border px-3 text-xs font-medium cursor-pointer ${
+                    active
+                      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                      : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]'
+                  }`}
+                >
+                  <Folder className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{folder.name}</span>
+                  {hc.showFolderCounts && <span className="tabular-nums opacity-70">{count}</span>}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+
+        {hc.showFolders && visibleHomeFolders.length > 0 && hc.folderLayout === 'cards' && (
+          <section aria-label="Folders" className="mt-5">
+            <div className="mb-2 flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
+              <span className="font-medium tracking-wide uppercase">Folders</span>
+              {activeFolderFilter !== '__all__' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveFolderFilter('__all__')}
+                  className="text-[var(--nx-accent)] hover:underline cursor-pointer"
+                >
+                  Show all
+                </button>
+              )}
+            </div>
+            <div className="flex gap-2.5 overflow-x-auto pb-1 snap-x snap-mandatory">
+              {visibleHomeFolders.map(({ folder, count }) => {
+                const active = activeFolderFilter === folder.id;
+                return (
+                  <button
+                    key={folder.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      setActiveFolderFilter(active ? '__all__' : folder.id);
+                    }}
+                    aria-pressed={active}
+                    className={`nx-surface-card nx-press flex min-h-[76px] min-w-[140px] shrink-0 snap-start flex-col justify-between rounded-[var(--nx-radius)] border p-3 text-left cursor-pointer ${
+                      active ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)]' : 'border-[var(--nx-border)]'
+                    }`}
+                  >
+                    <Folder className="h-4 w-4 text-[var(--nx-accent)]" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-[var(--nx-text)]">
+                        {folder.name}
+                      </span>
+                      {hc.showFolderCounts && (
+                        <span className="text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                          {count} {count === 1 ? 'note' : 'notes'}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {hc.showFolders && visibleHomeFolders.length > 0 && hc.folderLayout === 'index' && (
+          <section
+            aria-label="Folder index"
+            className="nx-surface-card mt-5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-3"
+          >
+            <button
+              type="button"
+              onClick={() => setIndexExpanded((v) => !v)}
+              className="flex min-h-[36px] w-full items-center justify-between text-xs font-semibold text-[var(--nx-text)] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {indexExpanded ? (
+                  <ChevronDown className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                )}
+                Folder index
+              </span>
+              <span className="text-[var(--nx-text-muted)] tabular-nums">
+                {visibleHomeFolders.length}
+              </span>
+            </button>
+            {indexExpanded && (
+              <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveFolderFilter('__all__')}
+                  className={`flex min-h-[40px] items-center justify-between rounded-md px-2.5 text-xs font-medium cursor-pointer ${
+                    activeFolderFilter === '__all__'
+                      ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                      : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]/50'
+                  }`}
+                >
+                  <span>All notes</span>
+                  {hc.showFolderCounts && <span className="tabular-nums opacity-70">{notes.length}</span>}
+                </button>
+                {visibleHomeFolders.map(({ folder, count }) => {
+                  const active = activeFolderFilter === folder.id;
+                  return (
+                    <button
+                      key={folder.id}
+                      type="button"
+                      onClick={() => setActiveFolderFilter(active ? '__all__' : folder.id)}
+                      className={`flex min-h-[40px] items-center justify-between rounded-md px-2.5 text-xs font-medium cursor-pointer ${
+                        active
+                          ? 'bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                          : 'text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)]/50'
+                      }`}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <Folder className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{folder.name}</span>
+                      </span>
+                      {hc.showFolderCounts && <span className="tabular-nums opacity-70">{count}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Quiet metadata count */}
         <div className="mt-5 mb-3 flex items-center justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
           <span>
@@ -1630,24 +2086,119 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </section>
             ))}
 
-            {regularNotes.length > 0 && (
-              <section aria-label="Notes">
-                {dailyGroups.length > 0 && (
-                  <div className="mb-3 flex items-center gap-2 border-b border-[var(--nx-border)] pb-2">
-                    <h2
-                      className="text-base font-semibold text-[var(--nx-text)]"
-                      style={{ fontFamily: 'var(--nx-font-display)' }}
-                    >
-                      Notes
-                    </h2>
-                    <span className="text-xs text-[var(--nx-text-muted)] tabular-nums">
-                      · {regularNotes.length}
-                    </span>
-                  </div>
-                )}
-                {renderNoteCollection(regularNotes)}
-              </section>
-            )}
+            {regularNotes.length > 0 &&
+              (hc.showFolders &&
+              hc.folderLayout === 'grouped' &&
+              activeFolderFilter === '__all__' &&
+              visibleHomeFolders.length > 0 ? (
+                <div className="space-y-6">
+                  {visibleHomeFolders.map(({ folder }) => {
+                    const groupNotes = regularNotes.filter((n) => n.folderId === folder.id);
+                    if (groupNotes.length === 0 && !hc.showEmptyFolders) return null;
+                    const collapsed = collapsedFolders.has(folder.id);
+                    return (
+                      <section key={folder.id} aria-label={folder.name}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCollapsedFolders((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(folder.id)) next.delete(folder.id);
+                              else next.add(folder.id);
+                              return next;
+                            })
+                          }
+                          className="mb-3 flex min-h-[40px] w-full items-center justify-between border-b border-[var(--nx-border)] pb-2 text-left cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            {collapsed ? (
+                              <ChevronRight className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                            )}
+                            <Folder className="h-4 w-4 text-[var(--nx-accent)]" aria-hidden="true" />
+                            <h2
+                              className="text-base font-semibold text-[var(--nx-text)]"
+                              style={{ fontFamily: 'var(--nx-font-display)' }}
+                            >
+                              {folder.name}
+                            </h2>
+                          </span>
+                          {hc.showFolderCounts && (
+                            <span className="text-xs text-[var(--nx-text-muted)] tabular-nums">
+                              {groupNotes.length}
+                            </span>
+                          )}
+                        </button>
+                        {!collapsed &&
+                          (groupNotes.length > 0 ? (
+                            renderNoteCollection(groupNotes)
+                          ) : (
+                            <p className="text-xs text-[var(--nx-text-muted)]">No notes in this folder.</p>
+                          ))}
+                      </section>
+                    );
+                  })}
+                  {(() => {
+                    const unfiled = regularNotes.filter((n) => !n.folderId);
+                    if (unfiled.length === 0) return null;
+                    const collapsed = collapsedFolders.has('__unfiled__');
+                    return (
+                      <section aria-label="Unfiled notes">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCollapsedFolders((prev) => {
+                              const next = new Set(prev);
+                              if (next.has('__unfiled__')) next.delete('__unfiled__');
+                              else next.add('__unfiled__');
+                              return next;
+                            })
+                          }
+                          className="mb-3 flex min-h-[40px] w-full items-center justify-between border-b border-[var(--nx-border)] pb-2 text-left cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            {collapsed ? (
+                              <ChevronRight className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                            )}
+                            <h2
+                              className="text-base font-semibold text-[var(--nx-text)]"
+                              style={{ fontFamily: 'var(--nx-font-display)' }}
+                            >
+                              Unfiled
+                            </h2>
+                          </span>
+                          {hc.showFolderCounts && (
+                            <span className="text-xs text-[var(--nx-text-muted)] tabular-nums">
+                              {unfiled.length}
+                            </span>
+                          )}
+                        </button>
+                        {!collapsed && renderNoteCollection(unfiled)}
+                      </section>
+                    );
+                  })()}
+                </div>
+              ) : (
+                <section aria-label="Notes">
+                  {dailyGroups.length > 0 && (
+                    <div className="mb-3 flex items-center gap-2 border-b border-[var(--nx-border)] pb-2">
+                      <h2
+                        className="text-base font-semibold text-[var(--nx-text)]"
+                        style={{ fontFamily: 'var(--nx-font-display)' }}
+                      >
+                        Notes
+                      </h2>
+                      <span className="text-xs text-[var(--nx-text-muted)] tabular-nums">
+                        · {regularNotes.length}
+                      </span>
+                    </div>
+                  )}
+                  {renderNoteCollection(regularNotes, true)}
+                </section>
+              ))}
           </div>
         )}
       </div>
@@ -2006,6 +2557,298 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           >
             Undo
           </button>
+        </div>
+      )}
+
+      {/* Long-press Quick Action Sheet */}
+      {quickActionNoteId && (() => {
+        const qaNote = notes.find((n) => n.id === quickActionNoteId);
+        if (!qaNote) return null;
+        return (
+          <div
+            className="nx-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-3 sm:items-center sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick note actions"
+            onClick={() => setQuickActionNoteId(null)}
+          >
+            <div
+              className="nx-popover-enter nx-surface-card w-full max-w-sm rounded-2xl border border-[var(--nx-border)] p-4 shadow-2xl space-y-2"
+              style={{ paddingBottom: 'max(var(--safe-bottom), 16px)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--nx-border)] pb-2.5">
+                <h2 className="truncate text-sm font-semibold text-[var(--nx-text)]">
+                  {qaNote.title.trim() || 'Untitled note'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setQuickActionNoteId(null)}
+                  aria-label="Close quick actions"
+                  className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  setQuickActionNoteId(null);
+                  await onTogglePin(qaNote.id);
+                }}
+                className="nx-press flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+              >
+                <Pin className="h-4 w-4 text-[var(--nx-accent)]" />
+                <span>{qaNote.pinned ? 'Unpin favorite' : 'Pin as favorite'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickActionNoteId(null);
+                  setFolderModalNoteId(qaNote.id);
+                }}
+                className="nx-press flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+              >
+                <Folder className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                <span>Move to folder</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickActionNoteId(null);
+                  setTagModalNoteId(qaNote.id);
+                }}
+                className="nx-press flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+              >
+                <Tag className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                <span>Edit tags</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickActionNoteId(null);
+                  onOpenNote(qaNote.id, 'edit');
+                }}
+                className="nx-press flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+              >
+                <Pencil className="h-4 w-4 text-[var(--nx-text-muted)]" />
+                <span>Open in Edit mode</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickActionNoteId(null);
+                  triggerDeleteWithUndo(qaNote.id);
+                }}
+                className="nx-press flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-red-500 hover:bg-red-500/10 cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>Move to trash</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Multi-Select Bottom Batch Action Bar */}
+      {selectMode && (
+        <div
+          role="region"
+          aria-label="Selected notes actions"
+          className="nx-dock-enter nx-blur-bar fixed inset-x-0 bottom-0 z-40 border-t border-[var(--nx-border)] bg-[var(--nx-surface)]/95 px-3 pt-2.5 shadow-2xl"
+          style={{ paddingBottom: 'max(var(--safe-bottom), 12px)' }}
+        >
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-[var(--nx-text)] tabular-nums">
+                {selectedIds.size} selected
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectMode(false);
+                  setSelectedIds(new Set());
+                }}
+                className="min-h-[38px] rounded-md px-2 text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={async () => {
+                  for (const id of selectedIds) await onTogglePin(id);
+                  triggerHaptic('success');
+                  setSelectMode(false);
+                  setSelectedIds(new Set());
+                }}
+                className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] disabled:opacity-40 cursor-pointer"
+              >
+                <Pin className="h-3.5 w-3.5" />
+                <span>Pin</span>
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={() => setBatchFolderOpen(true)}
+                className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] disabled:opacity-40 cursor-pointer"
+              >
+                <Folder className="h-3.5 w-3.5" />
+                <span>Move</span>
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={() => setBatchTagOpen(true)}
+                className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] disabled:opacity-40 cursor-pointer"
+              >
+                <Tag className="h-3.5 w-3.5" />
+                <span>Tag</span>
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={() => {
+                  for (const id of selectedIds) onDeleteNote(id);
+                  triggerHaptic('warning');
+                  setSelectMode(false);
+                  setSelectedIds(new Set());
+                }}
+                className="nx-press inline-flex min-h-[40px] items-center gap-1 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 text-xs font-medium text-red-500 disabled:opacity-40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Folder Move Modal */}
+      {batchFolderOpen && (
+        <div
+          className="nx-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Move selected notes to folder"
+          onClick={() => setBatchFolderOpen(false)}
+        >
+          <div
+            className="nx-popover-enter nx-surface-card w-full max-w-sm rounded-[var(--nx-radius)] p-5 shadow-xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--nx-border)] pb-2.5">
+              <h2 className="text-sm font-semibold text-[var(--nx-text)]">
+                Move {selectedIds.size} notes
+              </h2>
+              <button
+                type="button"
+                onClick={() => setBatchFolderOpen(false)}
+                aria-label="Close"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-60 space-y-1.5 overflow-y-auto">
+              <button
+                type="button"
+                onClick={async () => {
+                  for (const id of selectedIds) await onAssignFolder(id, undefined);
+                  triggerHaptic('success');
+                  setBatchFolderOpen(false);
+                  setSelectMode(false);
+                  setSelectedIds(new Set());
+                }}
+                className="nx-press flex min-h-[44px] w-full items-center gap-2.5 rounded-md border border-[var(--nx-border)] px-3 text-left text-sm text-[var(--nx-text)] cursor-pointer"
+              >
+                <Folder className="h-4 w-4" />
+                <span>No folder</span>
+              </button>
+              {folders.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={async () => {
+                    for (const id of selectedIds) await onAssignFolder(id, f.id);
+                    triggerHaptic('success');
+                    setBatchFolderOpen(false);
+                    setSelectMode(false);
+                    setSelectedIds(new Set());
+                  }}
+                  className="nx-press flex min-h-[44px] w-full items-center gap-2.5 rounded-md border border-[var(--nx-border)] px-3 text-left text-sm text-[var(--nx-text)] cursor-pointer"
+                >
+                  <Folder className="h-4 w-4 text-[var(--nx-accent)]" />
+                  <span className="truncate">{f.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Add Tag Modal */}
+      {batchTagOpen && (
+        <div
+          className="nx-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add tag to selected notes"
+          onClick={() => setBatchTagOpen(false)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const clean = batchTagDraft.trim().toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-');
+              if (!clean) return;
+              for (const id of selectedIds) {
+                const n = notes.find((row) => row.id === id);
+                if (!n) continue;
+                const existing = n.tags ?? [];
+                if (!existing.includes(clean)) {
+                  await onSaveTags(id, [...existing, clean]);
+                }
+              }
+              triggerHaptic('success');
+              setBatchTagDraft('');
+              setBatchTagOpen(false);
+              setSelectMode(false);
+              setSelectedIds(new Set());
+            }}
+            className="nx-popover-enter nx-surface-card w-full max-w-sm rounded-[var(--nx-radius)] p-5 shadow-xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--nx-border)] pb-2.5">
+              <h2 className="text-sm font-semibold text-[var(--nx-text)]">
+                Add tag to {selectedIds.size} notes
+              </h2>
+              <button
+                type="button"
+                onClick={() => setBatchTagOpen(false)}
+                aria-label="Close"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-md text-[var(--nx-text-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={batchTagDraft}
+              onChange={(e) => setBatchTagDraft(e.target.value)}
+              placeholder="Tag name (e.g. archive)…"
+              autoFocus
+              className="min-h-[44px] w-full rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)] focus:border-[var(--nx-accent)] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!batchTagDraft.trim()}
+              className="nx-press min-h-[44px] w-full rounded-md bg-[var(--nx-accent)] text-sm font-semibold text-[var(--nx-accent-contrast)] disabled:opacity-40 cursor-pointer"
+            >
+              Apply tag
+            </button>
+          </form>
         </div>
       )}
 

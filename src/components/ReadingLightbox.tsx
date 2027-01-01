@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Download,
   Maximize2,
@@ -13,9 +11,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { BoxBlock, ImageBlock, NoteBlock, PosterBlock } from '../types/document';
-import type { CustomFontRecord } from '../types/settings';
+import type { CustomFontRecord, LightboxGesturesConfig } from '../types/settings';
 import { useBackHandler } from '../core/backStack';
 import { resolveFontStack } from '../core/constants';
+import { DEFAULT_LIGHTBOX_GESTURES } from '../core/defaults';
 import { exportBoxPngFile, exportPosterPngFile } from '../core/exportNotes';
 import { triggerHaptic } from '../core/haptics';
 import { useMediaBlobUrl } from '../core/imageUtils';
@@ -25,6 +24,7 @@ interface ReadingLightboxProps {
   blocks: NoteBlock[];
   initialBlockId: string;
   customFonts: CustomFontRecord[];
+  gestures?: LightboxGesturesConfig;
   onClose: () => void;
 }
 
@@ -82,12 +82,12 @@ const LightboxPosterStage: React.FC<{
 
   const panelEl = (
     <div
-      className="relative flex flex-col justify-between overflow-hidden p-5 sm:p-7"
+      className="relative flex min-w-0 shrink-0 flex-col justify-between overflow-hidden p-4 sm:p-7"
       style={{
         backgroundColor: poster.panelBackgroundColor,
         color: poster.textColor,
         fontFamily: fontStack,
-        width: isVerticalSplit ? '100%' : `${poster.panelWidth}%`,
+        width: isVerticalSplit ? '100%' : `${Math.min(62, Math.max(28, poster.panelWidth))}%`,
         minHeight: isVerticalSplit ? '36%' : undefined,
       }}
     >
@@ -156,9 +156,23 @@ const LightboxPosterStage: React.FC<{
 
 const LightboxBoxStage: React.FC<{ box: BoxBlock }> = ({ box }) => {
   const color = contrastText(box.backgroundColor);
+  const customTextureUrl = useMediaBlobUrl(
+    box.textureId === 'custom' ? box.customTextureBlobId : undefined,
+  );
+  const boxTex = buildPosterTextureStyle(
+    {
+      textureId: box.textureId,
+      customTextureUrl,
+      opacity: box.textureOpacity,
+      scale: box.textureScale,
+      blend: box.textureBlend,
+      target: 'panel',
+    },
+    'panel',
+  );
   return (
     <div
-      className="w-[min(92vw,680px)] max-h-[72dvh] overflow-y-auto p-6 sm:p-8 shadow-2xl"
+      className="relative w-[min(92vw,680px)] max-h-[72dvh] overflow-y-auto overflow-x-hidden p-6 sm:p-8 shadow-2xl"
       style={{
         backgroundColor: box.backgroundColor,
         border: `1.5px solid ${box.borderColor}`,
@@ -166,22 +180,27 @@ const LightboxBoxStage: React.FC<{ box: BoxBlock }> = ({ box }) => {
         color,
       }}
     >
-      {(box.title || box.date) && (
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          {box.title && (
-            <h3 className="text-xl font-semibold tracking-tight">{box.title}</h3>
-          )}
-          {box.date && (
-            <span className="font-mono text-xs opacity-70 tabular-nums">{box.date}</span>
-          )}
+      {boxTex && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0" style={boxTex} />
+      )}
+      <div className="relative z-10">
+        {(box.title || box.date) && (
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            {box.title && (
+              <h3 className="text-xl font-semibold tracking-tight">{box.title}</h3>
+            )}
+            {box.date && (
+              <span className="font-mono text-xs opacity-70 tabular-nums">{box.date}</span>
+            )}
+          </div>
+        )}
+        <div className="whitespace-pre-wrap break-words text-base leading-relaxed">
+          {box.text || 'Empty box'}
         </div>
-      )}
-      <div className="whitespace-pre-wrap break-words text-base leading-relaxed">
-        {box.text || 'Empty box'}
+        {box.tags && box.tags.length > 0 && (
+          <p className="mt-5 text-xs opacity-70">{box.tags.map((t) => `#${t}`).join(' · ')}</p>
+        )}
       </div>
-      {box.tags && box.tags.length > 0 && (
-        <p className="mt-5 text-xs opacity-70">{box.tags.map((t) => `#${t}`).join(' · ')}</p>
-      )}
     </div>
   );
 };
@@ -215,9 +234,13 @@ export const ReadingLightbox: React.FC<ReadingLightboxProps> = ({
   blocks,
   initialBlockId,
   customFonts,
+  gestures,
   onClose,
 }) => {
   useBackHandler(true, onClose);
+  const cfg = gestures ?? DEFAULT_LIGHTBOX_GESTURES;
+  const swipeThreshold =
+    cfg.sensitivity === 'gentle' ? 40 : cfg.sensitivity === 'firm' ? 104 : 68;
 
   const items = useMemo(
     () =>
@@ -235,13 +258,17 @@ export const ReadingLightbox: React.FC<ReadingLightboxProps> = ({
 
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const [isDraggingStage, setIsDraggingStage] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const dragOriginRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const swipeOriginRef = useRef<{ x: number; y: number; moved: boolean; time: number } | null>(null);
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const pinchOccurredRef = useRef(false);
 
   const activeItem = items[activeIndex];
 
@@ -282,17 +309,36 @@ export const ReadingLightbox: React.FC<ReadingLightboxProps> = ({
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (pointersRef.current.size === 2) {
-      const pts = Array.from(pointersRef.current.values());
-      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      pinchStartRef.current = { dist: Math.max(1, dist), zoom };
+      pinchOccurredRef.current = true;
+      swipeOriginRef.current = null;
+      setDragOffset({ x: 0, y: 0 });
+      setIsDraggingStage(false);
+      if (cfg.pinchDoubleTapZoom) {
+        const pts = Array.from(pointersRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchStartRef.current = { dist: Math.max(1, dist), zoom };
+      }
       dragOriginRef.current = null;
-    } else if (pointersRef.current.size === 1 && zoom > 1.02) {
-      dragOriginRef.current = {
-        x: e.clientX,
-        y: e.clientY,
-        panX: pan.x,
-        panY: pan.y,
-      };
+    } else if (pointersRef.current.size === 1) {
+      pinchOccurredRef.current = false;
+      if (zoom > 1.05) {
+        dragOriginRef.current = {
+          x: e.clientX,
+          y: e.clientY,
+          panX: pan.x,
+          panY: pan.y,
+        };
+        swipeOriginRef.current = null;
+      } else {
+        dragOriginRef.current = null;
+        swipeOriginRef.current = {
+          x: e.clientX,
+          y: e.clientY,
+          moved: false,
+          time: Date.now(),
+        };
+        setIsDraggingStage(true);
+      }
     }
   };
 
@@ -300,29 +346,72 @@ export const ReadingLightbox: React.FC<ReadingLightboxProps> = ({
     if (!pointersRef.current.has(e.pointerId)) return;
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    if (pointersRef.current.size === 2 && pinchStartRef.current) {
+    if (pointersRef.current.size === 2 && pinchStartRef.current && cfg.pinchDoubleTapZoom) {
       const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const nextZoom = Math.min(3, Math.max(1, +(pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist)).toFixed(2)));
+      const nextZoom = Math.min(
+        3,
+        Math.max(1, +(pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist)).toFixed(2)),
+      );
       setZoom(nextZoom);
       if (nextZoom <= 1.02) setPan({ x: 0, y: 0 });
-    } else if (pointersRef.current.size === 1 && dragOriginRef.current && zoom > 1.02) {
+    } else if (pointersRef.current.size === 1 && dragOriginRef.current && zoom > 1.05) {
       const dx = e.clientX - dragOriginRef.current.x;
       const dy = e.clientY - dragOriginRef.current.y;
       setPan({
         x: Math.max(-320, Math.min(320, dragOriginRef.current.panX + dx)),
         y: Math.max(-320, Math.min(320, dragOriginRef.current.panY + dy)),
       });
+    } else if (pointersRef.current.size === 1 && swipeOriginRef.current && zoom <= 1.05) {
+      const dx = e.clientX - swipeOriginRef.current.x;
+      const dy = e.clientY - swipeOriginRef.current.y;
+      if (Math.hypot(dx, dy) > 10) swipeOriginRef.current.moved = true;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        if (cfg.swipeNavigate && items.length > 1) {
+          setDragOffset({ x: dx * 0.65, y: 0 });
+        }
+      } else if (cfg.swipeDownClose && dy > 0) {
+        setDragOffset({ x: 0, y: dy * 0.8 });
+      }
     }
   };
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const wasLastPointer = pointersRef.current.size === 1;
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size < 2) pinchStartRef.current = null;
     if (pointersRef.current.size === 0) dragOriginRef.current = null;
+
+    if (wasLastPointer && swipeOriginRef.current && !pinchOccurredRef.current && zoom <= 1.05) {
+      const start = swipeOriginRef.current;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (e.type === 'pointerup') {
+        if (cfg.swipeNavigate && items.length > 1 && absX >= swipeThreshold && absX > absY * 1.15) {
+          stepItem(dx < 0 ? 1 : -1);
+        } else if (cfg.swipeDownClose && dy >= swipeThreshold + 16 && absY > absX * 1.2) {
+          triggerHaptic('tap');
+          onClose();
+        } else if (cfg.edgeTapNavigate && items.length > 1 && !start.moved && Date.now() - start.time < 320) {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+          if (relX <= 0.22) stepItem(-1);
+          else if (relX >= 0.78) stepItem(1);
+        }
+      }
+      swipeOriginRef.current = null;
+    }
+    if (pointersRef.current.size === 0) {
+      setDragOffset({ x: 0, y: 0 });
+      setIsDraggingStage(false);
+    }
   };
 
   const handleDoubleClick = () => {
+    if (!cfg.pinchDoubleTapZoom) return;
     triggerHaptic('tap');
     if (zoom > 1.05) {
       resetView();
@@ -400,7 +489,7 @@ export const ReadingLightbox: React.FC<ReadingLightboxProps> = ({
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold">{titleText}</h2>
             <p className="text-[11px] text-white/60 tabular-nums">
-              {activeIndex + 1} / {items.length} · {Math.round(zoom * 100)}% · Double-tap to zoom
+              {activeIndex + 1} / {items.length} · {Math.round(zoom * 100)}%
             </p>
           </div>
         </div>
@@ -450,7 +539,7 @@ export const ReadingLightbox: React.FC<ReadingLightboxProps> = ({
         </div>
       </header>
 
-      {/* Interactive Zoom/Pan Stage */}
+      {/* Interactive Gesture Stage (arrow-free) */}
       <div
         className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 select-none touch-none"
         onPointerDown={handlePointerDown}
@@ -467,39 +556,11 @@ export const ReadingLightbox: React.FC<ReadingLightboxProps> = ({
           });
         }}
       >
-        {items.length > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                stepItem(-1);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              aria-label="Previous block"
-              className="nx-press absolute left-3 z-20 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white hover:bg-black/75 cursor-pointer"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                stepItem(1);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              aria-label="Next block"
-              className="nx-press absolute right-3 z-20 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white hover:bg-black/75 cursor-pointer"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-          </>
-        )}
-
         <div
-          className="transition-transform duration-100 ease-out"
+          className={isDraggingStage ? '' : 'transition-[transform,opacity] duration-200 ease-out'}
           style={{
-            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+            transform: `translate3d(${pan.x + dragOffset.x}px, ${pan.y + dragOffset.y}px, 0) scale(${zoom})`,
+            opacity: dragOffset.y > 0 ? Math.max(0.35, 1 - dragOffset.y / 280) : 1,
           }}
         >
           {activeItem.type === 'poster' && (
@@ -513,8 +574,19 @@ export const ReadingLightbox: React.FC<ReadingLightboxProps> = ({
       {/* Bottom Action Bar */}
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 px-4 py-2.5 sm:px-6">
         <span className="flex items-center gap-1.5 text-xs text-white/65">
-          <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{statusMsg || 'Pinch, wheel, or double-tap to zoom'}</span>
+          <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {statusMsg ||
+              [
+                cfg.swipeNavigate && items.length > 1 ? 'Swipe left/right' : '',
+                cfg.edgeTapNavigate && items.length > 1 ? 'tap edges' : '',
+                cfg.swipeDownClose ? 'swipe down to close' : '',
+                cfg.pinchDoubleTapZoom ? 'pinch/double-tap zoom' : '',
+              ]
+                .filter(Boolean)
+                .join(' · ') ||
+              'Use top controls to zoom or close'}
+          </span>
         </span>
 
         <div className="flex items-center gap-2">

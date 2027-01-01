@@ -8,18 +8,58 @@ import type {
 export const SYSTEM_FONTS: { id: string; label: string; stack: string }[] = [
   {
     id: 'system-sans',
-    label: 'Humanist Sans (Local)',
+    label: 'Humanist Sans (System)',
     stack: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   },
   {
     id: 'editorial-serif',
-    label: 'Editorial Serif (Local)',
+    label: 'Editorial Serif (System)',
     stack: 'Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif',
   },
   {
     id: 'system-mono',
-    label: 'Monospace (Local)',
+    label: 'Monospace (System)',
     stack: 'ui-monospace, "Cascadia Code", "Liberation Mono", Menlo, Consolas, monospace',
+  },
+  {
+    id: 'plus-jakarta-sans',
+    label: 'Plus Jakarta Sans',
+    stack: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+  },
+  {
+    id: 'dm-sans',
+    label: 'DM Sans',
+    stack: '"DM Sans", ui-sans-serif, system-ui, sans-serif',
+  },
+  {
+    id: 'outfit',
+    label: 'Outfit',
+    stack: '"Outfit", ui-sans-serif, system-ui, sans-serif',
+  },
+  {
+    id: 'fraunces',
+    label: 'Fraunces',
+    stack: '"Fraunces", Georgia, serif',
+  },
+  {
+    id: 'playfair-display',
+    label: 'Playfair Display',
+    stack: '"Playfair Display", Georgia, serif',
+  },
+  {
+    id: 'lora',
+    label: 'Lora',
+    stack: '"Lora", Georgia, serif',
+  },
+  {
+    id: 'caveat',
+    label: 'Caveat (Handwritten)',
+    stack: '"Caveat", "Comic Sans MS", cursive',
+  },
+  {
+    id: 'jetbrains-mono',
+    label: 'JetBrains Mono',
+    stack: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace',
   },
 ];
 

@@ -1,11 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookmarkPlus, Calendar, Check, Palette, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
-import type { BoxBlock, BoxStylePreset } from '../types/document';
+import {
+  BookmarkPlus,
+  Calendar,
+  Check,
+  ImagePlus,
+  Layers,
+  Palette,
+  Pencil,
+  Plus,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  BoxBlock,
+  BoxStylePreset,
+  PosterTextureBlend,
+  PosterTextureId,
+} from '../types/document';
 import { createId } from '../core/dates';
 import { db } from '../core/db';
 import { DEFAULT_BOX_PRESETS } from '../core/defaults';
 import { triggerHaptic } from '../core/haptics';
+import { compressAndStoreImage, useMediaBlobUrl } from '../core/imageUtils';
+import { buildPosterTextureStyle, POSTER_TEXTURES } from '../core/textures';
 
 interface BoxPopupProps {
   initial?: Partial<BoxBlock>;
@@ -17,7 +36,7 @@ interface BoxPopupProps {
   onCancel: () => void;
 }
 
-type BoxEditorTab = 'write' | 'style' | 'tags';
+type BoxEditorTab = 'write' | 'style' | 'texture' | 'tags';
 
 function normalizeTag(raw: string): string {
   return raw.trim().toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-');
@@ -53,6 +72,21 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
   const [backgroundColor, setBackgroundColor] = useState(initial?.backgroundColor ?? defaultBg);
   const [borderColor, setBorderColor] = useState(initial?.borderColor ?? defaultBorder);
   const [borderRadius, setBorderRadius] = useState(initial?.borderRadius ?? defaultRadius);
+  const [textureId, setTextureId] = useState<PosterTextureId>(initial?.textureId ?? 'none');
+  const [customTextureBlobId, setCustomTextureBlobId] = useState<string | undefined>(
+    initial?.customTextureBlobId,
+  );
+  const [textureOpacity, setTextureOpacity] = useState(initial?.textureOpacity ?? 28);
+  const [textureScale, setTextureScale] = useState(initial?.textureScale ?? 1);
+  const [textureBlend, setTextureBlend] = useState<PosterTextureBlend>(
+    initial?.textureBlend ?? 'soft-light',
+  );
+  const [uploadingTexture, setUploadingTexture] = useState(false);
+  const [textureError, setTextureError] = useState('');
+  const textureFileRef = useRef<HTMLInputElement | null>(null);
+  const customTextureUrl = useMediaBlobUrl(
+    textureId === 'custom' ? customTextureBlobId : undefined,
+  );
   const [presets, setPresets] = useState<BoxStylePreset[]>(DEFAULT_BOX_PRESETS);
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
   const [presetNameDraft, setPresetNameDraft] = useState('');
@@ -81,6 +115,11 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
       backgroundColor,
       borderColor,
       borderRadius,
+      textureId: textureId !== 'none' ? textureId : undefined,
+      customTextureBlobId: textureId === 'custom' ? customTextureBlobId : undefined,
+      textureOpacity: textureId !== 'none' ? textureOpacity : undefined,
+      textureScale: textureId !== 'none' ? textureScale : undefined,
+      textureBlend: textureId !== 'none' ? textureBlend : undefined,
       createdAt: Date.now(),
     };
     await db.boxPresets.put(rec);
@@ -110,6 +149,41 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
   const suggestions = allTags.filter((t) => !tags.includes(t)).slice(0, 12);
   const previewTextColor = getContrastTextColor(backgroundColor);
 
+  const previewTextureStyle = buildPosterTextureStyle(
+    {
+      textureId,
+      customTextureUrl,
+      opacity: textureOpacity,
+      scale: textureScale,
+      blend: textureBlend,
+      target: 'panel',
+    },
+    'panel',
+  );
+
+  const handleCustomTexturePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingTexture(true);
+    setTextureError('');
+    try {
+      const record = await compressAndStoreImage(file, {
+        maxWidth: 960,
+        maxHeight: 960,
+        quality: 0.8,
+      });
+      setCustomTextureBlobId(record.id);
+      setTextureId('custom');
+      triggerHaptic('success');
+    } catch (err) {
+      triggerHaptic('warning');
+      setTextureError(err instanceof Error ? err.message : 'Could not import texture image.');
+    } finally {
+      setUploadingTexture(false);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const now = Date.now();
@@ -121,6 +195,11 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
       borderColor,
       borderRadius,
       text,
+      textureId: textureId !== 'none' ? textureId : undefined,
+      customTextureBlobId: textureId === 'custom' ? customTextureBlobId : undefined,
+      textureOpacity: textureId !== 'none' ? textureOpacity : undefined,
+      textureScale: textureId !== 'none' ? textureScale : undefined,
+      textureBlend: textureId !== 'none' ? textureBlend : undefined,
       createdAt: initial?.createdAt ?? now,
       updatedAt: now,
     });
@@ -167,7 +246,7 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
         {/* Live Interactive Box Preview */}
         <section aria-label="Box preview" className="shrink-0">
           <div
-            className="nx-transition p-4 sm:p-5 shadow-sm"
+            className="nx-transition relative overflow-hidden p-4 sm:p-5 shadow-sm"
             style={{
               backgroundColor,
               border: `1px solid ${borderColor}`,
@@ -175,24 +254,42 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
               color: previewTextColor,
             }}
           >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              {title.trim() ? (
-                <h3 className="text-base font-semibold">{title}</h3>
-              ) : (
-                <span className="text-xs font-medium opacity-55">Box preview</span>
-              )}
-              {date.trim() && <span className="text-xs opacity-70 tabular-nums">{date}</span>}
-            </div>
-            <div className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed opacity-90">
-              {text.trim() || 'Start typing below to fill this box…'}
-            </div>
-            {tags.length > 0 && (
-              <p className="mt-2.5 text-xs opacity-75">
-                {tags.map((t) => `#${t}`).join(' · ')}
-              </p>
+            {previewTextureStyle && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0"
+                style={previewTextureStyle}
+              />
             )}
+            <div className="relative z-10">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                {title.trim() ? (
+                  <h3 className="text-base font-semibold">{title}</h3>
+                ) : (
+                  <span className="text-xs font-medium opacity-55">Box preview</span>
+                )}
+                {date.trim() && <span className="text-xs opacity-70 tabular-nums">{date}</span>}
+              </div>
+              <div className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed opacity-90">
+                {text.trim() || 'Start typing below to fill this box…'}
+              </div>
+              {tags.length > 0 && (
+                <p className="mt-2.5 text-xs opacity-75">
+                  {tags.map((t) => `#${t}`).join(' · ')}
+                </p>
+              )}
+            </div>
           </div>
         </section>
+
+        {/* Hidden custom texture file input */}
+        <input
+          ref={textureFileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => void handleCustomTexturePick(e)}
+        />
 
         {/* Segmented Control Bar */}
         <nav
@@ -203,6 +300,7 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
             [
               { id: 'write', label: 'Write', Icon: Pencil },
               { id: 'style', label: 'Style', Icon: Palette },
+              { id: 'texture', label: 'Texture', Icon: Layers },
               { id: 'tags', label: `Tags${tags.length > 0 ? ` (${tags.length})` : ''}`, Icon: Tag },
             ] as const
           ).map(({ id, label, Icon }) => {
@@ -334,6 +432,15 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
                             setBackgroundColor(preset.backgroundColor);
                             setBorderColor(preset.borderColor);
                             setBorderRadius(preset.borderRadius);
+                            if (preset.textureId) {
+                              setTextureId(preset.textureId);
+                              setCustomTextureBlobId(preset.customTextureBlobId);
+                              setTextureOpacity(preset.textureOpacity ?? 28);
+                              setTextureScale(preset.textureScale ?? 1);
+                              setTextureBlend(preset.textureBlend ?? 'soft-light');
+                            } else {
+                              setTextureId('none');
+                            }
                           }}
                           aria-pressed={selected}
                           className={`nx-press flex min-h-[48px] flex-1 items-center gap-2.5 rounded-[var(--nx-radius)] border px-3 text-left text-xs font-medium cursor-pointer ${
@@ -445,6 +552,179 @@ export const BoxPopup: React.FC<BoxPopupProps> = ({
                   ))}
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'texture' && (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--nx-text)]">
+                    Built-in &amp; custom surface texture
+                  </span>
+                  {textureId !== 'none' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tick');
+                        setTextureId('none');
+                      }}
+                      className="text-xs font-medium text-[var(--nx-text-muted)] hover:text-[var(--nx-accent)] cursor-pointer"
+                    >
+                      Clear texture
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {POSTER_TEXTURES.map((tex) => {
+                    const active = textureId === tex.id;
+                    const swatchStyle = buildPosterTextureStyle(
+                      {
+                        textureId: tex.id,
+                        opacity: Math.max(45, textureOpacity),
+                        scale: 1,
+                        blend: 'normal',
+                        target: 'panel',
+                      },
+                      'panel',
+                    );
+                    return (
+                      <button
+                        key={tex.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setTextureId(tex.id);
+                        }}
+                        aria-pressed={active}
+                        className={`nx-press flex min-h-[48px] items-center gap-2.5 rounded-[var(--nx-radius)] border px-3 text-left text-xs font-medium cursor-pointer ${
+                          active
+                            ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                            : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="relative h-6 w-6 shrink-0 overflow-hidden rounded border border-[var(--nx-border)]"
+                          style={{ backgroundColor }}
+                        >
+                          {swatchStyle && (
+                            <span
+                              className="absolute inset-0"
+                              style={swatchStyle}
+                            />
+                          )}
+                        </span>
+                        <span className="truncate">{tex.label}</span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      textureFileRef.current?.click();
+                    }}
+                    disabled={uploadingTexture}
+                    aria-pressed={textureId === 'custom'}
+                    className={`nx-press flex min-h-[48px] items-center gap-2 rounded-[var(--nx-radius)] border px-3 text-left text-xs font-medium cursor-pointer disabled:opacity-50 ${
+                      textureId === 'custom'
+                        ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                        : 'border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+                    }`}
+                  >
+                    <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {uploadingTexture
+                        ? 'Importing…'
+                        : customTextureBlobId
+                          ? 'Replace image'
+                          : 'Custom image'}
+                    </span>
+                  </button>
+                </div>
+
+                {textureError && (
+                  <p className="text-xs text-red-500">{textureError}</p>
+                )}
+              </div>
+
+              {textureId !== 'none' && (
+                <div className="space-y-4 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs font-medium">
+                      <span className="text-[var(--nx-text-muted)]">Texture intensity</span>
+                      <span className="font-mono text-[var(--nx-text)] tabular-nums">
+                        {textureOpacity}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={85}
+                      step={1}
+                      value={textureOpacity}
+                      onChange={(e) => setTextureOpacity(Number(e.target.value))}
+                      aria-label="Box texture opacity"
+                      className="w-full accent-[var(--nx-accent)]"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs font-medium">
+                      <span className="text-[var(--nx-text-muted)]">Pattern scale</span>
+                      <span className="font-mono text-[var(--nx-text)] tabular-nums">
+                        {textureScale.toFixed(1)}×
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.5}
+                      step={0.1}
+                      value={textureScale}
+                      onChange={(e) => setTextureScale(Number(e.target.value))}
+                      aria-label="Box texture scale"
+                      className="w-full accent-[var(--nx-accent)]"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                      Blend mode
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {(
+                        [
+                          { id: 'soft-light', label: 'Soft Light' },
+                          { id: 'multiply', label: 'Multiply' },
+                          { id: 'overlay', label: 'Overlay' },
+                          { id: 'normal', label: 'Normal' },
+                        ] as { id: PosterTextureBlend; label: string }[]
+                      ).map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('tick');
+                            setTextureBlend(mode.id);
+                          }}
+                          aria-pressed={textureBlend === mode.id}
+                          className={`min-h-[40px] rounded-md border text-xs font-medium cursor-pointer ${
+                            textureBlend === mode.id
+                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

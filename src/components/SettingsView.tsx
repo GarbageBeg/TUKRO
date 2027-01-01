@@ -7,6 +7,8 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
+  Download,
+  FileJson,
   FilePenLine,
   Home,
   Image as ImageIcon,
@@ -21,6 +23,7 @@ import {
   Quote,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Type,
@@ -35,8 +38,14 @@ import type {
   BlurCustomOptions,
   CustomFontRecord,
   ExtensionPermission,
+  HomeCustomizationConfig,
+  HomeFolderLayout,
+  HomeLongPressMode,
+  HomeSortBy,
   HomeToolbarPosition,
   HomeViewMode,
+  LightboxGestureSensitivity,
+  LightboxGesturesConfig,
   NoteOpenMode,
   QuoteItem,
   ReadingGestureActionId,
@@ -48,6 +57,7 @@ import type {
   ThemeDefinition,
   TitleAlign,
   ToolbarLayoutAddon,
+  UserProfileMode,
   WallpaperAnimationId,
   WallpaperEffectsConfig,
 } from '../types/settings';
@@ -56,7 +66,13 @@ import {
   SYSTEM_FONTS,
 } from '../core/constants';
 import { useBackHandler } from '../core/backStack';
-import { DEFAULT_READER_TYPOGRAPHY, DEFAULT_READING_GESTURES, DEFAULT_SCROLL_ANIMATION } from '../core/defaults';
+import {
+  DEFAULT_HOME_CUSTOMIZATION,
+  DEFAULT_LIGHTBOX_GESTURES,
+  DEFAULT_READER_TYPOGRAPHY,
+  DEFAULT_READING_GESTURES,
+  DEFAULT_SCROLL_ANIMATION,
+} from '../core/defaults';
 import type { ReaderTypographyConfig } from '../types/document';
 import { createId } from '../core/dates';
 import { db, registerCustomFont } from '../core/db';
@@ -73,13 +89,20 @@ import {
   WALLPAPER_ANIMATION_OPTIONS,
 } from '../core/wallpaperEffects';
 import { AddonsPanel } from './AddonsPanel';
+import { AdvancedSectionPanel, NormalSectionPanel } from './AdaptiveSettingsPanels';
 import { AnimationStudio } from './AnimationStudio';
 import { BackupPanel } from './BackupPanel';
+import { ProfilePickerModal } from './ProfilePickerModal';
 import { PWAInstallCard } from './PWAInstallButton';
 import { QuoteManager } from './QuoteManager';
+import { SettingsConfigModal } from './SettingsConfigModal';
 import { ThemeEditor } from './ThemeEditor';
 import { ToolbarCustomizer } from './ToolbarCustomizer';
 import { WallpaperBackdrop } from './WallpaperBackdrop';
+import {
+  getAllowedSettingsSections,
+  USER_PROFILE_META,
+} from '../core/userProfiles';
 
 import { MusicSettingsPanel } from './music/MusicSettingsPanel';
 import {
@@ -295,6 +318,7 @@ interface SettingsViewProps {
   onOpenPinSetup?: () => void;
   onOpenPinRemove?: () => void;
   onLockVaultNow?: () => void;
+  onSwitchProfile?: (target: UserProfileMode, forceClosestPreset: boolean) => Promise<void> | void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -320,10 +344,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenPinSetup,
   onOpenPinRemove,
   onLockVaultNow,
+  onSwitchProfile,
 }) => {
   const layoutMode: SettingsLayoutMode = settings.settingsLayout ?? 'hub';
+  const activeProfile: UserProfileMode = settings.userProfile ?? 'normal';
+  const allowedSections = useMemo(
+    () => getAllowedSettingsSections(activeProfile),
+    [activeProfile],
+  );
+  const visibleSections = useMemo(
+    () => SECTIONS.filter((s) => allowedSections.has(s.id)),
+    [allowedSections],
+  );
+  const visibleGroups = useMemo(
+    () =>
+      SETTINGS_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((id) => allowedSections.has(id)),
+      })).filter((g) => g.items.length > 0),
+    [allowedSections],
+  );
+  const activeProfileMeta = USER_PROFILE_META[activeProfile];
   const [section, setSection] = useState<SettingsSection>(initialSection ?? 'appearance');
   const [detailOpen, setDetailOpen] = useState<boolean>(Boolean(initialSection));
+  const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(false);
+  const [configModalMode, setConfigModalMode] = useState<'export' | 'import' | null>(null);
   const [musicSettings, setMusicSettings] = useState<MusicPlayerSettings>(() => loadMusicSettings());
   const [musicCacheMsg, setMusicCacheMsg] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -362,8 +407,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, []);
 
   useEffect(() => {
-    if (initialSection) setSection(initialSection);
-  }, [initialSection]);
+    if (initialSection && allowedSections.has(initialSection)) {
+      setSection(initialSection);
+    }
+  }, [initialSection, allowedSections]);
+
+  useEffect(() => {
+    if (!allowedSections.has(section)) {
+      setSection('appearance');
+    }
+  }, [allowedSections, section]);
 
   const musicPalette = useMemo(() => {
     if (musicSettings.theme === 'light') {
@@ -450,10 +503,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (!q) return [];
     const tokens = q.split(/\s+/).filter(Boolean);
     return SEARCHABLE_SETTINGS.filter((item) => {
+      if (!allowedSections.has(item.section)) return false;
       const hay = `${item.title} ${item.summary} ${item.keywords} ${item.section}`.toLowerCase();
       return tokens.every((t) => hay.includes(t));
     });
-  }, [searchQuery]);
+  }, [searchQuery, allowedSections]);
 
   const handleHomeWallpaperUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -640,7 +694,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             aria-label="Settings sections"
             className="nx-scroll-x -mx-4 mt-2.5 flex items-center gap-1 border-t border-[var(--nx-border)]/70 px-4 pt-1.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
           >
-            {SECTIONS.map(({ id, label, icon: Icon }) => {
+            {visibleSections.map(({ id, label, icon: Icon }) => {
               const active = !isSearching && section === id;
               return (
                 <button
@@ -723,8 +777,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
       ) : showingOverview ? (
         <main className="mt-6 space-y-8" aria-label="Settings categories">
+          {/* Active User Profile Switcher Card */}
+          <section className="nx-surface-card flex flex-wrap items-center justify-between gap-4 rounded-[var(--nx-radius)] p-4">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-2px)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-[var(--nx-text-muted)]">User profile</div>
+                <div className="truncate text-sm font-semibold text-[var(--nx-text)]">
+                  {activeProfileMeta.label} mode — {activeProfileMeta.tagline}
+                </div>
+                <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                  {activeProfileMeta.summary}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {activeProfile === 'power' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setConfigModalMode('export');
+                  }}
+                  className="nx-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3.5 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                >
+                  <FileJson className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                  <span>Config export</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setProfileSwitcherOpen(true);
+                }}
+                className="nx-press min-h-[44px] rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+              >
+                Switch profile
+              </button>
+            </div>
+          </section>
+
           {layoutMode === 'hub' ? (
-            SETTINGS_GROUPS.map((group) => (
+            visibleGroups.map((group) => (
               <section key={group.title} className="space-y-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2
@@ -766,7 +863,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </section>
             ))
           ) : (
-            SETTINGS_GROUPS.map((group) => (
+            visibleGroups.map((group) => (
               <section key={group.title} className="space-y-2">
                 <div className="px-1">
                   <h2 className="text-sm font-semibold text-[var(--nx-text)]">{group.title}</h2>
@@ -806,7 +903,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </main>
       ) : (
         <main className="mt-6 min-w-0 space-y-6">
-          {section === 'appearance' && (
+          {layoutMode === 'tabs' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 py-2.5">
+              <div className="text-xs text-[var(--nx-text-muted)]">
+                Profile: <strong className="font-semibold text-[var(--nx-text)]">{activeProfileMeta.label}</strong>
+                {' · '}
+                {activeProfileMeta.tagline}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setProfileSwitcherOpen(true);
+                }}
+                className="nx-press min-h-[36px] rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+              >
+                Switch profile
+              </button>
+            </div>
+          )}
+
+          {activeProfile === 'normal' && section !== 'data' && (
+            <NormalSectionPanel
+              section={section}
+              settings={settings}
+              musicSettings={musicSettings}
+              onUpdateSettings={onUpdateSettings}
+              onSelectTheme={onSelectTheme}
+              onUpdateMusicSettings={handleUpdateMusicSettings}
+            />
+          )}
+
+          {activeProfile === 'advanced' && section !== 'data' && section !== 'daily' && (
+            <AdvancedSectionPanel
+              section={section}
+              settings={settings}
+              themes={themes}
+              musicSettings={musicSettings}
+              onUpdateSettings={onUpdateSettings}
+              onSelectTheme={onSelectTheme}
+              onUpdateMusicSettings={handleUpdateMusicSettings}
+            />
+          )}
+
+          {activeProfile === 'power' && section === 'appearance' && (
             <section key="appearance" className="nx-tab-enter space-y-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-[var(--nx-text)]">Appearance &amp; Themes</h2>
@@ -1534,7 +1674,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'home' && (
+          {activeProfile === 'power' && section === 'home' && (
             <section key="home" className="nx-tab-enter space-y-6">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Home screen</h2>
 
@@ -1641,6 +1781,179 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </label>
                 </div>
               </div>
+
+              {/* Home Customization: Folders, Ordering, Scroll & Long-press */}
+              {(() => {
+                const hc: HomeCustomizationConfig =
+                  settings.homeCustomization ?? DEFAULT_HOME_CUSTOMIZATION;
+                const updateHC = (patch: Partial<HomeCustomizationConfig>) =>
+                  onUpdateSettings({ homeCustomization: { ...hc, ...patch } });
+                return (
+                  <div className={`${cardBg} space-y-4`}>
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                        Home layout, folders &amp; long press
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        Show folders on Home in five layouts, reverse note ordering or scrolling, and pick what holding a note card does.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3 border-t border-[var(--nx-border)] pt-3">
+                      <label className="inline-flex min-h-[40px] items-center gap-2.5 text-sm font-medium text-[var(--nx-text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hc.showFolders}
+                          onChange={(e) => updateHC({ showFolders: e.target.checked })}
+                          className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                        />
+                        <span>Show folders on Home screen</span>
+                      </label>
+
+                      {hc.showFolders && (
+                        <>
+                          <div>
+                            <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                              Folder display style
+                            </span>
+                            <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                              {(
+                                [
+                                  ['bar', 'Bar'],
+                                  ['cards', 'Cards'],
+                                  ['grouped', 'Grouped'],
+                                  ['grid', 'In grid'],
+                                  ['index', 'Index'],
+                                ] as [HomeFolderLayout, string][]
+                              ).map(([layout, label]) => (
+                                <button
+                                  key={layout}
+                                  type="button"
+                                  aria-pressed={hc.folderLayout === layout}
+                                  onClick={() => updateHC({ folderLayout: layout })}
+                                  className={`nx-press min-h-[40px] rounded-md border px-2 text-xs font-medium cursor-pointer ${
+                                    hc.folderLayout === layout
+                                      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                                      : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                                  }`}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-x-6 gap-y-2">
+                            <label className="inline-flex min-h-[38px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={hc.showFolderCounts}
+                                onChange={(e) => updateHC({ showFolderCounts: e.target.checked })}
+                                className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                              />
+                              <span>Show note counts</span>
+                            </label>
+                            <label className="inline-flex min-h-[38px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={hc.showEmptyFolders}
+                                onChange={(e) => updateHC({ showEmptyFolders: e.target.checked })}
+                                className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                              />
+                              <span>Include empty folders</span>
+                            </label>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 border-t border-[var(--nx-border)] pt-3 sm:grid-cols-3">
+                      <label className="block">
+                        <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                          Sort notes by
+                        </span>
+                        <select
+                          value={hc.sortBy}
+                          onChange={(e) => updateHC({ sortBy: e.target.value as HomeSortBy })}
+                          className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                        >
+                          <option value="updated">Last edited</option>
+                          <option value="created">Date created</option>
+                          <option value="title">Title (A–Z)</option>
+                        </select>
+                      </label>
+
+                      <label className="block">
+                        <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                          Scroll direction
+                        </span>
+                        <select
+                          value={hc.scrollDirection}
+                          onChange={(e) =>
+                            updateHC({ scrollDirection: e.target.value as 'vertical' | 'horizontal' })
+                          }
+                          className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                        >
+                          <option value="vertical">Vertical list/grid</option>
+                          <option value="horizontal">Horizontal shelf</option>
+                        </select>
+                      </label>
+
+                      <label className="block">
+                        <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                          Long-press on card
+                        </span>
+                        <select
+                          value={hc.longPressMode}
+                          onChange={(e) =>
+                            updateHC({ longPressMode: e.target.value as HomeLongPressMode })
+                          }
+                          className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs text-[var(--nx-text)]"
+                        >
+                          <option value="menu">Quick action sheet</option>
+                          <option value="select">Multi-select batch mode</option>
+                          <option value="pin">Pin / Unpin note</option>
+                          <option value="folder">Move to folder</option>
+                          <option value="tags">Edit tags</option>
+                          <option value="edit">Open in Edit mode</option>
+                          <option value="delete">Move to trash</option>
+                          <option value="none">Do nothing</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap gap-x-6 gap-y-2">
+                      <label className="inline-flex min-h-[38px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hc.reverseOrder}
+                          onChange={(e) => updateHC({ reverseOrder: e.target.checked })}
+                          className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                        />
+                        <span>Reverse note order</span>
+                      </label>
+                      <label className="inline-flex min-h-[38px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hc.pinnedFirst}
+                          onChange={(e) => updateHC({ pinnedFirst: e.target.checked })}
+                          className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                        />
+                        <span>Keep pinned notes first</span>
+                      </label>
+                      <label className="inline-flex min-h-[38px] items-center gap-2 text-xs text-[var(--nx-text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hc.startAtEnd}
+                          onChange={(e) => updateHC({ startAtEnd: e.target.checked })}
+                          className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                        />
+                        <span>Start scrolled at end</span>
+                      </label>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Home Buttons Position */}
               <div className={`${cardBg} space-y-3`}>
@@ -2158,7 +2471,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'reading' && (() => {
+          {activeProfile === 'power' && section === 'reading' && (() => {
             const rg: ReadingGesturesConfig =
               settings.readingGestures ?? DEFAULT_READING_GESTURES;
             const rt: ReaderTypographyConfig =
@@ -2493,11 +2806,84 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Full-Screen Box & Poster Lightbox Gestures */}
+                {(() => {
+                  const lg: LightboxGesturesConfig =
+                    settings.lightboxGestures ?? DEFAULT_LIGHTBOX_GESTURES;
+                  const updateLG = (patch: Partial<LightboxGesturesConfig>) =>
+                    onUpdateSettings({ lightboxGestures: { ...lg, ...patch } });
+                  return (
+                    <div className={`${cardBg} space-y-4`}>
+                      <div>
+                        <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                          Full-screen box &amp; poster gestures
+                        </h3>
+                        <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                          Full-screen previews use clean gestures instead of arrow buttons. Pick which gestures stay active.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            ['swipeNavigate', 'Swipe left / right between items'],
+                            ['swipeDownClose', 'Swipe down to close full screen'],
+                            ['pinchDoubleTapZoom', 'Pinch & double-tap to zoom'],
+                            ['edgeTapNavigate', 'Tap left / right screen edges to step'],
+                          ] as [keyof Omit<LightboxGesturesConfig, 'sensitivity'>, string][]
+                        ).map(([key, label]) => (
+                          <label
+                            key={key}
+                            className="inline-flex min-h-[42px] items-center gap-2.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(lg[key])}
+                              onChange={(e) => updateLG({ [key]: e.target.checked })}
+                              className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                      </div>
+
+                      <div>
+                        <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                          Swipe sensitivity
+                        </span>
+                        <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              ['gentle', 'Gentle'],
+                              ['balanced', 'Balanced'],
+                              ['firm', 'Firm'],
+                            ] as [LightboxGestureSensitivity, string][]
+                          ).map(([val, label]) => (
+                            <button
+                              key={val}
+                              type="button"
+                              aria-pressed={lg.sensitivity === val}
+                              onClick={() => updateLG({ sensitivity: val })}
+                              className={`nx-press min-h-[40px] rounded-md border text-xs font-medium cursor-pointer ${
+                                lg.sensitivity === val
+                                  ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                                  : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
             );
           })()}
 
-          {section === 'editor' && (
+          {activeProfile === 'power' && section === 'editor' && (
             <section key="editor" className="nx-tab-enter space-y-4">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Editor</h2>
               <div className={`${cardBg} grid grid-cols-1 gap-4 sm:grid-cols-2`}>
@@ -2552,7 +2938,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'daily' && (
+          {activeProfile !== 'normal' && section === 'daily' && (
             <section key="daily" className="nx-tab-enter space-y-4">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Daily notes</h2>
               <div className={`${cardBg} space-y-4`}>
@@ -2630,7 +3016,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'toolbar' && (
+          {activeProfile === 'power' && section === 'toolbar' && (
             <section key="toolbar" className="nx-tab-enter space-y-4">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Toolbar customization</h2>
               <ToolbarCustomizer
@@ -2647,7 +3033,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'quotes' && (
+          {activeProfile === 'power' && section === 'quotes' && (
             <section key="quotes" className="nx-tab-enter space-y-4">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Quotes</h2>
               <QuoteManager
@@ -2660,7 +3046,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'animations' && (
+          {activeProfile === 'power' && section === 'animations' && (
             <section key="animations" className="nx-tab-enter space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-[var(--nx-text)]">Animation Studio</h2>
@@ -2672,7 +3058,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'fonts' && (
+          {activeProfile === 'power' && section === 'fonts' && (
             <section key="fonts" className="nx-tab-enter space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -2729,7 +3115,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'music' && (
+          {activeProfile === 'power' && section === 'music' && (
             <section key="music" className="nx-tab-enter space-y-4">
               <div>
                 <h2 className="text-base font-semibold text-[var(--nx-text)]">Music &amp; Lyrics</h2>
@@ -2762,7 +3148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {section === 'extensions' && (
+          {activeProfile === 'power' && section === 'extensions' && (
             <section key="extensions" className="nx-tab-enter space-y-4">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Extensions</h2>
               <div className={cardBg}>
@@ -2867,12 +3253,89 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className={cardBg}>
                 <PWAInstallCard />
               </div>
+
+              {activeProfile === 'power' && (
+                <div className={`${cardBg} space-y-3`}>
+                  <div className="flex items-start gap-2.5">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--nx-radius)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                      <FileJson className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                        Settings Config Export &amp; Import
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+                        Share or restore selected configuration sections as a standalone .json file. PIN lock hashes, notes, and media blobs are always excluded.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        setConfigModalMode('export');
+                      }}
+                      className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                    >
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <span>Export config</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        setConfigModalMode('import');
+                      }}
+                      className="nx-press inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-4 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer"
+                    >
+                      <Upload className="h-4 w-4" aria-hidden="true" />
+                      <span>Import config</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className={cardBg}>
                 <BackupPanel onRestored={onDataChanged} />
               </div>
             </section>
           )}
         </main>
+      )}
+
+      {profileSwitcherOpen && (
+        <ProfilePickerModal
+          mode="switch"
+          currentProfile={activeProfile}
+          savedSnapshots={settings.profileSnapshots}
+          onSelect={(target, forceClosestPreset) => {
+            setProfileSwitcherOpen(false);
+            if (target !== activeProfile || forceClosestPreset) {
+              void onSwitchProfile?.(target, forceClosestPreset);
+            }
+          }}
+          onClose={() => setProfileSwitcherOpen(false)}
+        />
+      )}
+
+      {configModalMode && activeProfile === 'power' && (
+        <SettingsConfigModal
+          mode={configModalMode}
+          settings={settings}
+          onApplied={(patch, meta) => {
+            if (Object.keys(patch).length > 0) {
+              void onUpdateSettings(patch);
+            }
+            if (meta.themesAdded > 0 || meta.presetsAdded > 0) {
+              void onDataChanged();
+            }
+            if (meta.musicUpdated) {
+              setMusicSettings(loadMusicSettings());
+            }
+          }}
+          onClose={() => setConfigModalMode(null)}
+        />
       )}
     </div>
   );

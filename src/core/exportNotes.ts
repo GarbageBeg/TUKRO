@@ -204,7 +204,10 @@ async function drawTextureLayer(
   y: number,
   w: number,
   h: number,
-  poster: PosterBlock,
+  poster: Pick<
+    PosterBlock,
+    'textureId' | 'customTextureBlobId' | 'textureOpacity' | 'textureScale' | 'textureBlend'
+  >,
 ) {
   const texId = poster.textureId ?? 'none';
   if (texId === 'none') return;
@@ -466,6 +469,8 @@ export async function renderBoxToPngBlob(box: BoxBlock): Promise<Blob> {
   ctx.clip();
   ctx.fillStyle = box.backgroundColor;
   ctx.fillRect(0, 0, logicalW, logicalH);
+
+  await drawTextureLayer(ctx, 0, 0, logicalW, logicalH, box);
 
   const hex = box.backgroundColor.replace('#', '');
   let textColor = '#1f1e1b';

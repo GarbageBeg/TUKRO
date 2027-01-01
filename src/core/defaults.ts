@@ -6,6 +6,8 @@ import type {
 } from '../types/document';
 import type {
   AppSettings,
+  HomeCustomizationConfig,
+  LightboxGesturesConfig,
   MorphingConfig,
   OpeningAnimationConfig,
   PosterTemplate,
@@ -213,6 +215,27 @@ export const DEFAULT_SCROLL_ANIMATION: ScrollAnimationConfig = {
   repeat: false,
   smoothScroll: true,
   progressBar: true,
+};
+
+export const DEFAULT_HOME_CUSTOMIZATION: HomeCustomizationConfig = {
+  showFolders: false,
+  folderLayout: 'bar',
+  showFolderCounts: true,
+  showEmptyFolders: false,
+  sortBy: 'updated',
+  reverseOrder: false,
+  pinnedFirst: true,
+  scrollDirection: 'vertical',
+  startAtEnd: false,
+  longPressMode: 'menu',
+};
+
+export const DEFAULT_LIGHTBOX_GESTURES: LightboxGesturesConfig = {
+  swipeNavigate: true,
+  swipeDownClose: true,
+  pinchDoubleTapZoom: true,
+  edgeTapNavigate: true,
+  sensitivity: 'balanced',
 };
 
 export const DEFAULT_BOX_PRESETS: BoxStylePreset[] = [
@@ -467,8 +490,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   morphing: DEFAULT_MORPHING_CONFIG,
   openingAnimation: DEFAULT_OPENING_ANIMATION,
   settingsLayout: 'hub',
+  userProfile: 'normal',
+  userProfileSelected: false,
+  profileSnapshots: {},
   scrollAnimation: DEFAULT_SCROLL_ANIMATION,
   readingGestures: DEFAULT_READING_GESTURES,
+  homeCustomization: DEFAULT_HOME_CUSTOMIZATION,
+  lightboxGestures: DEFAULT_LIGHTBOX_GESTURES,
   editorFont: 'system-sans',
   editorFontSize: 16,
   immersiveMode: true,

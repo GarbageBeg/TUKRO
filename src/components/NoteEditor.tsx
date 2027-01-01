@@ -105,6 +105,7 @@ import {
 } from '../core/gridLayout';
 import { useKeyboardOffset } from '../core/keyboard';
 import { useLongPress } from '../core/longPress';
+import { buildPosterTextureStyle } from '../core/textures';
 import { ToolbarButtonIconView } from '../core/toolbarIcons';
 import {
   normalizeWallpaperEffects,
@@ -307,6 +308,20 @@ const BoxCardBlock: React.FC<{
     enabled: !readOnly,
     onLongPress: onOpenFullScreen,
   });
+  const customTextureUrl = useMediaBlobUrl(
+    block.textureId === 'custom' ? block.customTextureBlobId : undefined,
+  );
+  const boxTextureStyle = buildPosterTextureStyle(
+    {
+      textureId: block.textureId,
+      customTextureUrl,
+      opacity: block.textureOpacity,
+      scale: block.textureScale,
+      blend: block.textureBlend,
+      target: 'panel',
+    },
+    'panel',
+  );
 
   const hex = block.backgroundColor.replace('#', '');
   let boxTextColor = '#1f1e1b';
@@ -329,7 +344,7 @@ const BoxCardBlock: React.FC<{
             }
           : undefined
       }
-      className={`nx-item-enter min-w-0 p-3 sm:p-4 transition-transform duration-150 ${
+      className={`nx-item-enter relative min-w-0 overflow-hidden p-3 sm:p-4 transition-transform duration-150 ${
         inGrid ? 'flex h-full flex-col' : ''
       } ${longPress.pressing ? 'scale-[0.985]' : ''} ${
         readOnly && onOpenLightbox ? 'cursor-zoom-in' : ''
@@ -341,45 +356,54 @@ const BoxCardBlock: React.FC<{
         color: boxTextColor,
       }}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          {block.title && <h3 className="text-sm font-semibold truncate">{block.title}</h3>}
-          {block.date && <p className="text-[11px] opacity-70 tabular-nums">{block.date}</p>}
-        </div>
-        {!readOnly && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenFullScreen();
-            }}
-            aria-label="Edit box full screen"
-            title="Edit box full screen (or long press)"
-            className="ml-auto inline-flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium opacity-80 hover:bg-black/10 hover:opacity-100 cursor-pointer"
-          >
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-            <Maximize2 className="h-3 w-3 opacity-75" aria-hidden="true" />
-          </button>
-        )}
-      </div>
-      {readOnly ? (
-        <div className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed">
-          {block.text}
-        </div>
-      ) : (
-        <AdaptiveBoxTextarea
-          value={block.text}
-          placeholder="Write inside this box…"
-          ariaLabel={block.title || 'Box text'}
-          fontFamily={fontFamily}
-          onChange={onChangeText}
+      {boxTextureStyle && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0"
+          style={boxTextureStyle}
         />
       )}
-      {block.tags && block.tags.length > 0 && (
-        <p className="mt-2 text-[11px] opacity-75">
-          {block.tags.map((t) => `#${t}`).join(' · ')}
-        </p>
-      )}
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            {block.title && <h3 className="text-sm font-semibold truncate">{block.title}</h3>}
+            {block.date && <p className="text-[11px] opacity-70 tabular-nums">{block.date}</p>}
+          </div>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenFullScreen();
+              }}
+              aria-label="Edit box full screen"
+              title="Edit box full screen (or long press)"
+              className="ml-auto inline-flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium opacity-80 hover:bg-black/10 hover:opacity-100 cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              <Maximize2 className="h-3 w-3 opacity-75" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {readOnly ? (
+          <div className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed">
+            {block.text}
+          </div>
+        ) : (
+          <AdaptiveBoxTextarea
+            value={block.text}
+            placeholder="Write inside this box…"
+            ariaLabel={block.title || 'Box text'}
+            fontFamily={fontFamily}
+            onChange={onChangeText}
+          />
+        )}
+        {block.tags && block.tags.length > 0 && (
+          <p className="mt-2 text-[11px] opacity-75">
+            {block.tags.map((t) => `#${t}`).join(' · ')}
+          </p>
+        )}
+      </div>
     </div>
   );
 };
@@ -2910,6 +2934,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           blocks={note.blocks}
           initialBlockId={lightboxBlockId}
           customFonts={customFonts}
+          gestures={settings.lightboxGestures}
           onClose={() => setLightboxBlockId(null)}
         />
       )}

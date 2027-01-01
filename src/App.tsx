@@ -11,6 +11,7 @@ import type {
   QuoteItem,
   ThemeDefinition,
   ToolbarLayoutAddon,
+  UserProfileMode,
 } from './types/settings';
 import {
   ANIMATION_DURATION_MS,
@@ -46,7 +47,9 @@ import { PinVaultModal } from './components/PinVaultModal';
 import { QuickScratchpadModal } from './components/QuickScratchpadModal';
 import { TrashBinModal } from './components/TrashBinModal';
 import { WallpaperBackdrop } from './components/WallpaperBackdrop';
+import { buildProfileSwitchPatch, extractProfileSnapshot } from './core/userProfiles';
 import { OpeningAnimationOverlay } from './components/OpeningAnimationOverlay';
+import { ProfilePickerModal } from './components/ProfilePickerModal';
 import { TukroLogo } from './components/TukroLogo';
 import { MusicPlayerBar } from './components/music/MusicPlayerBar';
 
@@ -417,8 +420,48 @@ export default function App() {
 
   const handleUpdateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     const next = await saveSettings(patch);
+    if (next.userProfileSelected && !patch.profileSnapshots) {
+      const tier: UserProfileMode = next.userProfile ?? 'normal';
+      const nextSnapshots = {
+        ...(next.profileSnapshots ?? {}),
+        [tier]: extractProfileSnapshot(next),
+      };
+      const persisted = await saveSettings({ profileSnapshots: nextSnapshots });
+      setSettings(persisted);
+      return;
+    }
     setSettings(next);
   }, []);
+
+  const handleSelectProfile = useCallback(
+    async (target: UserProfileMode, forceClosestPreset = false) => {
+      const latest = (await db.settings.get('app-settings')) ?? settings;
+      let patch: Partial<AppSettings>;
+      if (!latest.userProfileSelected) {
+        const currentSnapshot = extractProfileSnapshot(latest);
+        const seedSnapshots: Partial<Record<UserProfileMode, typeof currentSnapshot>> = {
+          ...(latest.profileSnapshots ?? {}),
+          power: latest.profileSnapshots?.power ?? currentSnapshot,
+        };
+        const baseForOnboarding: AppSettings = {
+          ...latest,
+          userProfile: 'power',
+          profileSnapshots: seedSnapshots,
+        };
+        patch = buildProfileSwitchPatch(
+          baseForOnboarding,
+          target,
+          themes,
+          target !== 'power',
+        );
+      } else {
+        patch = buildProfileSwitchPatch(latest, target, themes, forceClosestPreset);
+      }
+      const next = await saveSettings(patch);
+      setSettings(next);
+    },
+    [settings, themes],
+  );
 
   const handleCreateNote = useCallback(async (folderId?: string) => {
     const now = Date.now();
@@ -843,6 +886,16 @@ export default function App() {
           onComplete={() => setShowOpening(false)}
         />
       )}
+      {ready && !showOpening && !settings.userProfileSelected && (
+        <ProfilePickerModal
+          mode="onboarding"
+          currentProfile={settings.userProfile ?? 'normal'}
+          savedSnapshots={settings.profileSnapshots}
+          onSelect={(target, forceClosestPreset) => {
+            void handleSelectProfile(target, forceClosestPreset);
+          }}
+        />
+      )}
       {/* Custom Home Screen Wallpaper, Effects & Top-Layer Animation */}
       {route.name === 'home' && (
         <WallpaperBackdrop
@@ -1023,6 +1076,7 @@ export default function App() {
               onOpenPinSetup={() => setPinModal({ mode: 'setup' })}
               onOpenPinRemove={() => setPinModal({ mode: 'verify-remove' })}
               onLockVaultNow={() => setVaultUnlockedAt(null)}
+              onSwitchProfile={handleSelectProfile}
             />
           </Suspense>
         )}

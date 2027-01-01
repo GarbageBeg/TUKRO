@@ -50,6 +50,11 @@ export interface BoxBlock {
   borderColor: string;
   borderRadius: number;
   text: string;
+  textureId?: PosterTextureId;
+  customTextureBlobId?: string;
+  textureOpacity?: number; // 5–85 (%)
+  textureScale?: number; // 0.5–2.5
+  textureBlend?: PosterTextureBlend;
   createdAt?: number;
   updatedAt?: number;
   grid?: BlockGridLayout;
@@ -149,6 +154,11 @@ export interface BoxStylePreset {
   backgroundColor: string;
   borderColor: string;
   borderRadius: number;
+  textureId?: PosterTextureId;
+  customTextureBlobId?: string;
+  textureOpacity?: number;
+  textureScale?: number;
+  textureBlend?: PosterTextureBlend;
   createdAt: number;
 }
 

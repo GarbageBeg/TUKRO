@@ -606,7 +606,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
           color: block.textColor,
           flexBasis: useAutoVerticalPanel
             ? 'auto'
-            : `${autoAdapt ? adaptedPanelShare : block.panelWidth}%`,
+            : `${Math.min(62, Math.max(28, autoAdapt ? adaptedPanelShare : block.panelWidth))}%`,
           borderLeft: block.panelSide === 'right' ? `1px solid ${block.borderColor}` : 'none',
           borderRight: block.panelSide === 'left' ? `1px solid ${block.borderColor}` : 'none',
           borderTop: block.panelSide === 'bottom' ? `1px solid ${block.borderColor}` : 'none',
@@ -734,7 +734,7 @@ export const PosterBlock: React.FC<PosterBlockProps> = ({
           className={
             isVerticalSplit
               ? 'flex flex-col items-stretch'
-              : 'flex flex-col sm:flex-row sm:items-stretch'
+              : 'flex flex-row items-stretch'
           }
           style={useMinHeight ? { minHeight: liveHeight } : { height: liveHeight }}
         >

@@ -12,6 +12,14 @@
         "@capacitor/filesystem": "^9.0.0",
         "@capacitor/share": "^9.0.3",
         "@capacitor/status-bar": "^9.0.4",
+        "@fontsource/caveat": "^6.0.2",
+        "@fontsource/dm-sans": "^6.0.2",
+        "@fontsource/fraunces": "^6.0.3",
+        "@fontsource/jetbrains-mono": "^6.0.2",
+        "@fontsource/lora": "^6.0.2",
+        "@fontsource/outfit": "^6.0.1",
+        "@fontsource/playfair-display": "^6.0.2",
+        "@fontsource/plus-jakarta-sans": "^6.0.2",
         "@tailwindcss/vite": "^4.3.3",
         "@types/katex": "^0.16.8",
         "@vitejs/plugin-react": "^6.1.1",
@@ -288,6 +296,22 @@
     "@esbuild/win32-ia32": ["@esbuild/win32-ia32@0.28.2", "", { "os": "win32", "cpu": "ia32" }, "sha512-YmJbfTlvU7Sdn9BB+4PRES4oB6pxgS37MAONj+hBr/cpXS1aBPKXxNnDbu+QCWPj0o9dgyxeq79g6c5P8KeuYA=="],
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.28.2", "", { "os": "win32", "cpu": "x64" }, "sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g=="],
+
+    "@fontsource/caveat": ["@fontsource/caveat@6.0.2", "", {}, "sha512-HMitFJHIMwJNjwGKVQ+zvuMCIL4ldiX1RclYtCjqyAk/XzqnXuDfdOAcS0gCvsialDPJDoL+D6zZ1O2hbUxCCA=="],
+
+    "@fontsource/dm-sans": ["@fontsource/dm-sans@6.0.2", "", {}, "sha512-gEUK0ddityadwTmVumBQ2QOPhk7Ik118s2S/PC0k5pudeAJxMM3fZcck8xEiVT1SZT7D0+3TdA16gXlStF2C8w=="],
+
+    "@fontsource/fraunces": ["@fontsource/fraunces@6.0.3", "", {}, "sha512-Re+M970mxcC72LDI9Ptv+v42wF0q77mSiZIetBMco/j4JOOovz30Z/0iVaXohaPB/Wt5l7+dUkT7gpVbhDZP7A=="],
+
+    "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@6.0.2", "", {}, "sha512-aXZcShfPkEzCVVQ5qytl3U+IpYH70vXWp7Cw9BNW3fjpUG+6euNo+kmub1sE/wBV6iNXe07/1HbqFSXIzJYu2Q=="],
+
+    "@fontsource/lora": ["@fontsource/lora@6.0.2", "", {}, "sha512-PzW/Ukd0HOSHxC1FOCLXynEcoH8tVgdM5pQ+SMLRoje5N5WKk9fU5ZV1BR7OmikyqTJa0U+sgzuO2voR1gx6xw=="],
+
+    "@fontsource/outfit": ["@fontsource/outfit@6.0.1", "", {}, "sha512-W9g+kf6orOSPXuWWn4r9FwOUvkiLMu/FP93PjWx2x3D1CV2GbqiapI0HEu1xwC52OKivZ7aaPjzzbpMAsHdeiw=="],
+
+    "@fontsource/playfair-display": ["@fontsource/playfair-display@6.0.2", "", {}, "sha512-OFCgpdrBzd8ULeo39qC5/mvTqlfmiWdJ0ZRoJHAyrHDXI48IrqKRTCPdlRUMdwD/nJ9o1nG72LHq7gNip7x8Iw=="],
+
+    "@fontsource/plus-jakarta-sans": ["@fontsource/plus-jakarta-sans@6.0.2", "", {}, "sha512-jO57LNShMbPUIOdm1ztLCAm2Go98Pit6J6AvyBHEmdWvsiU1Um0t+HBdk7r3UbUPt7qcstbhlfGZKh52fvyHfw=="],
 
     "@ionic/cli-framework-output": ["@ionic/cli-framework-output@2.2.8", "", { "dependencies": { "@ionic/utils-terminal": "2.3.5", "debug": "^4.0.0", "tslib": "^2.0.1" } }, "sha512-TshtaFQsovB4NWRBydbNFawql6yul7d5bMiW1WYYf17hd99V6xdDdk3vtF51bw6sLkxON3bDQpWsnUc9/hVo3g=="],
 

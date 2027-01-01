@@ -13,6 +13,32 @@ export type AnimationEasing =
   | 'decelerate'
   | 'linear';
 export type SettingsLayoutMode = 'hub' | 'list' | 'tabs';
+export type UserProfileMode = 'normal' | 'advanced' | 'power';
+export type UserProfileSnapshot = Partial<
+  Omit<
+    AppSettings,
+    | 'id'
+    | 'userProfile'
+    | 'userProfileSelected'
+    | 'profileSnapshots'
+    | 'pinHash'
+    | 'pinSalt'
+    | 'recoveryHash'
+    | 'showcaseNoteSeeded'
+    | 'appOpenCount'
+    | 'lastOpenedAt'
+  >
+>;
+export type SettingsConfigSectionId =
+  | 'workspace'
+  | 'appearance'
+  | 'home'
+  | 'reading'
+  | 'animations'
+  | 'toolbar'
+  | 'presets'
+  | 'profiles'
+  | 'music';
 export type MorphStrength = 'off' | 'subtle' | 'fluid' | 'expressive';
 export type MusicDrawerMorphStyle = 'off' | 'slide' | 'spring-expand' | 'liquid-blur';
 export type OpeningAnimationStyle =
@@ -71,6 +97,41 @@ export interface ReadingGesturesConfig {
   /** 0.4 (gentle / easier trigger) to 1.6 (firm / deliberate gesture). */
   sensitivity: number;
   showHints: boolean;
+}
+
+export type HomeFolderLayout = 'bar' | 'cards' | 'grouped' | 'grid' | 'index';
+export type HomeSortBy = 'updated' | 'created' | 'title';
+export type HomeLongPressMode =
+  | 'menu'
+  | 'select'
+  | 'pin'
+  | 'folder'
+  | 'tags'
+  | 'edit'
+  | 'delete'
+  | 'none';
+
+export interface HomeCustomizationConfig {
+  showFolders: boolean;
+  folderLayout: HomeFolderLayout;
+  showFolderCounts: boolean;
+  showEmptyFolders: boolean;
+  sortBy: HomeSortBy;
+  reverseOrder: boolean;
+  pinnedFirst: boolean;
+  scrollDirection: 'vertical' | 'horizontal';
+  startAtEnd: boolean;
+  longPressMode: HomeLongPressMode;
+}
+
+export type LightboxGestureSensitivity = 'gentle' | 'balanced' | 'firm';
+
+export interface LightboxGesturesConfig {
+  swipeNavigate: boolean;
+  swipeDownClose: boolean;
+  pinchDoubleTapZoom: boolean;
+  edgeTapNavigate: boolean;
+  sensitivity: LightboxGestureSensitivity;
 }
 
 export type ScrollAnimationStyle =
@@ -351,8 +412,13 @@ export interface AppSettings {
   morphing?: MorphingConfig;
   openingAnimation?: OpeningAnimationConfig;
   settingsLayout?: SettingsLayoutMode;
+  userProfile?: UserProfileMode;
+  userProfileSelected?: boolean;
+  profileSnapshots?: Partial<Record<UserProfileMode, UserProfileSnapshot>>;
   scrollAnimation?: ScrollAnimationConfig;
   readingGestures?: ReadingGesturesConfig;
+  homeCustomization?: HomeCustomizationConfig;
+  lightboxGestures?: LightboxGesturesConfig;
   editorFont: string;
   editorFontSize: number;
   immersiveMode: boolean;
