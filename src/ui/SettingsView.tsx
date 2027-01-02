@@ -40,15 +40,16 @@ import { AddonsPanel } from '../extensions/AddonsPanel';
 import { AdvancedSectionPanel, NormalSectionPanel } from './AdaptiveSettingsPanels';
 import { AppearanceStudio, type AppearanceCategoryId } from './AppearanceStudio';
 import { BackupPanel } from './BackupPanel';
-import { ProfilePickerModal } from './ProfilePickerModal';
-import { QuoteManager } from './QuoteManager';
-import { SettingsConfigModal } from './SettingsConfigModal';
 import {
-  PowerHomeSection,
-  PowerReadingSection,
-} from './SettingsViewSections';
-import { ToolbarCustomizer } from './ToolbarCustomizer';
-import { WidgetsManagerPanel } from './WidgetsSystem';
+  EditorReadingStudio,
+  type EditorReadingCategoryId,
+} from './EditorReadingStudio';
+import {
+  HomeToolbarStudio,
+  type HomeStudioCategoryId,
+} from './HomeToolbarStudio';
+import { ProfilePickerModal } from './ProfilePickerModal';
+import { SettingsConfigModal } from './SettingsConfigModal';
 import { getAllowedSettingsSections, USER_PROFILE_META } from './userProfiles';
 import { triggerHaptic, useBackHandler } from './utils';
 
@@ -115,8 +116,8 @@ const ADVANCED_GROUPS: { title: string; subtitle: string; items: SettingsSection
 const NORMAL_GROUPS: { title: string; subtitle: string; items: SettingsSection[] }[] = [
   {
     title: 'Everyday Settings',
-    subtitle: 'Just the essentials — switch to Advanced or Power anytime',
-    items: ['appearance', 'home', 'data'],
+    subtitle: 'Clean studios for Look, Home, Reading & Data',
+    items: ['appearance', 'home', 'reading', 'data'],
   },
 ];
 
@@ -130,8 +131,12 @@ const SECTION_OVERRIDES_BY_PROFILE: Record<
       desc: 'Themes, colors, surfaces, blur, wallpaper, effects & fonts',
     },
     home: {
-      label: 'Home',
-      desc: 'Layout preset, launch feel & optional Home features',
+      label: 'Home & Toolbar',
+      desc: 'List/Cards layout, + button position & gestures, toolbar & widgets',
+    },
+    reading: {
+      label: 'Editor & Reading',
+      desc: 'Reading spacing, gestures, lightbox & writing font size',
     },
     data: {
       label: 'Data',
@@ -144,12 +149,12 @@ const SECTION_OVERRIDES_BY_PROFILE: Record<
       desc: 'Themes, colors, surfaces, blur, wallpaper, effects & fonts',
     },
     home: {
-      label: 'Home',
-      desc: 'Layouts, optional features, Daily & swipes',
+      label: 'Home & Toolbar',
+      desc: 'Layouts, + button gestures, density, folders, toolbar & Daily',
     },
     reading: {
-      label: 'Writing & Reading',
-      desc: 'Reading presets, gestures, font & size',
+      label: 'Editor & Reading',
+      desc: 'Reading canvas, gestures, lightbox & writing font',
     },
     animations: {
       label: 'Motion',
@@ -167,11 +172,11 @@ const SECTION_OVERRIDES_BY_PROFILE: Record<
     },
     home: {
       label: 'Home & Toolbar',
-      desc: 'Layouts, optional features, Toolbar, Daily & Quotes',
+      desc: 'Layouts, + button position & gestures, density, toolbar, widgets & quotes',
     },
     reading: {
       label: 'Editor & Reading',
-      desc: 'Writing font, keyboard, gestures & typography',
+      desc: 'Reading canvas, gestures, lightbox, writing font & keyboard lock',
     },
     animations: {
       label: 'Animation curves',
@@ -193,8 +198,11 @@ function resolveSectionForProfile(
   rawSection: SettingsSection,
   itemId?: string,
 ): { targetSection: SettingsSection; subTab?: string } | null {
-  if (itemId === 'widgets-manager') {
+  if (itemId === 'widgets-manager' || itemId === 'quotes') {
     return { targetSection: 'home', subTab: 'widgets' };
+  }
+  if (itemId === 'new-note-button') {
+    return { targetSection: 'home', subTab: 'button' };
   }
   if (itemId === 'custom-fonts' || itemId === 'ui-text-labels') {
     return { targetSection: 'appearance', subTab: 'fonts' };
@@ -209,36 +217,39 @@ function resolveSectionForProfile(
   ) {
     return { targetSection: 'appearance', subTab: itemId };
   }
+  if (rawSection === 'fonts') {
+    return { targetSection: 'appearance', subTab: 'fonts' };
+  }
+  if (rawSection === 'toolbar') {
+    return { targetSection: 'home', subTab: 'toolbar' };
+  }
+  if (rawSection === 'daily') {
+    return { targetSection: 'home', subTab: 'features' };
+  }
+  if (rawSection === 'quotes') {
+    return { targetSection: 'home', subTab: 'widgets' };
+  }
+  if (rawSection === 'home') {
+    return { targetSection: 'home', subTab: 'layout' };
+  }
+  if (rawSection === 'editor') {
+    return { targetSection: 'reading', subTab: 'writing' };
+  }
+  if (rawSection === 'reading') {
+    return { targetSection: 'reading', subTab: 'canvas' };
+  }
   if (profile === 'normal') {
-    if (rawSection === 'appearance' || rawSection === 'fonts') {
-      return { targetSection: 'appearance', subTab: rawSection === 'fonts' ? 'fonts' : undefined };
+    if (rawSection === 'appearance' || rawSection === 'data') {
+      return { targetSection: rawSection };
     }
-    if (rawSection === 'home' || rawSection === 'daily') {
-      return { targetSection: 'home' };
-    }
-    if (rawSection === 'data') return { targetSection: 'data' };
     return null;
   }
   if (profile === 'advanced') {
-    if (rawSection === 'appearance' || rawSection === 'fonts') {
-      return { targetSection: 'appearance', subTab: rawSection === 'fonts' ? 'fonts' : undefined };
+    if (rawSection === 'appearance' || rawSection === 'animations' || rawSection === 'data') {
+      return { targetSection: rawSection };
     }
-    if (rawSection === 'home' || rawSection === 'daily' || rawSection === 'toolbar') {
-      return { targetSection: 'home' };
-    }
-    if (rawSection === 'reading' || rawSection === 'editor') {
-      return { targetSection: 'reading' };
-    }
-    if (rawSection === 'animations') return { targetSection: 'animations' };
-    if (rawSection === 'data') return { targetSection: 'data' };
     return null;
   }
-  // Power profile
-  if (rawSection === 'fonts') return { targetSection: 'appearance', subTab: 'fonts' };
-  if (rawSection === 'toolbar') return { targetSection: 'home', subTab: 'toolbar' };
-  if (rawSection === 'daily') return { targetSection: 'home', subTab: 'daily' };
-  if (rawSection === 'quotes') return { targetSection: 'home', subTab: 'quotes' };
-  if (rawSection === 'editor') return { targetSection: 'reading', subTab: 'editor' };
   return { targetSection: rawSection };
 }
 
@@ -297,8 +308,15 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
     id: 'home-view',
     section: 'home',
     title: 'Home view, cards, list & gallery',
-    summary: 'Choose Cards, List, or Gallery defaults, thumbnails, spacing, and title bar.',
+    summary: 'Choose List, Cards, or Gallery defaults, thumbnails, spacing, and title bar.',
     keywords: 'cards list gallery columns aspect thumbnail title bar home position',
+  },
+  {
+    id: 'new-note-button',
+    section: 'home',
+    title: 'New Note button position & gestures',
+    summary: 'Move the floating + button, tune offsets, and customize swipe & long-press shortcuts.',
+    keywords: 'new note button position move corner offset gesture swipe up down left right hold long press folder morph',
   },
   {
     id: 'home-gestures',
@@ -485,7 +503,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           ? 'Minimal Focus'
           : settings.homeView === 'cards'
             ? 'Simple Cards'
-            : 'Clean List'
+            : settings.homeView === 'gallery'
+              ? 'Gallery'
+              : 'Clean List'
         : settings.homeView === 'list'
           ? 'List'
           : settings.homeView === 'gallery'
@@ -514,8 +534,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const activeProfileMeta = USER_PROFILE_META[activeProfile];
   const [section, setSection] = useState<SettingsSection>('appearance');
   const [subTabHint, setSubTabHint] = useState<string | undefined>(undefined);
-  const [powerHomeTab, setPowerHomeTab] = useState<'layout' | 'widgets' | 'toolbar' | 'daily' | 'quotes'>('layout');
-  const [powerReadTab, setPowerReadTab] = useState<'reading' | 'editor'>('reading');
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
   const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(false);
   const [configModalMode, setConfigModalMode] = useState<'export' | 'import' | null>(null);
@@ -634,19 +652,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     setSection(id);
     setSubTabHint(subTab);
-    if (
-      id === 'home' &&
-      (subTab === 'layout' ||
-        subTab === 'widgets' ||
-        subTab === 'toolbar' ||
-        subTab === 'daily' ||
-        subTab === 'quotes')
-    ) {
-      setPowerHomeTab(subTab);
-    }
-    if (id === 'reading' && (subTab === 'reading' || subTab === 'editor')) {
-      setPowerReadTab(subTab);
-    }
     setDetailOpen(true);
     setSearchQuery('');
     const savedSectionY = scrollMemoryRef.current.sections[id] ?? 0;
@@ -1193,298 +1198,74 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
-          {activeProfile === 'normal' && section !== 'data' && section !== 'appearance' && (
-            <NormalSectionPanel
-              section={section}
-              initialSubTab={subTabHint}
-              settings={settings}
-              themes={themes}
-              customFonts={customFonts}
-              onUpdateSettings={onUpdateSettings}
-            />
+          {section === 'home' && (
+            <section key="home-studio" className="nx-tab-enter">
+              <HomeToolbarStudio
+                settings={settings}
+                activeTheme={activeTheme}
+                customFonts={customFonts}
+                quotes={quotes}
+                toolbarLayouts={toolbarLayouts}
+                initialCategory={
+                  (['layout', 'button', 'density', 'features', 'toolbar', 'widgets'].includes(
+                    subTabHint ?? '',
+                  )
+                    ? subTabHint
+                    : 'layout') as HomeStudioCategoryId
+                }
+                onUpdateSettings={onUpdateSettings}
+                onSaveQuote={onSaveQuote}
+                onDeleteQuote={onDeleteQuote}
+                onDailyOrderChange={onDailyOrderChange}
+              />
+            </section>
           )}
 
-          {activeProfile === 'advanced' && section !== 'data' && section !== 'appearance' && (
-            <AdvancedSectionPanel
-              section={section}
-              initialSubTab={subTabHint}
-              settings={settings}
-              themes={themes}
-              customFonts={customFonts}
-              onUpdateSettings={onUpdateSettings}
-              onDailyOrderChange={onDailyOrderChange}
-            />
+          {section === 'reading' && (
+            <section key="reading-studio" className="nx-tab-enter">
+              <EditorReadingStudio
+                settings={settings}
+                customFonts={customFonts}
+                initialCategory={
+                  (['canvas', 'gestures', 'lightbox', 'writing'].includes(subTabHint ?? '')
+                    ? subTabHint
+                    : 'canvas') as EditorReadingCategoryId
+                }
+                onUpdateSettings={onUpdateSettings}
+              />
+            </section>
           )}
 
-          {activeProfile === 'power' && section === 'home' && (
-            <div className="space-y-4">
-              <div
-                role="tablist"
-                aria-label="Home and toolbar sections"
-                className="nx-scroll-x inline-flex w-full sm:w-auto items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1"
-              >
-                {(
-                  [
-                    { id: 'layout', label: 'Layout & Features' },
-                    { id: 'widgets', label: 'Widgets' },
-                    { id: 'toolbar', label: 'Toolbar' },
-                    { id: 'daily', label: 'Daily Notes' },
-                    { id: 'quotes', label: 'Quotes' },
-                  ] as const
-                ).map((tab) => {
-                  const active = powerHomeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        setPowerHomeTab(tab.id);
-                      }}
-                      className={`nx-press shrink-0 min-h-[38px] rounded-[calc(var(--nx-radius)-3px)] px-3.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                        active
-                          ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                          : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
+          {activeProfile === 'normal' &&
+            section !== 'data' &&
+            section !== 'appearance' &&
+            section !== 'home' &&
+            section !== 'reading' && (
+              <NormalSectionPanel
+                section={section}
+                initialSubTab={subTabHint}
+                settings={settings}
+                themes={themes}
+                customFonts={customFonts}
+                onUpdateSettings={onUpdateSettings}
+              />
+            )}
 
-              {powerHomeTab === 'layout' && (
-                <PowerHomeSection
-                  settings={settings}
-                  customFonts={customFonts}
-                  onUpdateSettings={onUpdateSettings}
-                />
-              )}
-
-              {powerHomeTab === 'widgets' && (
-                <section key="power-widgets" className="nx-tab-enter">
-                  <WidgetsManagerPanel
-                    settings={settings}
-                    activeTheme={activeTheme}
-                    onUpdateSettings={onUpdateSettings}
-                  />
-                </section>
-              )}
-
-              {powerHomeTab === 'toolbar' && (
-                <section key="toolbar" className="nx-tab-enter space-y-4">
-                  <div>
-                    <h2 className="text-base font-semibold text-[var(--nx-text)]">Toolbar customization</h2>
-                    <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                      Customize toolbar buttons, icons, rows, and dock placement. Enable Classic docked toolbar in Layout &amp; Features to use it on Home.
-                    </p>
-                  </div>
-                  <ToolbarCustomizer
-                    homeConfig={settings.toolbarHome}
-                    editorConfig={settings.toolbarEditor}
-                    addonLayouts={toolbarLayouts}
-                    homePosition={settings.homeToolbarPosition ?? 'top'}
-                    onChangeHomePosition={(homeToolbarPosition) =>
-                      onUpdateSettings({ homeToolbarPosition })
-                    }
-                    onChangeHome={(toolbarHome) => onUpdateSettings({ toolbarHome })}
-                    onChangeEditor={(toolbarEditor) => onUpdateSettings({ toolbarEditor })}
-                  />
-                </section>
-              )}
-
-              {powerHomeTab === 'daily' && (
-                <section key="daily" className="nx-tab-enter space-y-4">
-                  <h2 className="text-base font-semibold text-[var(--nx-text)]">Daily notes</h2>
-                  <div className={`${cardBg} space-y-4`}>
-                    <div className="space-y-2">
-                      <span className="text-xs font-medium text-[var(--nx-text-muted)]">Mode</span>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <button
-                          type="button"
-                          onClick={() => onUpdateSettings({ dailyMode: 'box' })}
-                          className={`rounded-[var(--nx-radius)] border p-3.5 text-left cursor-pointer nx-transition ${
-                            settings.dailyMode === 'box'
-                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)]'
-                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
-                          }`}
-                        >
-                          <div className="text-sm font-semibold text-[var(--nx-text)]">Daily box mode</div>
-                          <div className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                            One note called “Daily Log” with a new dated box each day.
-                          </div>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => onUpdateSettings({ dailyMode: 'note' })}
-                          className={`rounded-[var(--nx-radius)] border p-3.5 text-left cursor-pointer nx-transition ${
-                            settings.dailyMode === 'note'
-                              ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)]'
-                              : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
-                          }`}
-                        >
-                          <div className="text-sm font-semibold text-[var(--nx-text)]">Daily note mode</div>
-                          <div className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                            Separate note per day, grouped by month on the home screen.
-                          </div>
-                        </button>
-                      </div>
-                    </div>
-
-                    {settings.dailyMode === 'box' && (
-                      <label className="block max-w-xs">
-                        <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                          Daily Log box order
-                        </span>
-                        <select
-                          value={settings.dailyBoxOrder}
-                          onChange={(e) => {
-                            const order = e.target.value as 'newest' | 'oldest';
-                            void onDailyOrderChange(order);
-                          }}
-                          className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
-                        >
-                          <option value="newest">Newest day first</option>
-                          <option value="oldest">Oldest day first</option>
-                        </select>
-                      </label>
-                    )}
-
-                    <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
-                      <div>
-                        <div className="text-sm font-medium text-[var(--nx-text)]">
-                          Create today’s entry automatically on launch
-                        </div>
-                        <div className="text-xs text-[var(--nx-text-muted)]">
-                          When off, today’s entry is created when you tap Daily.
-                        </div>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={settings.dailyAutoCreate}
-                        onChange={(e) => onUpdateSettings({ dailyAutoCreate: e.target.checked })}
-                        className="h-5 w-5 accent-[var(--nx-accent)] cursor-pointer"
-                      />
-                    </label>
-                  </div>
-                </section>
-              )}
-
-              {powerHomeTab === 'quotes' && (
-                <section key="quotes" className="nx-tab-enter space-y-4">
-                  <h2 className="text-base font-semibold text-[var(--nx-text)]">Quotes</h2>
-                  <QuoteManager
-                    quotes={quotes}
-                    settings={settings.quotes}
-                    onUpdateSettings={(nextQuotes) => onUpdateSettings({ quotes: nextQuotes })}
-                    onSaveQuote={onSaveQuote}
-                    onDeleteQuote={onDeleteQuote}
-                  />
-                </section>
-              )}
-            </div>
-          )}
-
-          {activeProfile === 'power' && section === 'reading' && (
-            <div className="space-y-4">
-              <div
-                role="tablist"
-                aria-label="Editor and reading sections"
-                className="inline-flex w-full sm:w-auto items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1"
-              >
-                {(
-                  [
-                    { id: 'reading', label: 'Reading & Gestures' },
-                    { id: 'editor', label: 'Editor & Font' },
-                  ] as const
-                ).map((tab) => {
-                  const active = powerReadTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        setPowerReadTab(tab.id);
-                      }}
-                      className={`nx-press flex-1 sm:flex-initial min-h-[38px] rounded-[calc(var(--nx-radius)-3px)] px-3.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                        active
-                          ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                          : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {powerReadTab === 'reading' ? (
-                <PowerReadingSection
-                  settings={settings}
-                  onUpdateSettings={onUpdateSettings}
-                />
-              ) : (
-                <section key="editor" className="nx-tab-enter space-y-4">
-                  <h2 className="text-base font-semibold text-[var(--nx-text)]">Editor</h2>
-                  <div className={`${cardBg} grid grid-cols-1 gap-4 sm:grid-cols-2`}>
-                    <label className="block">
-                      <span className="text-xs font-medium text-[var(--nx-text-muted)]">Editor font</span>
-                      <select
-                        value={settings.editorFont}
-                        onChange={(e) => onUpdateSettings({ editorFont: e.target.value })}
-                        className="mt-1 w-full min-h-[44px] rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
-                      >
-                        {SYSTEM_FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                        {customFonts.map((f) => <option key={f.id} value={f.id}>{f.name} (Custom)</option>)}
-                      </select>
-                    </label>
-
-                    <label className="block">
-                      <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                        Text size ({settings.editorFontSize}px)
-                      </span>
-                      <input
-                        type="range"
-                        min={13}
-                        max={24}
-                        value={settings.editorFontSize}
-                        onChange={(e) => onUpdateSettings({ editorFontSize: Number(e.target.value) })}
-                        className="mt-3 w-full accent-[var(--nx-accent)]"
-                      />
-                    </label>
-                  </div>
-                  <div className={`${cardBg} flex items-center justify-between gap-4`}>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[var(--nx-text)]">
-                        Keep keyboard always visible
-                      </div>
-                      <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                        Prevents toolbar formatting buttons from dismissing your on-screen keyboard while typing in Edit mode.
-                      </p>
-                    </div>
-                    <label className="inline-flex min-h-[44px] shrink-0 items-center gap-2 text-xs font-medium text-[var(--nx-text)] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(settings.keepKeyboardOpen)}
-                        onChange={(e) => onUpdateSettings({ keepKeyboardOpen: e.target.checked })}
-                        className="h-4 w-4 accent-[var(--nx-accent)] cursor-pointer"
-                      />
-                      <span>{settings.keepKeyboardOpen ? 'On' : 'Off'}</span>
-                    </label>
-                  </div>
-                  <p className="text-xs text-[var(--nx-text-muted)] leading-relaxed">
-                    Notes autosave to IndexedDB ~500 ms after your last edit. Use Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) for grouped undo and redo.
-                  </p>
-                </section>
-              )}
-            </div>
-          )}
+          {activeProfile === 'advanced' &&
+            section !== 'data' &&
+            section !== 'appearance' &&
+            section !== 'home' &&
+            section !== 'reading' && (
+              <AdvancedSectionPanel
+                section={section}
+                initialSubTab={subTabHint}
+                settings={settings}
+                themes={themes}
+                customFonts={customFonts}
+                onUpdateSettings={onUpdateSettings}
+                onDailyOrderChange={onDailyOrderChange}
+              />
+            )}
 
           {activeProfile === 'power' && section === 'animations' && (
             <section key="animations" className="nx-tab-enter">

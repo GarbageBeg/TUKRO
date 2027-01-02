@@ -30,6 +30,7 @@ import type {
   WidgetWidthSpan,
 } from '../types/settings';
 import { DEFAULT_HOME_WIDGETS } from '../storage/defaults';
+import { StudioSlider } from './StudioSlider';
 import { createId, triggerHaptic } from './utils';
 
 export const BUILTIN_WIDGET_CATALOG: {
@@ -808,21 +809,23 @@ export const WidgetsManagerPanel: React.FC<WidgetsManagerPanelProps> = ({
           </label>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="flex items-center justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
-                <span>Height</span>
-                <span className="font-semibold text-[var(--nx-text)]">{draftHeight}px</span>
-              </span>
-              <input
-                type="range"
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-[var(--nx-text-muted)]">Height</span>
+                <span className="font-semibold text-[var(--nx-text)] tabular-nums">
+                  {draftHeight}px
+                </span>
+              </div>
+              <StudioSlider
+                ariaLabel="Height"
+                valueText={`${draftHeight}px`}
                 min={100}
                 max={420}
                 step={10}
                 value={draftHeight}
-                onChange={(e) => setDraftHeight(Number(e.target.value))}
-                className="mt-2 w-full accent-[var(--nx-accent)]"
+                onChange={setDraftHeight}
               />
-            </label>
+            </div>
             <label className="block">
               <span className="text-xs font-medium text-[var(--nx-text-muted)]">Accent border (optional)</span>
               <div className="mt-1 flex items-center gap-2">

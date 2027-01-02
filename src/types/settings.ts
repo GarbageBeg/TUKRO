@@ -109,6 +109,37 @@ export type HomeLongPressMode =
   | 'delete'
   | 'none';
 
+export type NewNoteButtonPosition =
+  | 'bottom-right'
+  | 'bottom-center'
+  | 'bottom-left'
+  | 'top-right'
+  | 'middle-right'
+  | 'middle-left';
+
+export type NewNoteGestureActionId =
+  | 'menu'
+  | 'note'
+  | 'folder'
+  | 'daily'
+  | 'scratchpad'
+  | 'templates'
+  | 'search'
+  | 'filters'
+  | 'settings'
+  | 'none';
+
+export interface NewNoteButtonConfig {
+  position: NewNoteButtonPosition;
+  offsetX: number;
+  offsetY: number;
+  longPressAction: NewNoteGestureActionId;
+  swipeUpAction: NewNoteGestureActionId;
+  swipeDownAction: NewNoteGestureActionId;
+  swipeLeftAction: NewNoteGestureActionId;
+  swipeRightAction: NewNoteGestureActionId;
+}
+
 export interface HomeCustomizationConfig {
   showFolders: boolean;
   folderLayout: HomeFolderLayout;
@@ -127,6 +158,7 @@ export interface HomeCustomizationConfig {
   showQuickShortcuts?: boolean;
   minimalFocus?: boolean;
   useClassicToolbar?: boolean;
+  newNoteButton?: NewNoteButtonConfig;
 }
 
 export type LightboxGestureSensitivity = 'gentle' | 'balanced' | 'firm';
@@ -439,6 +471,20 @@ export type NewNoteAnimationStyle =
   | 'cross-fade'
   | 'off';
 
+export type NewNoteMorphStyle =
+  | 'pill-bloom'
+  | 'icon-pop'
+  | 'glass-ripple'
+  | 'crisp-snap'
+  | 'off';
+
+export type NewNoteTakeoverStyle =
+  | 'radial-bloom'
+  | 'sheet-zoom'
+  | 'curtain-wipe'
+  | 'velvet-dissolve'
+  | 'none';
+
 export type MotionCurveMode = 'spring' | 'curve';
 
 export type MotionCurvePresetId =
@@ -492,6 +538,8 @@ export interface AppSettings {
   animation: AnimationSettings;
   motionCurves?: Partial<MotionCurvesMap>;
   newNoteAnimation?: NewNoteAnimationStyle;
+  newNoteMorph?: NewNoteMorphStyle;
+  newNoteTakeover?: NewNoteTakeoverStyle;
   morphing?: MorphingConfig;
   openingAnimation?: OpeningAnimationConfig;
   settingsLayout?: SettingsLayoutMode;

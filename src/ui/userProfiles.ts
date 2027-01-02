@@ -8,6 +8,7 @@ import {
   DEFAULT_HOME_CUSTOMIZATION,
   DEFAULT_LIGHTBOX_GESTURES,
   DEFAULT_MORPHING_CONFIG,
+  DEFAULT_NEW_NOTE_BUTTON_CONFIG,
   DEFAULT_OPENING_ANIMATION,
   DEFAULT_READER_TYPOGRAPHY,
   DEFAULT_READING_GESTURES,
@@ -86,6 +87,7 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
 export const NORMAL_ALLOWED_SECTIONS: ProfileSettingsSectionId[] = [
   'appearance',
   'home',
+  'reading',
   'data',
 ];
 
@@ -898,6 +900,8 @@ export function mapToClosestProfilePreset(
         startAtEnd: false,
         longPressMode: 'menu',
         useClassicToolbar: false,
+        newNoteButton:
+          settings.homeCustomization?.newNoteButton ?? DEFAULT_NEW_NOTE_BUTTON_CONFIG,
       },
       wallpaperEffects: { ...DEFAULT_WALLPAPER_EFFECTS, animation: 'none' },
       animation: {
@@ -954,6 +958,8 @@ export function mapToClosestProfilePreset(
       ...(layoutPreset.patch.homeCustomization ?? {}),
       showFolders: wantsFolders || Boolean(layoutPreset.patch.homeCustomization?.showFolders),
       useClassicToolbar: Boolean(settings.homeCustomization?.useClassicToolbar),
+      newNoteButton:
+        settings.homeCustomization?.newNoteButton ?? DEFAULT_NEW_NOTE_BUTTON_CONFIG,
     },
     lightboxGestures: settings.lightboxGestures ?? { ...DEFAULT_LIGHTBOX_GESTURES },
     readingGestures: settings.readingGestures ?? { ...DEFAULT_READING_GESTURES },

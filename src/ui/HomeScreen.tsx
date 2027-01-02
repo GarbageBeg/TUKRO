@@ -26,12 +26,14 @@ import type {
   CustomFontRecord,
   HomeToolbarItemId,
   HomeViewMode,
+  NewNoteGestureActionId,
   QuoteItem,
   SwipeActionId,
   ThemeDefinition,
 } from '../types/settings';
 import { ScrollProgressBar } from '../animations/ScrollProgressBar';
 import { useScrollMotion } from '../animations/motion';
+import { getResolvedCategoryCurve } from '../animations/motionCurves';
 import { resolveFontStack } from '../editor/syntax';
 import {
   collectNoteAllTags,
@@ -46,6 +48,13 @@ import {
 } from '../storage/defaults';
 import { NoteCardOrRow, NoteGalleryTile } from './HomeNoteItems';
 import { HomeOverlays } from './HomeOverlays';
+import {
+  NewNoteActionButton,
+  NewNoteSelectionOverlay,
+  NewNoteTakeoverOverlay,
+  QuickCreateFolderModal,
+  type TakeoverOrigin,
+} from './NewNoteActionHub';
 import { PWAInstallButton } from './PWAInstallButton';
 import { HomeWidgetStrip } from './WidgetsSystem';
 import { HomeToolbarButtonIconView } from './toolbarIcons';
@@ -150,6 +159,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [indexExpanded, setIndexExpanded] = useState(true);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [simpleFiltersOpen, setSimpleFiltersOpen] = useState(false);
+  const [newNoteMenuOpen, setNewNoteMenuOpen] = useState(false);
+  const [quickFolderModalOpen, setQuickFolderModalOpen] = useState(false);
+  const [takeoverState, setTakeoverState] = useState<{
+    kind: 'note' | 'folder';
+    origin?: TakeoverOrigin;
+  } | null>(null);
   const viewBtnRef = React.useRef<HTMLButtonElement>(null);
   const filtersBtnRef = React.useRef<HTMLButtonElement>(null);
   const notesScrollRef = React.useRef<HTMLDivElement>(null);
@@ -158,6 +173,77 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const isSimpleHome = !Boolean(hc.useClassicToolbar);
   const isHorizontal = !isSimpleHome && hc.scrollDirection === 'horizontal';
   const activeSimpleLayout = detectNormalHomeLayoutId(settings);
+  const newNoteMorph = settings.performanceMode
+    ? 'off'
+    : (settings.newNoteMorph ?? 'pill-bloom');
+  const newNoteTakeover = settings.performanceMode
+    ? 'none'
+    : (settings.newNoteTakeover ?? 'radial-bloom');
+  const newNoteDurationMs = getResolvedCategoryCurve('newNote', settings.motionCurves).durationMs;
+
+  const defaultNewNoteFolder =
+    activeFolderFilter !== '__all__' &&
+    activeFolderFilter !== '__pinned__' &&
+    activeFolderFilter !== '__unfiled__'
+      ? activeFolderFilter
+      : undefined;
+
+  const activeFolderName = defaultNewNoteFolder
+    ? folders.find((f) => f.id === defaultNewNoteFolder)?.name
+    : undefined;
+
+  const launchTakeover = (kind: 'note' | 'folder', rect?: DOMRect) => {
+    setNewNoteMenuOpen(false);
+    const origin: TakeoverOrigin | undefined = rect
+      ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+      : undefined;
+    if (newNoteTakeover === 'none') {
+      if (kind === 'note') onCreateNote(defaultNewNoteFolder);
+      else setQuickFolderModalOpen(true);
+      return;
+    }
+    setTakeoverState({ kind, origin });
+  };
+
+  const handleTriggerNewNoteAction = (
+    action: NewNoteGestureActionId,
+    originRect?: DOMRect,
+  ) => {
+    switch (action) {
+      case 'none':
+        return;
+      case 'menu':
+        setNewNoteMenuOpen((v) => !v);
+        return;
+      case 'note':
+        launchTakeover('note', originRect);
+        return;
+      case 'folder':
+        launchTakeover('folder', originRect);
+        return;
+      case 'daily':
+        onOpenDaily();
+        return;
+      case 'scratchpad':
+        if (onOpenScratchpad) onOpenScratchpad();
+        else launchTakeover('note', originRect);
+        return;
+      case 'templates':
+        if (onOpenTemplates) onOpenTemplates();
+        else launchTakeover('note', originRect);
+        return;
+      case 'search':
+        setSearchOpen(true);
+        return;
+      case 'filters':
+        if (isSimpleHome) setSimpleFiltersOpen((v) => !v);
+        else setFiltersMenuOpen((v) => !v);
+        return;
+      case 'settings':
+        onOpenSettings();
+        return;
+    }
+  };
 
   const showGreeting = isSimpleHome ? Boolean(hc.showGreeting) : true;
   const showQuoteBanner = isSimpleHome ? Boolean(hc.showQuoteOnHome) : true;
@@ -603,24 +689,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     switch (id) {
       case 'newNote': {
-        const defaultFolder =
-          activeFolderFilter !== '__all__' && activeFolderFilter !== '__pinned__'
-            ? activeFolderFilter
-            : undefined;
         const label = resolveLabel('New note', 'New');
         return (
-          <button
+          <NewNoteActionButton
             key={id}
-            type="button"
-            onClick={() => onCreateNote(defaultFolder)}
-            aria-label={defaultLabel}
-            title={defaultLabel}
-            style={customStyle}
-            className={`${btnBase} border border-transparent bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]`}
-          >
-            <HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />
-            {label && <span className={compactLabelCls}>{label}</span>}
-          </button>
+            variant="toolbar"
+            config={hc.newNoteButton}
+            morphStyle={newNoteMorph}
+            isMenuOpen={newNoteMenuOpen}
+            ariaLabel={defaultLabel}
+            buttonStyle={customStyle}
+            buttonClassName={`${btnBase} border border-transparent bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]`}
+            iconSlot={<HomeToolbarButtonIconView itemId={id} custom={custom} iconClass={tbIconCls} />}
+            textSlot={label ? <span className={compactLabelCls}>{label}</span> : null}
+            onTriggerAction={handleTriggerNewNoteAction}
+          />
         );
       }
       case 'daily': {
@@ -1841,7 +1924,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => onCreateNote()}
+                onClick={(e) => {
+                  triggerHaptic('tap');
+                  launchTakeover('note', e.currentTarget.getBoundingClientRect());
+                }}
                 className="nx-press mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 py-2 text-sm font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
@@ -2003,24 +2089,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </div>
 
       {isSimpleHome && (
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('tap');
-            const defaultFolder =
-              activeFolderFilter !== '__all__' &&
-              activeFolderFilter !== '__pinned__' &&
-              activeFolderFilter !== '__unfiled__'
-                ? activeFolderFilter
-                : undefined;
-            onCreateNote(defaultFolder);
-          }}
-          aria-label={uiText.newNoteLabel || 'New note'}
-          className="nx-press fixed right-5 z-30 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] shadow-lg transition-transform hover:scale-[1.03] cursor-pointer sm:right-8"
-          style={{ bottom: 'max(var(--safe-bottom), 20px)' }}
-        >
-          <Plus className="h-6 w-6" aria-hidden="true" />
-        </button>
+        <NewNoteActionButton
+          variant="floating"
+          config={hc.newNoteButton}
+          morphStyle={newNoteMorph}
+          isMenuOpen={newNoteMenuOpen}
+          ariaLabel={uiText.newNoteLabel || 'New note or folder'}
+          onTriggerAction={handleTriggerNewNoteAction}
+        />
       )}
 
       {isSimpleHome && moreMenuOpen && (
@@ -2263,6 +2339,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onOpenTrash={onOpenTrash}
         onLockVault={onLockVault}
       />
+
+      <NewNoteSelectionOverlay
+        open={newNoteMenuOpen}
+        morphStyle={newNoteMorph}
+        config={hc.newNoteButton}
+        activeFolderName={activeFolderName}
+        onClose={() => setNewNoteMenuOpen(false)}
+        onSelectNote={(originRect) => launchTakeover('note', originRect)}
+        onSelectFolder={(originRect) => launchTakeover('folder', originRect)}
+      />
+
+      <QuickCreateFolderModal
+        open={quickFolderModalOpen}
+        onClose={() => setQuickFolderModalOpen(false)}
+        onCreateFolder={onCreateFolder}
+        onCreatedSelect={(folder, openNewNote) => {
+          setActiveFolderFilter(folder.id);
+          if (openNewNote) {
+            onCreateNote(folder.id);
+          }
+        }}
+      />
+
+      {takeoverState && (
+        <NewNoteTakeoverOverlay
+          kind={takeoverState.kind}
+          style={newNoteTakeover}
+          durationMs={newNoteDurationMs}
+          origin={takeoverState.origin}
+          onCommit={() => {
+            if (takeoverState.kind === 'note') {
+              onCreateNote(defaultNewNoteFolder);
+            } else {
+              setQuickFolderModalOpen(true);
+            }
+          }}
+          onFinish={() => setTakeoverState(null)}
+        />
+      )}
     </div>
   );
 };

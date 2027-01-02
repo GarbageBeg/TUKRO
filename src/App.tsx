@@ -37,6 +37,7 @@ import {
   DEFAULT_POSTER_TEMPLATES,
   DEFAULT_SETTINGS,
   DEFAULT_THEMES,
+  resolveFirstOpenThemeId,
 } from './storage/defaults';
 import { HomeScreen } from './ui/HomeScreen';
 import { NoteTemplateModal } from './ui/NoteTemplateModal';
@@ -142,7 +143,10 @@ export default function App() {
           openingAnimation: cached.openingAnimation,
           performanceMode: cached.performanceMode,
         }
-      : DEFAULT_SETTINGS;
+      : {
+          ...DEFAULT_SETTINGS,
+          activeThemeId: resolveFirstOpenThemeId(),
+        };
     const bootThemes =
       cached?.theme && !DEFAULT_THEMES.some((t) => t.id === cached.theme?.id)
         ? [cached.theme, ...DEFAULT_THEMES]

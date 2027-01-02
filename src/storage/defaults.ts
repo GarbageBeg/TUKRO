@@ -9,6 +9,7 @@ import type {
   HomeCustomizationConfig,
   LightboxGesturesConfig,
   MorphingConfig,
+  NewNoteButtonConfig,
   OpeningAnimationConfig,
   PosterTemplate,
   QuoteItem,
@@ -19,6 +20,21 @@ import type {
   HomeWidgetItem,
 } from '../types/settings';
 import { DEFAULT_WALLPAPER_EFFECTS } from '../animations/wallpapers';
+
+export function resolveFirstOpenThemeId(): 'midnight-ink' | 'editorial-paper' {
+  try {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+    ) {
+      return 'midnight-ink';
+    }
+  } catch {
+    // ignore matchMedia errors
+  }
+  return 'editorial-paper';
+}
 
 export const DEFAULT_MORPHING_CONFIG: MorphingConfig = {
   cardMorph: 'fluid',
@@ -386,6 +402,17 @@ export const DEFAULT_SCROLL_ANIMATION: ScrollAnimationConfig = {
   progressBar: true,
 };
 
+export const DEFAULT_NEW_NOTE_BUTTON_CONFIG: NewNoteButtonConfig = {
+  position: 'bottom-right',
+  offsetX: 0,
+  offsetY: 0,
+  longPressAction: 'note',
+  swipeUpAction: 'daily',
+  swipeDownAction: 'search',
+  swipeLeftAction: 'folder',
+  swipeRightAction: 'scratchpad',
+};
+
 export const DEFAULT_HOME_CUSTOMIZATION: HomeCustomizationConfig = {
   showFolders: false,
   folderLayout: 'bar',
@@ -404,6 +431,7 @@ export const DEFAULT_HOME_CUSTOMIZATION: HomeCustomizationConfig = {
   showQuickShortcuts: false,
   minimalFocus: false,
   useClassicToolbar: false,
+  newNoteButton: DEFAULT_NEW_NOTE_BUTTON_CONFIG,
 };
 
 export const DEFAULT_LIGHTBOX_GESTURES: LightboxGesturesConfig = {
@@ -691,8 +719,8 @@ export const DEFAULT_NOTE_TEMPLATES: NoteTemplateRecord[] = [
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'app-settings',
-  activeThemeId: 'midnight-ink',
-  homeView: 'cards',
+  activeThemeId: 'editorial-paper',
+  homeView: 'list',
   homeToolbarPosition: 'top',
   homeWallpaper: undefined,
   homeWallpaperScrim: 45,
@@ -825,6 +853,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   motionCurves: {},
   newNoteAnimation: 'expand-fade',
+  newNoteMorph: 'pill-bloom',
+  newNoteTakeover: 'radial-bloom',
   morphing: DEFAULT_MORPHING_CONFIG,
   openingAnimation: DEFAULT_OPENING_ANIMATION,
   settingsLayout: 'hub',

@@ -6,6 +6,8 @@ import type {
   MotionCurveConfig,
   MotionCurveMode,
   NewNoteAnimationStyle,
+  NewNoteMorphStyle,
+  NewNoteTakeoverStyle,
   OpeningAnimationConfig,
   OpeningAnimationStyle,
   ScrollAnimationConfig,
@@ -14,6 +16,7 @@ import {
   DEFAULT_OPENING_ANIMATION,
   DEFAULT_SCROLL_ANIMATION,
 } from '../storage/defaults';
+import { NewNoteTakeoverOverlay } from '../ui/NewNoteActionHub';
 import { StudioSlider, useStudioPinPreview } from '../ui/StudioSlider';
 import { triggerHaptic } from '../ui/utils';
 import { TukroLogo } from '../ui/TukroLogo';
@@ -62,6 +65,22 @@ const NEW_NOTE_STYLES: { id: NewNoteAnimationStyle; label: string }[] = [
   { id: 'off', label: 'Off' },
 ];
 
+const NEW_NOTE_MORPH_STYLES: { id: NewNoteMorphStyle; label: string }[] = [
+  { id: 'pill-bloom', label: 'Pill Bloom' },
+  { id: 'icon-pop', label: 'Icon Pop' },
+  { id: 'glass-ripple', label: 'Glass Ripple' },
+  { id: 'crisp-snap', label: 'Crisp Snap' },
+  { id: 'off', label: 'Off' },
+];
+
+const NEW_NOTE_TAKEOVER_STYLES: { id: NewNoteTakeoverStyle; label: string }[] = [
+  { id: 'radial-bloom', label: 'Radial Bloom' },
+  { id: 'sheet-zoom', label: 'Sheet Zoom' },
+  { id: 'curtain-wipe', label: 'Curtain Wipe' },
+  { id: 'velvet-dissolve', label: 'Velvet Dissolve' },
+  { id: 'none', label: 'Off' },
+];
+
 const GRAPH_W = 360;
 const GRAPH_H = 228;
 const GRAPH_PAD_X = 24;
@@ -85,6 +104,8 @@ interface CurveMiniPreviewProps {
   durationMs: number;
   easing: string;
   newNoteStyle?: NewNoteAnimationStyle;
+  newNoteMorph?: NewNoteMorphStyle;
+  newNoteTakeover?: NewNoteTakeoverStyle;
 }
 
 const CurveMiniPreview: React.FC<CurveMiniPreviewProps> = ({
@@ -93,6 +114,8 @@ const CurveMiniPreview: React.FC<CurveMiniPreviewProps> = ({
   durationMs,
   easing,
   newNoteStyle = 'expand-fade',
+  newNoteMorph = 'pill-bloom',
+  newNoteTakeover = 'radial-bloom',
 }) => {
   const transitionStyle: React.CSSProperties = {
     transitionProperty: 'transform, opacity',
@@ -285,20 +308,27 @@ const CurveMiniPreview: React.FC<CurveMiniPreviewProps> = ({
 
   if (category === 'newNote') {
     const startTransform =
-      newNoteStyle === 'slide-up'
-        ? 'translate3d(0, 32px, 0)'
-        : newNoteStyle === 'scale-pop'
-          ? 'scale(0.76)'
-          : newNoteStyle === 'cross-fade' || newNoteStyle === 'off'
-            ? 'none'
-            : 'scale(0.88) translate3d(0, 12px, 0)';
-    const startOpacity = newNoteStyle === 'off' ? 1 : 0;
+      newNoteTakeover === 'sheet-zoom'
+        ? 'translate3d(20px, 24px, 0) scale(0.35)'
+        : newNoteTakeover === 'curtain-wipe'
+          ? 'translate3d(0, 42px, 0) scale(0.95)'
+          : newNoteStyle === 'slide-up'
+            ? 'translate3d(0, 32px, 0)'
+            : newNoteStyle === 'scale-pop'
+              ? 'scale(0.76)'
+              : newNoteStyle === 'cross-fade' || (newNoteStyle === 'off' && newNoteTakeover === 'none')
+                ? 'none'
+                : 'scale(0.82) translate3d(0, 14px, 0)';
+    const startOpacity = newNoteStyle === 'off' && newNoteTakeover === 'none' ? 1 : 0.12;
     return (
       <div className="relative flex h-[132px] w-[124px] items-center justify-center overflow-hidden rounded-[22px] border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] p-3">
         <div
           style={{
             ...transitionStyle,
-            transitionDuration: newNoteStyle === 'off' ? '0ms' : transitionStyle.transitionDuration,
+            transitionDuration:
+              newNoteStyle === 'off' && newNoteTakeover === 'none'
+                ? '0ms'
+                : transitionStyle.transitionDuration,
             transform: active ? 'translate3d(0, 0, 0) scale(1)' : startTransform,
             opacity: active ? 1 : startOpacity,
           }}
@@ -306,15 +336,24 @@ const CurveMiniPreview: React.FC<CurveMiniPreviewProps> = ({
         >
           <div className="flex items-center justify-between">
             <div className="h-2.5 w-11 rounded-full bg-[var(--nx-text)]" />
-            <div className="h-2.5 w-2.5 rounded-full bg-[var(--nx-accent)]" />
+            <div
+              style={{
+                ...transitionStyle,
+                transform: active
+                  ? newNoteMorph === 'off'
+                    ? 'scale(1)'
+                    : 'scale(1) rotate(45deg)'
+                  : 'scale(0.8)',
+              }}
+              className="h-3.5 w-3.5 rounded-full bg-[var(--nx-accent)]"
+            />
           </div>
           <div className="h-px w-full bg-[var(--nx-border)]" />
-          <div className="space-y-1.5 pt-0.5">
-            <div className="h-1.5 w-full rounded-full bg-[var(--nx-text-muted)]/40" />
-            <div className="h-1.5 w-4/5 rounded-full bg-[var(--nx-text-muted)]/30" />
-            <div className="h-1.5 w-2/3 rounded-full bg-[var(--nx-text-muted)]/20" />
+          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+            <div className="h-7 rounded-lg bg-[var(--nx-accent)]/85" />
+            <div className="h-7 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-alt)]" />
           </div>
-          <div className="mt-auto h-1.5 w-6 rounded-full bg-[var(--nx-accent)]/70" />
+          <div className="mt-auto h-1.5 w-10 rounded-full bg-[var(--nx-text-muted)]/35" />
         </div>
       </div>
     );
@@ -355,6 +394,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [animActive, setAnimActive] = useState(true);
   const [copiedBezier, setCopiedBezier] = useState(false);
   const [replayOpeningKey, setReplayOpeningKey] = useState<number | null>(null);
+  const [previewTakeoverKey, setPreviewTakeoverKey] = useState<number | null>(null);
   const [dragTarget, setDragTarget] = useState<'spring' | 'p1' | 'p2' | null>(null);
   const [pinPreview, togglePinPreview] = useStudioPinPreview();
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -790,6 +830,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 durationMs={currentCurve.durationMs}
                 easing={effectiveEasing}
                 newNoteStyle={settings.newNoteAnimation ?? 'expand-fade'}
+                newNoteMorph={settings.newNoteMorph ?? 'pill-bloom'}
+                newNoteTakeover={settings.newNoteTakeover ?? 'radial-bloom'}
               />
             </button>
           </div>
@@ -1190,32 +1232,114 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           )}
 
           {activeCategory === 'newNote' && (
-            <div className="rounded-[24px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
-              <span className="text-xs font-semibold text-[var(--nx-text)]">
-                New note entrance style
-              </span>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {NEW_NOTE_STYLES.map((opt) => {
-                  const selected = (settings.newNoteAnimation ?? 'expand-fade') === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('tap');
-                        void onUpdateSettings({ newNoteAnimation: opt.id });
-                        triggerReplay();
-                      }}
-                      className={`nx-press min-h-[36px] rounded-full px-3 text-xs font-medium transition-colors ${
-                        selected
-                          ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                          : 'border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+            <div className="rounded-[24px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-semibold text-[var(--nx-text)]">
+                    Button morphing &amp; takeover transitions
+                  </span>
+                  <p className="mt-0.5 text-[11px] text-[var(--nx-text-muted)]">
+                    Customize the + button morph, full-screen expansion, and editor entrance.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setPreviewTakeoverKey((k) => (k ?? 0) + 1);
+                  }}
+                  className="nx-press inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--nx-accent)] px-3.5 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Preview takeover</span>
+                </button>
+              </div>
+
+              <div>
+                <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                  Button &amp; selection sheet morph
+                </span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {NEW_NOTE_MORPH_STYLES.map((opt) => {
+                    const selected = (settings.newNoteMorph ?? 'pill-bloom') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          void onUpdateSettings({ newNoteMorph: opt.id });
+                          triggerReplay();
+                        }}
+                        className={`nx-press min-h-[36px] rounded-full px-3 text-xs font-medium transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                            : 'border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="border-t border-[var(--nx-border)] pt-3">
+                <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                  Full-screen takeover animation
+                </span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {NEW_NOTE_TAKEOVER_STYLES.map((opt) => {
+                    const selected = (settings.newNoteTakeover ?? 'radial-bloom') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          void onUpdateSettings({ newNoteTakeover: opt.id });
+                          triggerReplay();
+                        }}
+                        className={`nx-press min-h-[36px] rounded-full px-3 text-xs font-medium transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                            : 'border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="border-t border-[var(--nx-border)] pt-3">
+                <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                  Editor canvas entrance
+                </span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {NEW_NOTE_STYLES.map((opt) => {
+                    const selected = (settings.newNoteAnimation ?? 'expand-fade') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          void onUpdateSettings({ newNoteAnimation: opt.id });
+                          triggerReplay();
+                        }}
+                        className={`nx-press min-h-[36px] rounded-full px-3 text-xs font-medium transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                            : 'border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}
@@ -1234,6 +1358,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           canExit={true}
           onComplete={() => setReplayOpeningKey(null)}
           label="Previewing TUKRO opening animation"
+        />
+      )}
+
+      {/* Full-screen New Note takeover tester */}
+      {previewTakeoverKey !== null && (
+        <NewNoteTakeoverOverlay
+          key={previewTakeoverKey}
+          kind="note"
+          style={
+            (settings.newNoteTakeover ?? 'radial-bloom') === 'none'
+              ? 'radial-bloom'
+              : (settings.newNoteTakeover ?? 'radial-bloom')
+          }
+          durationMs={currentCurve.durationMs}
+          onCommit={() => undefined}
+          onFinish={() => setPreviewTakeoverKey(null)}
         />
       )}
     </div>

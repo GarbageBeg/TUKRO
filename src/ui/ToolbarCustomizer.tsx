@@ -21,6 +21,7 @@ import type {
 } from '../types/settings';
 import { EDITOR_TOOLBAR_META } from '../editor/syntax';
 import { compressAndStoreImage } from '../storage/backup';
+import { StudioSlider } from './StudioSlider';
 import {
   HomeToolbarButtonIconView,
   PRESET_SYMBOL_GLYPHS,
@@ -269,21 +270,21 @@ const HomeToolbarGroup: React.FC<HomeToolbarGroupProps> = ({
           </div>
         </div>
 
-        <label className="space-y-1.5 block">
-          <div className="flex items-center justify-between text-xs font-medium text-[var(--nx-text-muted)]">
-            <span>Bar opacity</span>
-            <span className="font-mono tabular-nums">{opacity}%</span>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-[var(--nx-text-muted)]">Bar opacity</span>
+            <span className="font-semibold text-[var(--nx-text)] tabular-nums">{opacity}%</span>
           </div>
-          <input
-            type="range"
+          <StudioSlider
+            ariaLabel="Bar opacity"
+            valueText={`${opacity}%`}
             min={40}
             max={100}
             step={2}
             value={opacity}
-            onChange={(e) => onChange({ ...config, opacity: Number(e.target.value) })}
-            className="w-full accent-[var(--nx-accent)]"
+            onChange={(val) => onChange({ ...config, opacity: val })}
           />
-        </label>
+        </div>
 
         <div className="space-y-1.5">
           <span className="text-xs font-medium text-[var(--nx-text-muted)]">Button size</span>

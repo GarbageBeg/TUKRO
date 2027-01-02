@@ -24,6 +24,8 @@ import {
   createStarterNotes,
   createStarterQuotes,
   DEFAULT_BOX_PRESETS,
+  DEFAULT_HOME_CUSTOMIZATION,
+  DEFAULT_NEW_NOTE_BUTTON_CONFIG,
   DEFAULT_NOTE_TEMPLATES,
   DEFAULT_POSTER_TEMPLATES,
   DEFAULT_READER_TYPOGRAPHY,
@@ -31,6 +33,7 @@ import {
   DEFAULT_SCROLL_ANIMATION,
   DEFAULT_SETTINGS,
   DEFAULT_THEMES,
+  resolveFirstOpenThemeId,
 } from './defaults';
 import { EDITOR_TOOLBAR_META } from '../editor/syntax';
 import { HOME_TOOLBAR_META, createId } from '../ui/utils';
@@ -110,6 +113,12 @@ export async function ensureDbReady(): Promise<AppSettings> {
     const now = Date.now();
 
     if (!existingSettings) {
+      const initialSettings: AppSettings = {
+        ...DEFAULT_SETTINGS,
+        activeThemeId: resolveFirstOpenThemeId(),
+        appOpenCount: 1,
+        lastOpenedAt: now,
+      };
       await db.transaction(
         'rw',
         [
@@ -122,12 +131,7 @@ export async function ensureDbReady(): Promise<AppSettings> {
           db.notes,
         ],
         async () => {
-          const settings: AppSettings = {
-            ...DEFAULT_SETTINGS,
-            appOpenCount: 1,
-            lastOpenedAt: now,
-          };
-          await db.settings.put(settings);
+          await db.settings.put(initialSettings);
           await db.themes.bulkPut(DEFAULT_THEMES);
           await db.posterTemplates.bulkPut(DEFAULT_POSTER_TEMPLATES);
           await db.boxPresets.bulkPut(DEFAULT_BOX_PRESETS);
@@ -136,7 +140,7 @@ export async function ensureDbReady(): Promise<AppSettings> {
           await db.notes.bulkPut(createStarterNotes(now));
         },
       );
-      return { ...DEFAULT_SETTINGS, appOpenCount: 1, lastOpenedAt: now };
+      return initialSettings;
     }
 
     const [
@@ -307,6 +311,16 @@ export async function ensureDbReady(): Promise<AppSettings> {
             },
           }
         : DEFAULT_READING_GESTURES,
+      homeCustomization: {
+        ...DEFAULT_HOME_CUSTOMIZATION,
+        ...(existingSettings.homeCustomization ?? {}),
+        newNoteButton: {
+          ...DEFAULT_NEW_NOTE_BUTTON_CONFIG,
+          ...(existingSettings.homeCustomization?.newNoteButton ?? {}),
+        },
+      },
+      newNoteMorph: existingSettings.newNoteMorph ?? DEFAULT_SETTINGS.newNoteMorph,
+      newNoteTakeover: existingSettings.newNoteTakeover ?? DEFAULT_SETTINGS.newNoteTakeover,
       performanceMode: existingSettings.performanceMode ?? DEFAULT_SETTINGS.performanceMode,
       keepKeyboardOpen: existingSettings.keepKeyboardOpen ?? DEFAULT_SETTINGS.keepKeyboardOpen,
       hapticsEnabled: existingSettings.hapticsEnabled ?? DEFAULT_SETTINGS.hapticsEnabled,
