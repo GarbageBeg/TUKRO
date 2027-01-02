@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Folder, Palette, Play, Type } from 'lucide-react';
+import { Check, Palette, Play, Type } from 'lucide-react';
 import { SYSTEM_FONTS } from '../editor/syntax';
 import {
   DEFAULT_HOME_CUSTOMIZATION,
@@ -7,8 +7,6 @@ import {
   DEFAULT_OPENING_ANIMATION,
   DEFAULT_READER_TYPOGRAPHY,
 } from '../storage/defaults';
-import { FontsAndTextStudio } from './FontsAndTextStudio';
-import { ThemeEditor } from './ThemeEditor';
 import { WidgetsManagerPanel } from './WidgetsSystem';
 import { triggerHaptic } from './utils';
 import {
@@ -21,7 +19,6 @@ import {
   detectActiveReadingPresetId,
   detectNormalHomeLayoutId,
   HOME_LAYOUT_PRESETS,
-  NORMAL_THEME_PRESETS,
   type NormalHomeLayoutId,
   type PresetOption,
 } from './userProfiles';
@@ -152,7 +149,6 @@ interface NormalSectionPanelProps {
   themes: ThemeDefinition[];
   customFonts?: CustomFontRecord[];
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
-  onSelectTheme: (themeId: string, extraPatch?: Partial<AppSettings>) => Promise<void>;
 }
 
 export const NormalSectionPanel: React.FC<NormalSectionPanelProps> = ({
@@ -162,225 +158,16 @@ export const NormalSectionPanel: React.FC<NormalSectionPanelProps> = ({
   themes,
   customFonts = [],
   onUpdateSettings,
-  onSelectTheme,
 }) => {
-  const [toneFilter, setToneFilter] = React.useState<'all' | 'light' | 'dark'>('all');
-  const [normalLookTab, setNormalLookTab] = React.useState<'themes' | 'fonts'>(
-    initialSubTab === 'fonts' ? 'fonts' : 'themes',
-  );
   const [normalHomeTab, setNormalHomeTab] = React.useState<'layout' | 'widgets'>(
     initialSubTab === 'widgets' ? 'widgets' : 'layout',
   );
 
   React.useEffect(() => {
-    if (initialSubTab === 'fonts' || initialSubTab === 'themes') {
-      setNormalLookTab(initialSubTab);
-    }
     if (initialSubTab === 'widgets' || initialSubTab === 'layout') {
       setNormalHomeTab(initialSubTab);
     }
   }, [initialSubTab]);
-
-  if (section === 'appearance') {
-    const activeThemePreset =
-      NORMAL_THEME_PRESETS.find((p) => p.patch.activeThemeId === settings.activeThemeId)?.id ??
-      null;
-    const filteredPresets = NORMAL_THEME_PRESETS.filter(
-      (p) => toneFilter === 'all' || p.tone === toneFilter,
-    );
-    const opening = settings.openingAnimation ?? DEFAULT_OPENING_ANIMATION;
-    const customThemes = themes.filter((t) => !t.builtIn);
-
-    return (
-      <section key="normal-appearance" className="nx-tab-enter space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-[var(--nx-text)]">Look</h2>
-            <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-              Choose a theme, customize fonts and text labels, and adjust feel.
-            </p>
-          </div>
-          {normalLookTab === 'themes' && (
-            <div
-              role="group"
-              aria-label="Filter themes by tone"
-              className="inline-flex items-center rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-0.5"
-            >
-            {(
-              [
-                { id: 'all', label: 'All' },
-                { id: 'light', label: 'Light' },
-                { id: 'dark', label: 'Dark' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={toneFilter === opt.id}
-                onClick={() => {
-                  triggerHaptic('tick');
-                  setToneFilter(opt.id);
-                }}
-                className={`nx-press min-h-[34px] rounded-[calc(var(--nx-radius)-3px)] px-3 text-xs font-medium cursor-pointer ${
-                  toneFilter === opt.id
-                    ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                    : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          )}
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Look sections"
-          className="inline-flex w-full sm:w-auto items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1"
-        >
-          {(
-            [
-              { id: 'themes', label: 'Themes' },
-              { id: 'fonts', label: 'Fonts & Text' },
-            ] as const
-          ).map((tab) => {
-            const active = normalLookTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  triggerHaptic('tick');
-                  setNormalLookTab(tab.id);
-                }}
-                className={`nx-press flex-1 sm:flex-initial min-h-[38px] rounded-[calc(var(--nx-radius)-3px)] px-3.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                    : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {normalLookTab === 'fonts' ? (
-          <FontsAndTextStudio
-            settings={settings}
-            customFonts={customFonts}
-            showCustomFontImport={false}
-            onUpdateSettings={onUpdateSettings}
-          />
-        ) : (
-        <>
-        <div className={CARD_CLASS}>
-          <PresetCardGrid
-            presets={filteredPresets}
-            activeId={activeThemePreset}
-            onSelect={(preset) => {
-              const { activeThemeId, ...rest } = preset.patch;
-              if (activeThemeId) {
-                void onSelectTheme(activeThemeId, rest);
-              } else if (Object.keys(rest).length > 0) {
-                void onUpdateSettings(rest);
-              }
-            }}
-          />
-
-          {customThemes.length > 0 && (
-            <div className="mt-4 border-t border-[var(--nx-border)] pt-3">
-              <p className="mb-2 text-xs font-medium text-[var(--nx-text-muted)]">Saved custom themes</p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {customThemes.map((t) => {
-                  const active = settings.activeThemeId === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        triggerHaptic('tap');
-                        void onSelectTheme(t.id, {
-                          appSurface: 'solid-paper',
-                          noteSurface: 'solid-paper',
-                          blurStyle: 'none',
-                        });
-                      }}
-                      className={`nx-press min-h-[54px] rounded-[var(--nx-radius)] border p-2.5 text-left cursor-pointer ${
-                        active
-                          ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] ring-1 ring-[var(--nx-accent)]'
-                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
-                      }`}
-                    >
-                      <div className="mb-1.5 flex gap-1" aria-hidden="true">
-                        <span className="h-3 flex-1 rounded-sm" style={{ backgroundColor: t.colors.background }} />
-                        <span className="h-3 flex-1 rounded-sm" style={{ backgroundColor: t.colors.accent }} />
-                      </div>
-                      <div className="truncate text-xs font-medium text-[var(--nx-text)]">{t.name}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className={`${CARD_CLASS} divide-y divide-[var(--nx-border)]`}>
-          <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 pb-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
-                <Play className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-[var(--nx-text)]">Opening logo splash</div>
-                <div className="text-xs text-[var(--nx-text-muted)]">
-                  Play the animated TUKRO logo reveal on launch.
-                </div>
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={opening.style !== 'none'}
-              onChange={(e) =>
-                void onUpdateSettings({
-                  openingAnimation: {
-                    ...opening,
-                    style: e.target.checked ? 'morph-icon' : 'none',
-                  },
-                })
-              }
-              className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
-            />
-          </label>
-          <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 pt-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
-                <Palette className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-[var(--nx-text)]">Tactile haptics</div>
-                <div className="text-xs text-[var(--nx-text-muted)]">
-                  Subtle vibration feedback when tapping buttons or toggles.
-                </div>
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.hapticsEnabled ?? true}
-              onChange={(e) => void onUpdateSettings({ hapticsEnabled: e.target.checked })}
-              className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
-            />
-          </label>
-        </div>
-        </>
-        )}
-      </section>
-    );
-  }
 
   if (section === 'fonts') {
     const activeFont = settings.editorFont || 'system-sans';
@@ -728,6 +515,55 @@ export const NormalSectionPanel: React.FC<NormalSectionPanelProps> = ({
             </select>
           </label>
         </div>
+
+        <div className={`${CARD_CLASS} divide-y divide-[var(--nx-border)]`}>
+          <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 pb-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                <Play className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-[var(--nx-text)]">Opening logo splash</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">
+                  Play the animated TUKRO logo reveal on launch.
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={(settings.openingAnimation ?? DEFAULT_OPENING_ANIMATION).style !== 'none'}
+              onChange={(e) => {
+                const opening = settings.openingAnimation ?? DEFAULT_OPENING_ANIMATION;
+                void onUpdateSettings({
+                  openingAnimation: {
+                    ...opening,
+                    style: e.target.checked ? 'morph-icon' : 'none',
+                  },
+                });
+              }}
+              className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+            />
+          </label>
+          <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 pt-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]">
+                <Palette className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-[var(--nx-text)]">Tactile haptics</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">
+                  Subtle vibration feedback when tapping buttons or toggles.
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.hapticsEnabled ?? true}
+              onChange={(e) => void onUpdateSettings({ hapticsEnabled: e.target.checked })}
+              className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+            />
+          </label>
+        </div>
         </>
         )}
       </section>
@@ -976,9 +812,6 @@ interface AdvancedSectionPanelProps {
   themes: ThemeDefinition[];
   customFonts: CustomFontRecord[];
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
-  onSelectTheme: (themeId: string, extraPatch?: Partial<AppSettings>) => Promise<void>;
-  onSaveTheme: (theme: ThemeDefinition) => Promise<void>;
-  onDeleteTheme: (themeId: string) => Promise<void>;
   onDailyOrderChange?: (order: 'newest' | 'oldest') => Promise<void>;
 }
 
@@ -997,14 +830,8 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
   themes,
   customFonts,
   onUpdateSettings,
-  onSelectTheme,
-  onSaveTheme,
-  onDeleteTheme,
   onDailyOrderChange,
 }) => {
-  const [advLookTab, setAdvLookTab] = useState<'studio' | 'fonts'>(
-    initialSubTab === 'fonts' ? 'fonts' : 'studio',
-  );
   const [advHomeTab, setAdvHomeTab] = useState<'layout' | 'widgets' | 'controls'>(
     initialSubTab === 'widgets'
       ? 'widgets'
@@ -1015,9 +842,6 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
   const [advReadTab, setAdvReadTab] = useState<'reading' | 'writing'>('reading');
 
   React.useEffect(() => {
-    if (initialSubTab === 'fonts' || initialSubTab === 'studio') {
-      setAdvLookTab(initialSubTab);
-    }
     if (
       initialSubTab === 'widgets' ||
       initialSubTab === 'controls' ||
@@ -1026,71 +850,6 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
       setAdvHomeTab(initialSubTab);
     }
   }, [initialSubTab]);
-
-  if (section === 'appearance') {
-    return (
-      <section key="adv-appearance" className="nx-tab-enter space-y-4">
-        <div>
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">Look &amp; Themes</h2>
-          <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-            Customize themes and border colors in Theme Studio, or tailor fonts and editable text labels.
-          </p>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Look and themes tabs"
-          className="inline-flex w-full sm:w-auto items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1"
-        >
-          {(
-            [
-              { id: 'studio', label: 'Theme Studio' },
-              { id: 'fonts', label: 'Fonts & Text' },
-            ] as const
-          ).map((tab) => {
-            const active = advLookTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  triggerHaptic('tick');
-                  setAdvLookTab(tab.id);
-                }}
-                className={`nx-press flex-1 sm:flex-initial min-h-[38px] rounded-[calc(var(--nx-radius)-3px)] px-3.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                    : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {advLookTab === 'studio' ? (
-          <ThemeEditor
-            themes={themes}
-            activeThemeId={settings.activeThemeId}
-            customFonts={customFonts}
-            onSelectTheme={(id) => void onSelectTheme(id)}
-            onSaveTheme={onSaveTheme}
-            onDeleteTheme={onDeleteTheme}
-          />
-        ) : (
-          <FontsAndTextStudio
-            settings={settings}
-            customFonts={customFonts}
-            showCustomFontImport={false}
-            onUpdateSettings={onUpdateSettings}
-          />
-        )}
-      </section>
-    );
-  }
 
   if (section === 'home') {
     const activeLayout = detectActiveLayoutPresetId(settings);

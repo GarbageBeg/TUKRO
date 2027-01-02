@@ -38,13 +38,12 @@ import { SYSTEM_FONTS } from '../editor/syntax';
 import { AnimationStudio } from '../animations/AnimationStudio';
 import { AddonsPanel } from '../extensions/AddonsPanel';
 import { AdvancedSectionPanel, NormalSectionPanel } from './AdaptiveSettingsPanels';
+import { AppearanceStudio, type AppearanceCategoryId } from './AppearanceStudio';
 import { BackupPanel } from './BackupPanel';
-import { FontsAndTextStudio } from './FontsAndTextStudio';
 import { ProfilePickerModal } from './ProfilePickerModal';
 import { QuoteManager } from './QuoteManager';
 import { SettingsConfigModal } from './SettingsConfigModal';
 import {
-  PowerAppearanceSection,
   PowerHomeSection,
   PowerReadingSection,
 } from './SettingsViewSections';
@@ -74,7 +73,7 @@ interface SettingsSectionMeta {
 }
 
 const SECTIONS: SettingsSectionMeta[] = [
-  { id: 'appearance', label: 'Appearance', desc: 'Themes, wallpapers, surface styles & blur', icon: Palette },
+  { id: 'appearance', label: 'Appearance', desc: 'Themes, colors, surfaces, blur, wallpaper, effects & fonts', icon: Palette },
   { id: 'fonts', label: 'Fonts', desc: 'Import local .ttf & .woff2 offline fonts', icon: Type },
   { id: 'quotes', label: 'Quotes', desc: 'Daily inspiration & custom quote deck', icon: Quote },
   { id: 'home', label: 'Home screen', desc: 'Cards, list, gallery, title bar & swipes', icon: Home },
@@ -103,7 +102,7 @@ const POWER_GROUPS: { title: string; subtitle: string; items: SettingsSection[] 
 const ADVANCED_GROUPS: { title: string; subtitle: string; items: SettingsSection[] }[] = [
   {
     title: 'Workspace',
-    subtitle: 'Theme Studio, Home layout, Writing & Reading',
+    subtitle: 'Appearance Studio, Home layout, Writing & Reading',
     items: ['appearance', 'home', 'reading'],
   },
   {
@@ -127,12 +126,12 @@ const SECTION_OVERRIDES_BY_PROFILE: Record<
 > = {
   normal: {
     appearance: {
-      label: 'Look',
-      desc: 'Themes, font, text size & feel',
+      label: 'Appearance',
+      desc: 'Themes, colors, surfaces, blur, wallpaper, effects & fonts',
     },
     home: {
       label: 'Home',
-      desc: 'Layout preset & optional Home features',
+      desc: 'Layout preset, launch feel & optional Home features',
     },
     data: {
       label: 'Data',
@@ -141,8 +140,8 @@ const SECTION_OVERRIDES_BY_PROFILE: Record<
   },
   advanced: {
     appearance: {
-      label: 'Look & Themes',
-      desc: 'Theme Studio & border colors',
+      label: 'Appearance',
+      desc: 'Themes, colors, surfaces, blur, wallpaper, effects & fonts',
     },
     home: {
       label: 'Home',
@@ -163,8 +162,8 @@ const SECTION_OVERRIDES_BY_PROFILE: Record<
   },
   power: {
     appearance: {
-      label: 'Look & Studio',
-      desc: 'Themes, wallpaper FX, surfaces, blur & fonts',
+      label: 'Appearance',
+      desc: 'Themes, colors, surfaces, blur, wallpaper, effects & fonts',
     },
     home: {
       label: 'Home & Toolbar',
@@ -199,6 +198,16 @@ function resolveSectionForProfile(
   }
   if (itemId === 'custom-fonts' || itemId === 'ui-text-labels') {
     return { targetSection: 'appearance', subTab: 'fonts' };
+  }
+  if (
+    itemId === 'themes' ||
+    itemId === 'colors' ||
+    itemId === 'surfaces' ||
+    itemId === 'blur' ||
+    itemId === 'wallpaper' ||
+    itemId === 'effects'
+  ) {
+    return { targetSection: 'appearance', subTab: itemId };
   }
   if (profile === 'normal') {
     if (rawSection === 'appearance' || rawSection === 'fonts') {
@@ -245,16 +254,44 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'themes',
     section: 'appearance',
-    title: 'Color themes & named colors',
-    summary: 'Switch presets or edit palette colors and colorname(text) syntax tokens.',
-    keywords: 'theme dark light palette color accent background named colors',
+    title: 'Themes, corner radius & spacing scale',
+    summary: 'Switch light or dark presets, duplicate or import themes, and adjust corner radius and spacing.',
+    keywords: 'theme dark light palette radius spacing corner scale preset import export',
+  },
+  {
+    id: 'colors',
+    section: 'appearance',
+    title: 'Custom colors & inline syntax tokens',
+    summary: 'Edit background, surface, accent, border colors and custom colorname(text) tokens.',
+    keywords: 'color accent background border syntax token palette mood named colors',
   },
   {
     id: 'surfaces',
     section: 'appearance',
-    title: 'Wallpaper effects, top animations, styles & blur',
-    summary: 'Add Bokeh, Rain, Snow, Grid, Aurora, Fireflies, Starfield, Waves & Petals overlays, blur/vignette/grain/tint effects, and Surface Styles.',
-    keywords: 'surface style expand drawer blur slider radius saturation brightness contrast vignette grain tint bokeh rain snow grid aurora fireflies starfield waves confetti petals wallpaper animation',
+    title: 'Surface finishes & immersive mode',
+    summary: 'Choose Solid Paper, Soft Glass, Frosted Mist, Velvet Card finishes, and Android edge-to-edge mode.',
+    keywords: 'surface finish glass paper mist translucent crystal velvet frosted immersive',
+  },
+  {
+    id: 'blur',
+    section: 'appearance',
+    title: 'Backdrop blur, saturation & optical glass',
+    summary: 'Tune frost blur radius, saturation, brightness, contrast and preset blur moods.',
+    keywords: 'blur optical glass frost saturation brightness contrast backdrop filter',
+  },
+  {
+    id: 'wallpaper',
+    section: 'appearance',
+    title: 'Home wallpaper, scrim, vignette & grain',
+    summary: 'Upload custom wallpaper, fit mode, darkness scrim, vignette, film grain, and tint.',
+    keywords: 'wallpaper background image upload cover contain scrim vignette grain tint',
+  },
+  {
+    id: 'effects',
+    section: 'appearance',
+    title: 'Ambient wallpaper animations & particle effects',
+    summary: 'Add Bokeh, Rain, Snow, Grid, Aurora, Fireflies, Starfield, Waves & Petals with opacity, speed, density & soft blur.',
+    keywords: 'effects bokeh rain snow grid aurora fireflies starfield waves confetti petals ambient particles',
   },
   {
     id: 'home-view',
@@ -477,7 +514,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const activeProfileMeta = USER_PROFILE_META[activeProfile];
   const [section, setSection] = useState<SettingsSection>('appearance');
   const [subTabHint, setSubTabHint] = useState<string | undefined>(undefined);
-  const [powerLookTab, setPowerLookTab] = useState<'studio' | 'fonts'>('studio');
   const [powerHomeTab, setPowerHomeTab] = useState<'layout' | 'widgets' | 'toolbar' | 'daily' | 'quotes'>('layout');
   const [powerReadTab, setPowerReadTab] = useState<'reading' | 'editor'>('reading');
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
@@ -485,21 +521,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [configModalMode, setConfigModalMode] = useState<'export' | 'import' | null>(null);
   const [privacyPolicyOpen, setPrivacyPolicyOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [stickyHeaderHeight, setStickyHeaderHeight] = useState(112);
-  const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  const settingsRootRef = useRef<HTMLDivElement>(null);
+  const stickyBarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const el = stickyHeaderRef.current;
-    if (!el) return;
-    const updateHeight = () => {
-      setStickyHeaderHeight(Math.round(el.getBoundingClientRect().height));
+    const root = settingsRootRef.current;
+    const bar = stickyBarRef.current;
+    if (!root || !bar) return;
+    const syncBarHeight = () => {
+      const h = Math.round(bar.getBoundingClientRect().height);
+      root.style.setProperty('--nx-settings-bar-h', `${h}px`);
     };
-    updateHeight();
+    syncBarHeight();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(updateHeight);
-    ro.observe(el);
+    const ro = new ResizeObserver(syncBarHeight);
+    ro.observe(bar);
     return () => ro.disconnect();
-  }, []);
+  }, [layoutMode, detailOpen, searchQuery]);
 
   useEffect(() => {
     if (!allowedSections.has(section)) {
@@ -596,9 +634,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     setSection(id);
     setSubTabHint(subTab);
-    if (id === 'appearance' && (subTab === 'studio' || subTab === 'fonts')) {
-      setPowerLookTab(subTab);
-    }
     if (
       id === 'home' &&
       (subTab === 'layout' ||
@@ -619,10 +654,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="nx-view-enter mx-auto w-full max-w-6xl px-4 pb-24 pt-3 sm:px-6 lg:px-8">
+    <div
+      ref={settingsRootRef}
+      className="nx-view-enter mx-auto w-full max-w-6xl px-4 pb-24 pt-3 sm:px-6 lg:px-8"
+    >
       {/* Sticky Header + Layout Switcher + Integrated Search */}
       <div
-        ref={stickyHeaderRef}
+        ref={stickyBarRef}
         className="nx-sticky-bar nx-blur-bar -mx-4 border-b border-[var(--nx-border)] px-4 py-2.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1132,7 +1170,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
 
-          {activeProfile === 'normal' && section !== 'data' && (
+          {section === 'appearance' && (
+            <section key="appearance" className="nx-tab-enter">
+              <AppearanceStudio
+                settings={settings}
+                activeTheme={activeTheme}
+                themes={themes}
+                customFonts={customFonts}
+                initialCategory={
+                  (['themes', 'colors', 'surfaces', 'blur', 'wallpaper', 'effects', 'fonts'].includes(
+                    subTabHint ?? '',
+                  )
+                    ? subTabHint
+                    : 'themes') as AppearanceCategoryId
+                }
+                onUpdateSettings={onUpdateSettings}
+                onSelectTheme={onSelectTheme}
+                onSaveTheme={onSaveTheme}
+                onDeleteTheme={onDeleteTheme}
+                onDataChanged={onDataChanged}
+              />
+            </section>
+          )}
+
+          {activeProfile === 'normal' && section !== 'data' && section !== 'appearance' && (
             <NormalSectionPanel
               section={section}
               initialSubTab={subTabHint}
@@ -1140,11 +1201,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               themes={themes}
               customFonts={customFonts}
               onUpdateSettings={onUpdateSettings}
-              onSelectTheme={onSelectTheme}
             />
           )}
 
-          {activeProfile === 'advanced' && section !== 'data' && (
+          {activeProfile === 'advanced' && section !== 'data' && section !== 'appearance' && (
             <AdvancedSectionPanel
               section={section}
               initialSubTab={subTabHint}
@@ -1152,73 +1212,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               themes={themes}
               customFonts={customFonts}
               onUpdateSettings={onUpdateSettings}
-              onSelectTheme={onSelectTheme}
-              onSaveTheme={onSaveTheme}
-              onDeleteTheme={onDeleteTheme}
               onDailyOrderChange={onDailyOrderChange}
             />
-          )}
-
-          {activeProfile === 'power' && section === 'appearance' && (
-            <div className="space-y-4">
-              <div
-                role="tablist"
-                aria-label="Look and Studio sections"
-                className="inline-flex w-full sm:w-auto items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1"
-              >
-                {(
-                  [
-                    { id: 'studio', label: 'Appearance Studio' },
-                    { id: 'fonts', label: 'Fonts & Text' },
-                  ] as const
-                ).map((tab) => {
-                  const active = powerLookTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        setPowerLookTab(tab.id);
-                      }}
-                      className={`nx-press flex-1 sm:flex-initial min-h-[38px] rounded-[calc(var(--nx-radius)-3px)] px-3.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                        active
-                          ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                          : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {powerLookTab === 'studio' ? (
-                <PowerAppearanceSection
-                  settings={settings}
-                  activeTheme={activeTheme}
-                  themes={themes}
-                  customFonts={customFonts}
-                  stickyHeaderHeight={stickyHeaderHeight}
-                  onUpdateSettings={onUpdateSettings}
-                  onSelectTheme={onSelectTheme}
-                  onSaveTheme={onSaveTheme}
-                  onDeleteTheme={onDeleteTheme}
-                />
-              ) : (
-                <section key="fonts" className="nx-tab-enter">
-                  <FontsAndTextStudio
-                    settings={settings}
-                    customFonts={customFonts}
-                    showCustomFontImport={true}
-                    onUpdateSettings={onUpdateSettings}
-                    onDataChanged={onDataChanged}
-                  />
-                </section>
-              )}
-            </div>
           )}
 
           {activeProfile === 'power' && section === 'home' && (

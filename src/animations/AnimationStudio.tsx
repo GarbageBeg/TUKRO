@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Play, RotateCcw } from 'lucide-react';
+import { Check, Copy, Pin, PinOff, Play, RotateCcw } from 'lucide-react';
 import type {
   AppSettings,
   MotionCategoryId,
@@ -14,6 +14,7 @@ import {
   DEFAULT_OPENING_ANIMATION,
   DEFAULT_SCROLL_ANIMATION,
 } from '../storage/defaults';
+import { StudioSlider, useStudioPinPreview } from '../ui/StudioSlider';
 import { triggerHaptic } from '../ui/utils';
 import { TukroLogo } from '../ui/TukroLogo';
 import { SCROLL_ANIMATION_META } from './motion';
@@ -355,6 +356,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [copiedBezier, setCopiedBezier] = useState(false);
   const [replayOpeningKey, setReplayOpeningKey] = useState<number | null>(null);
   const [dragTarget, setDragTarget] = useState<'spring' | 'p1' | 'p2' | null>(null);
+  const [pinPreview, togglePinPreview] = useStudioPinPreview();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const replayRafRef = useRef<number | null>(null);
   const pendingPatchRef = useRef<Partial<Record<MotionCategoryId, MotionCurveConfig>> | null>(null);
@@ -699,37 +701,68 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       </div>
 
       {/* Responsive 2-column desktop / single-column mobile layout */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:items-start">
-        {/* Left column: Hero Preview + Curve Graph */}
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:items-stretch">
+        {/* Left column wrapper uses display:contents on mobile so pinned preview stays sticky across all cards */}
+        <div className="contents lg:flex lg:flex-col lg:gap-4">
           {/* Hero Live Preview Card */}
           <div
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              triggerHaptic('tap');
-              triggerReplay();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                triggerReplay();
-              }
-            }}
-            aria-label={`Replay ${activeCategoryMeta.label} preview animation`}
-            className="group flex min-h-[168px] cursor-pointer items-stretch justify-between gap-4 rounded-[28px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 transition-colors hover:border-[var(--nx-text-muted)]/40"
+            className={`flex min-h-[164px] items-stretch justify-between gap-3 rounded-[28px] border border-[var(--nx-border)] bg-[var(--nx-surface)]/95 p-4 backdrop-blur-md transition-colors hover:border-[var(--nx-text-muted)]/40 sm:p-5 ${
+              pinPreview
+                ? 'sticky top-[calc(var(--nx-settings-bar-h,76px)+6px)] z-20 shadow-[0_12px_28px_-14px_rgba(0,0,0,0.45)]'
+                : ''
+            }`}
           >
-            <div className="flex min-w-0 flex-col justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-base font-semibold text-[var(--nx-text)]">
-                  {activeCategoryMeta.label}
-                </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--nx-text-muted)] transition-transform group-hover:rotate-[-25deg] group-hover:text-[var(--nx-text)]">
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </span>
+            <div className="flex min-w-0 flex-1 flex-col justify-between">
+              <div className="flex items-center justify-between gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    triggerReplay();
+                  }}
+                  aria-label={`Replay ${activeCategoryMeta.label} preview animation`}
+                  className="group inline-flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-full pr-1 text-left cursor-pointer"
+                >
+                  <span className="truncate text-base font-semibold text-[var(--nx-text)]">
+                    {activeCategoryMeta.label}
+                  </span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--nx-text-muted)] transition-transform group-hover:rotate-[-25deg] group-hover:text-[var(--nx-text)]">
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={pinPreview}
+                  onClick={togglePinPreview}
+                  title={pinPreview ? 'Unpin preview card' : 'Keep preview card always visible'}
+                  aria-label={pinPreview ? 'Unpin preview card' : 'Always show preview card'}
+                  className={`nx-press inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    pinPreview
+                      ? 'bg-[var(--nx-accent)]/15 text-[var(--nx-accent)]'
+                      : 'text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)]'
+                  }`}
+                >
+                  {pinPreview ? (
+                    <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <PinOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline whitespace-nowrap">
+                    {pinPreview ? 'Pinned' : 'Pin'}
+                  </span>
+                </button>
               </div>
 
-              <div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  triggerReplay();
+                }}
+                aria-label={`Replay ${activeCategoryMeta.label} duration preview`}
+                className="text-left cursor-pointer"
+              >
                 <p
                   style={{ fontFamily: 'var(--nx-font-display)' }}
                   className="text-4xl font-bold leading-none tracking-tight text-[var(--nx-text)] tabular-nums sm:text-[42px]"
@@ -739,10 +772,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <p className="mt-1.5 text-xs text-[var(--nx-text-muted)]">
                   {activeCategoryMeta.desc}
                 </p>
-              </div>
+              </button>
             </div>
 
-            <div className="flex shrink-0 items-center justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                triggerReplay();
+              }}
+              aria-label={`Replay ${activeCategoryMeta.label} mini preview`}
+              className="flex shrink-0 items-center justify-center cursor-pointer"
+            >
               <CurveMiniPreview
                 category={activeCategory}
                 active={animActive}
@@ -750,7 +791,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 easing={effectiveEasing}
                 newNoteStyle={settings.newNoteAnimation ?? 'expand-fade'}
               />
-            </div>
+            </button>
           </div>
 
           {/* Interactive Curve Graph Card */}
@@ -928,37 +969,37 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           {/* Length slider card */}
           <div className="rounded-[26px] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-5 py-4">
             <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="curve-length-slider"
+              <span
+                id="curve-length-label"
                 className="text-base font-semibold text-[var(--nx-text)]"
               >
                 Length
-              </label>
+              </span>
               <span className="text-sm font-semibold text-[var(--nx-text)] tabular-nums">
                 {formatDurationSec(currentCurve.durationMs)}
               </span>
             </div>
-            <input
+            <StudioSlider
               id="curve-length-slider"
-              type="range"
+              ariaLabelledBy="curve-length-label"
               min={MOTION_DURATION_MIN_MS}
               max={MOTION_DURATION_MAX_MS}
               step={10}
               value={currentCurve.durationMs}
-              onChange={(e) =>
+              valueText={formatDurationSec(currentCurve.durationMs)}
+              onChange={(next) =>
                 updateCurrentCurve({
-                  durationMs: Number(e.target.value),
+                  durationMs: next,
                   presetId: undefined,
                 })
               }
-              onPointerUp={() => {
+              onCommit={() => {
                 persistCurves(localCurves, true);
                 triggerReplay();
               }}
-              onKeyUp={() => triggerReplay()}
-              className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-[var(--nx-surface-alt)] accent-[var(--nx-accent)]"
+              className="mt-1.5"
             />
-            <div className="mt-2 flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
+            <div className="mt-1 flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
               <span>faster</span>
               <span>slower</span>
             </div>
@@ -968,37 +1009,37 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           {currentCurve.mode === 'spring' ? (
             <div className="rounded-[26px] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-5 py-4">
               <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="curve-bounce-slider"
+                <span
+                  id="curve-bounce-label"
                   className="text-base font-semibold text-[var(--nx-text)]"
                 >
                   Bounce
-                </label>
+                </span>
                 <span className="text-sm font-semibold text-[var(--nx-text)] tabular-nums">
                   {currentCurve.bounce}%
                 </span>
               </div>
-              <input
+              <StudioSlider
                 id="curve-bounce-slider"
-                type="range"
+                ariaLabelledBy="curve-bounce-label"
                 min={MOTION_BOUNCE_MIN}
                 max={MOTION_BOUNCE_MAX}
                 step={1}
                 value={currentCurve.bounce}
-                onChange={(e) =>
+                valueText={`${currentCurve.bounce}%`}
+                onChange={(next) =>
                   updateCurrentCurve({
-                    bounce: Number(e.target.value),
+                    bounce: next,
                     presetId: undefined,
                   })
                 }
-                onPointerUp={() => {
+                onCommit={() => {
                   persistCurves(localCurves, true);
                   triggerReplay();
                 }}
-                onKeyUp={() => triggerReplay()}
-                className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-[var(--nx-surface-alt)] accent-[var(--nx-accent)]"
+                className="mt-1.5"
               />
-              <div className="mt-2 flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
+              <div className="mt-1 flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
                 <span>calm</span>
                 <span>bouncy</span>
               </div>

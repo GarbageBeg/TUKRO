@@ -9,6 +9,7 @@ import {
 import { SYSTEM_FONTS, resolveFontStack } from '../editor/syntax';
 import { DEFAULT_READER_TYPOGRAPHY, DEFAULT_UI_TEXT } from '../storage/defaults';
 import { db, registerCustomFont } from '../storage/db';
+import { StudioSlider } from './StudioSlider';
 import { createId, triggerHaptic } from './utils';
 import type {
   AppSettings,
@@ -21,6 +22,7 @@ interface FontsAndTextStudioProps {
   settings: AppSettings;
   customFonts: CustomFontRecord[];
   showCustomFontImport?: boolean;
+  compact?: boolean;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onDataChanged?: () => Promise<void>;
 }
@@ -58,6 +60,7 @@ export const FontsAndTextStudio: React.FC<FontsAndTextStudioProps> = ({
   settings,
   customFonts,
   showCustomFontImport = true,
+  compact = false,
   onUpdateSettings,
   onDataChanged,
 }) => {
@@ -157,56 +160,60 @@ export const FontsAndTextStudio: React.FC<FontsAndTextStudioProps> = ({
   const titleBarStack = resolveFontStack(getRoleValue('titleBar'), customFonts);
 
   return (
-    <section className="nx-tab-enter space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-[var(--nx-text)]">Fonts &amp; Custom Text</h2>
-        <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-          Pick from all saved fonts for headings, titles, and body text—and customize every editable label.
-        </p>
-      </div>
+    <section className={compact ? 'space-y-3.5' : 'nx-tab-enter space-y-4'}>
+      {!compact && (
+        <>
+          <div>
+            <h2 className="text-base font-semibold text-[var(--nx-text)]">Fonts &amp; Custom Text</h2>
+            <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+              Pick from all saved fonts for headings, titles, and body text—and customize every editable label.
+            </p>
+          </div>
 
-      {/* Compact Live Typography Preview Strip */}
-      <div className="nx-surface-card rounded-[var(--nx-radius)] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nx-border)] pb-2.5">
-          <div
-            className="truncate text-sm font-semibold"
-            style={{
-              fontFamily: titleBarStack,
-              color: settings.titleBar.color || 'var(--nx-text)',
-            }}
-          >
-            {settings.titleBar.text || 'TUKRO'}
+          {/* Compact Live Typography Preview Strip */}
+          <div className="nx-surface-card rounded-[var(--nx-radius)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nx-border)] pb-2.5">
+              <div
+                className="truncate text-sm font-semibold"
+                style={{
+                  fontFamily: titleBarStack,
+                  color: settings.titleBar.color || 'var(--nx-text)',
+                }}
+              >
+                {settings.titleBar.text || 'TUKRO'}
+              </div>
+              <span className="text-[11px] font-medium text-[var(--nx-text-muted)] tabular-nums">
+                {settings.editorFontSize}px · {typo.lineHeight.toFixed(2)} lh
+              </span>
+            </div>
+            <div className="mt-3 space-y-1.5">
+              <div
+                className="text-base font-semibold leading-tight text-[var(--nx-text)]"
+                style={{ fontFamily: displayStack }}
+              >
+                {uiText.greetingText.trim() || 'Good morning'}
+              </div>
+              <div
+                className="text-sm font-semibold text-[var(--nx-text)]"
+                style={{ fontFamily: titleStack }}
+              >
+                Weekend Reading Notes
+              </div>
+              <p
+                className="text-[var(--nx-text-muted)]"
+                style={{
+                  fontFamily: bodyStack,
+                  fontSize: `${Math.min(20, Math.max(13, settings.editorFontSize))}px`,
+                  lineHeight: typo.lineHeight,
+                  letterSpacing: `${typo.letterSpacing}em`,
+                }}
+              >
+                Clear thoughts, calm spacing, and every font stored locally on your device.
+              </p>
+            </div>
           </div>
-          <span className="text-[11px] font-medium text-[var(--nx-text-muted)] tabular-nums">
-            {settings.editorFontSize}px · {typo.lineHeight.toFixed(2)} lh
-          </span>
-        </div>
-        <div className="mt-3 space-y-1.5">
-          <div
-            className="text-base font-semibold leading-tight text-[var(--nx-text)]"
-            style={{ fontFamily: displayStack }}
-          >
-            {uiText.greetingText.trim() || 'Good morning'}
-          </div>
-          <div
-            className="text-sm font-semibold text-[var(--nx-text)]"
-            style={{ fontFamily: titleStack }}
-          >
-            Weekend Reading Notes
-          </div>
-          <p
-            className="text-[var(--nx-text-muted)]"
-            style={{
-              fontFamily: bodyStack,
-              fontSize: `${Math.min(20, Math.max(13, settings.editorFontSize))}px`,
-              lineHeight: typo.lineHeight,
-              letterSpacing: `${typo.letterSpacing}em`,
-            }}
-          >
-            Clear thoughts, calm spacing, and every font stored locally on your device.
-          </p>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* Segmented Sub-Tabs */}
       <div
@@ -345,69 +352,69 @@ export const FontsAndTextStudio: React.FC<FontsAndTextStudioProps> = ({
           <div className="nx-surface-card space-y-4 rounded-[var(--nx-radius)] p-4">
             <h3 className="text-sm font-semibold text-[var(--nx-text)]">Size &amp; spacing</h3>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <label className="block">
-                <div className="mb-1.5 flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--nx-text-muted)]">Body text size</span>
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span id="fts-size-label" className="font-medium text-[var(--nx-text-muted)]">Body text size</span>
                   <span className="font-semibold text-[var(--nx-text)] tabular-nums">
                     {settings.editorFontSize}px
                   </span>
                 </div>
-                <input
-                  type="range"
+                <StudioSlider
+                  ariaLabelledBy="fts-size-label"
                   min={13}
                   max={24}
                   step={1}
                   value={Math.min(24, Math.max(13, settings.editorFontSize))}
-                  onChange={(e) =>
-                    void onUpdateSettings({ editorFontSize: Number(e.target.value) })
+                  valueText={`${settings.editorFontSize}px`}
+                  onChange={(editorFontSize) =>
+                    void onUpdateSettings({ editorFontSize })
                   }
-                  className="w-full accent-[var(--nx-accent)]"
                 />
-              </label>
+              </div>
 
-              <label className="block">
-                <div className="mb-1.5 flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--nx-text-muted)]">Line spacing</span>
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span id="fts-lh-label" className="font-medium text-[var(--nx-text-muted)]">Line spacing</span>
                   <span className="font-semibold text-[var(--nx-text)] tabular-nums">
                     {typo.lineHeight.toFixed(2)}
                   </span>
                 </div>
-                <input
-                  type="range"
+                <StudioSlider
+                  ariaLabelledBy="fts-lh-label"
                   min={1.35}
                   max={2.0}
                   step={0.05}
                   value={typo.lineHeight}
-                  onChange={(e) =>
+                  valueText={typo.lineHeight.toFixed(2)}
+                  onChange={(lineHeight) =>
                     void onUpdateSettings({
-                      readerTypography: { ...typo, lineHeight: Number(e.target.value) },
+                      readerTypography: { ...typo, lineHeight },
                     })
                   }
-                  className="w-full accent-[var(--nx-accent)]"
                 />
-              </label>
+              </div>
 
-              <label className="block">
-                <div className="mb-1.5 flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--nx-text-muted)]">Letter spacing</span>
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span id="fts-ls-label" className="font-medium text-[var(--nx-text-muted)]">Letter spacing</span>
                   <span className="font-semibold text-[var(--nx-text)] tabular-nums">
                     {typo.letterSpacing.toFixed(2)}em
                   </span>
                 </div>
-                <input
-                  type="range"
+                <StudioSlider
+                  ariaLabelledBy="fts-ls-label"
                   min={-0.02}
                   max={0.08}
                   step={0.01}
                   value={typo.letterSpacing}
-                  onChange={(e) =>
+                  valueText={`${typo.letterSpacing.toFixed(2)}em`}
+                  onChange={(letterSpacing) =>
                     void onUpdateSettings({
-                      readerTypography: { ...typo, letterSpacing: Number(e.target.value) },
+                      readerTypography: { ...typo, letterSpacing },
                     })
                   }
-                  className="w-full accent-[var(--nx-accent)]"
                 />
-              </label>
+              </div>
             </div>
           </div>
         </div>
