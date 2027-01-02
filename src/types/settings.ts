@@ -126,6 +126,7 @@ export interface HomeCustomizationConfig {
   showDailySetupPrompt?: boolean;
   showQuickShortcuts?: boolean;
   minimalFocus?: boolean;
+  useClassicToolbar?: boolean;
 }
 
 export type LightboxGestureSensitivity = 'gentle' | 'balanced' | 'firm';
@@ -235,7 +236,8 @@ export type EditorToolbarItemId =
   | 'mathBlock'
   | 'highlight'
   | 'callout'
-  | 'templates';
+  | 'templates'
+  | 'addWidget';
 
 export type ToolbarButtonSize = 'compact' | 'medium' | 'large';
 
@@ -291,6 +293,41 @@ export interface TitleBarSettings {
   font: string;
   color: string;
   align: TitleAlign;
+}
+
+export interface UiTextConfig {
+  greetingText: string; // empty = auto time-of-day greeting
+  searchPlaceholder: string;
+  emptyTitle: string;
+  emptySubtitle: string;
+  newNoteLabel: string;
+}
+
+export type WidgetWidthSpan = 'compact' | 'half' | 'full';
+
+export interface CustomWidgetDef {
+  id: string;
+  title: string;
+  kind: 'text' | 'html';
+  content: string;
+  height?: number; // px (100–480)
+  accentColor?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface HomeWidgetItem {
+  id: string;
+  kind: 'builtin' | 'custom';
+  builtInType?: import('./document').BuiltInWidgetType;
+  customWidgetId?: string;
+  enabled: boolean;
+  title?: string;
+  width: WidgetWidthSpan;
+  accentColor?: string;
+  height?: number;
+  scratchpadText?: string;
+  tasks?: import('./document').WidgetBlockTaskItem[];
 }
 
 export interface QuoteSettings {
@@ -424,6 +461,12 @@ export interface AppSettings {
   lightboxGestures?: LightboxGesturesConfig;
   editorFont: string;
   editorFontSize: number;
+  fontDisplay?: string;
+  fontNoteTitle?: string;
+  fontBody?: string;
+  uiText?: UiTextConfig;
+  customWidgets?: CustomWidgetDef[];
+  homeWidgets?: HomeWidgetItem[];
   immersiveMode: boolean;
   performanceMode?: boolean;
   keepKeyboardOpen?: boolean;

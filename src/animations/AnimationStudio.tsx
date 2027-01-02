@@ -157,8 +157,59 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         />
       )}
 
-      {/* Two-column layout on desktop: Controls left, sticky Live Preview Stage right */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+      {/* Compact Live Motion Preview Strip */}
+      <div className="nx-surface-card flex flex-wrap items-center justify-between gap-3 rounded-[var(--nx-radius)] p-3.5">
+        <div key={`strip-${previewKey}`} className="nx-view-enter flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tick');
+              setDemoCardExpanded((v) => !v);
+            }}
+            aria-label="Toggle morph preview"
+            className={`nx-morph-card nx-press flex h-10 shrink-0 items-center gap-2 border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 cursor-pointer ${
+              demoCardExpanded ? 'rounded-[var(--nx-radius)]' : 'rounded-full'
+            }`}
+          >
+            <TukroLogo size={20} className="shrink-0" />
+            <span className="text-xs font-semibold text-[var(--nx-text)] whitespace-nowrap">
+              {demoCardExpanded ? 'Expanded sheet' : 'Tap to morph'}
+            </span>
+          </button>
+          <div className="hidden sm:block min-w-0">
+            <div className="truncate text-xs font-semibold text-[var(--nx-text)] tabular-nums">
+              {speedMult.toFixed(2)}× speed · {opening.style === 'none' ? 'Splash off' : opening.style}
+            </div>
+            <div className="truncate text-[11px] text-[var(--nx-text-muted)]">
+              Morph: {morphing.cardMorph ?? 'fluid'} · Page: {settings.animation.style}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPreviewKey((k) => k + 1)}
+            className="nx-press inline-flex min-h-[36px] items-center gap-1 rounded-[calc(var(--nx-radius)-3px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2.5 text-xs font-medium text-[var(--nx-text)] cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+            <span>Replay</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              setReplayOpeningKey((k) => (k ?? 0) + 1);
+            }}
+            className="nx-press inline-flex min-h-[36px] items-center gap-1 rounded-[calc(var(--nx-radius)-3px)] bg-[var(--nx-accent)] px-3 text-xs font-semibold text-[var(--nx-accent-contrast)] cursor-pointer whitespace-nowrap"
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Test splash</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Two-column layout on desktop: Controls left, compact interactive sandbox right */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
         <div className="space-y-4">
           {/* Sub-tab navigation */}
           <div

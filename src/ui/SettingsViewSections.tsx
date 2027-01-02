@@ -136,16 +136,16 @@ export const PowerAppearanceSection: React.FC<PowerAppearanceSectionProps> = ({
         </button>
       </div>
 
-      {/* Sticky Live Surface, Wallpaper Effects & Top-Layer Animation Preview */}
+      {/* Compact Live Surface & Wallpaper Preview Strip */}
       <div
         className={
           pinnedPreview
-            ? 'sticky z-20 -mx-1 rounded-[calc(var(--nx-radius)+4px)] border border-[var(--nx-border)] bg-[var(--nx-bg)]/92 p-1.5 shadow-lg backdrop-blur-md'
+            ? 'sticky z-20 rounded-[calc(var(--nx-radius)+2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)]/95 p-1.5 shadow-sm backdrop-blur-md'
             : ''
         }
         style={pinnedPreview ? { top: stickyHeaderHeight + 8 } : undefined}
       >
-        <div className="relative flex min-h-[124px] sm:min-h-[144px] items-center justify-center overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] p-3.5 sm:p-4">
+        <div className="relative flex min-h-[86px] items-center overflow-hidden rounded-[var(--nx-radius)] border border-[var(--nx-border)] px-3.5 py-2.5">
           <WallpaperBackdrop
             imageUrl={homeWallpaperUrl}
             fit={settings.homeWallpaperFit}
@@ -156,22 +156,22 @@ export const PowerAppearanceSection: React.FC<PowerAppearanceSectionProps> = ({
             contained={true}
             respectReducedMotion={settings.animation.respectReducedMotion}
           />
-          <div className="nx-surface-card relative z-10 mx-auto w-full max-w-md rounded-[var(--nx-radius)] p-3.5 sm:p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-sm font-semibold text-[var(--nx-text)]">
-                Live Style &amp; Wallpaper Preview
+          <div className="nx-surface-card relative z-10 flex w-full flex-wrap items-center justify-between gap-2 rounded-[calc(var(--nx-radius)-2px)] px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[var(--nx-text)]">
+                {activeTheme.name} · {SURFACE_STYLES.find((s) => s.id === settings.appSurface)?.label ?? settings.appSurface}
               </div>
-              <span className="rounded border border-[var(--nx-border)] bg-[var(--nx-bg)]/75 px-1.5 py-0.5 text-[10px] font-medium text-[var(--nx-text-muted)] tabular-nums">
-                {blurOptions.radius === 0 ? 'No blur' : `${blurOptions.radius}px glass`}
-              </span>
+              <p className="truncate text-[11px] text-[var(--nx-text-muted)] tabular-nums">
+                Notes: {SURFACE_STYLES.find((s) => s.id === settings.noteSurface)?.label ?? settings.noteSurface}
+                {' · '}
+                {wallpaperFx.animation === 'none'
+                  ? 'No overlay FX'
+                  : `${WALLPAPER_ANIMATION_OPTIONS.find((a) => a.id === wallpaperFx.animation)?.label ?? wallpaperFx.animation} FX`}
+              </p>
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--nx-text-muted)] tabular-nums">
-              App: {SURFACE_STYLES.find((s) => s.id === settings.appSurface)?.label ?? settings.appSurface} · Note:{' '}
-              {SURFACE_STYLES.find((s) => s.id === settings.noteSurface)?.label ?? settings.noteSurface} ·{' '}
-              {wallpaperFx.animation === 'none'
-                ? 'Anim off'
-                : `${WALLPAPER_ANIMATION_OPTIONS.find((a) => a.id === wallpaperFx.animation)?.label ?? wallpaperFx.animation} overlay`}
-            </p>
+            <span className="shrink-0 text-[11px] font-medium text-[var(--nx-accent)] tabular-nums">
+              {blurOptions.radius === 0 ? 'Solid' : `${blurOptions.radius}px blur`}
+            </span>
           </div>
         </div>
       </div>
@@ -920,6 +920,75 @@ export const PowerHomeSection: React.FC<PowerHomeSectionProps> = ({
               </button>
             );
           })}
+        </div>
+      </div>
+
+      <div className={`${CARD_BG} space-y-2`}>
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--nx-text)]">Home style &amp; optional features</h3>
+          <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+            Keep the clean everyday Home with search bar &amp; + button, or enable the classic docked toolbar and extra banners.
+          </p>
+        </div>
+        <div className="divide-y divide-[var(--nx-border)]">
+          {(
+            [
+              {
+                key: 'minimalFocus' as const,
+                label: 'Minimal focus rows',
+                desc: 'Hide previews, thumbnails, and metadata on note rows.',
+              },
+              {
+                key: 'showQuickShortcuts' as const,
+                label: 'Quick shortcuts row',
+                desc: 'Pin Quick note, Daily, Templates & Trash below the search bar.',
+              },
+              {
+                key: 'showGreeting' as const,
+                label: 'Greeting & date',
+                desc: 'Display a time-of-day greeting above your notes.',
+              },
+              {
+                key: 'showContinueCard' as const,
+                label: 'Continue writing card',
+                desc: 'Show your most recently edited note at the top.',
+              },
+              {
+                key: 'showQuoteOnHome' as const,
+                label: 'Daily quote banner',
+                desc: 'Display your inspiration quote on the clean Home screen.',
+              },
+              {
+                key: 'showDailySetupPrompt' as const,
+                label: 'Daily setup prompt',
+                desc: 'Show setup card until a Daily notes mode is chosen.',
+              },
+              {
+                key: 'useClassicToolbar' as const,
+                label: 'Classic docked toolbar',
+                desc: 'Replace the clean search bar & + button with the customizable docked toolbar.',
+              },
+            ] as const
+          ).map((item) => (
+            <label
+              key={item.key}
+              className="flex min-h-[46px] cursor-pointer items-center justify-between gap-3 py-2"
+            >
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">{item.label}</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">{item.desc}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(hc[item.key])}
+                onChange={(e) => {
+                  triggerHaptic('tick');
+                  void updateHC({ [item.key]: e.target.checked });
+                }}
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)] cursor-pointer"
+              />
+            </label>
+          ))}
         </div>
       </div>
 

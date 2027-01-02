@@ -15,6 +15,8 @@ import type {
   ReadingGesturesConfig,
   ScrollAnimationConfig,
   ThemeDefinition,
+  UiTextConfig,
+  HomeWidgetItem,
 } from '../types/settings';
 import { DEFAULT_WALLPAPER_EFFECTS } from '../animations/wallpapers';
 
@@ -401,6 +403,7 @@ export const DEFAULT_HOME_CUSTOMIZATION: HomeCustomizationConfig = {
   showDailySetupPrompt: false,
   showQuickShortcuts: false,
   minimalFocus: false,
+  useClassicToolbar: false,
 };
 
 export const DEFAULT_LIGHTBOX_GESTURES: LightboxGesturesConfig = {
@@ -410,6 +413,67 @@ export const DEFAULT_LIGHTBOX_GESTURES: LightboxGesturesConfig = {
   edgeTapNavigate: true,
   sensitivity: 'balanced',
 };
+
+export const DEFAULT_UI_TEXT: UiTextConfig = {
+  greetingText: '',
+  searchPlaceholder: 'Search notes…',
+  emptyTitle: 'No notes yet',
+  emptySubtitle: 'Tap + to jot down your first thought.',
+  newNoteLabel: 'New note',
+};
+
+export const DEFAULT_HOME_WIDGETS: HomeWidgetItem[] = [
+  {
+    id: 'hw-clock',
+    kind: 'builtin',
+    builtInType: 'clock',
+    enabled: false,
+    title: 'Today',
+    width: 'compact',
+  },
+  {
+    id: 'hw-quote',
+    kind: 'builtin',
+    builtInType: 'quote',
+    enabled: false,
+    title: 'Daily Quote',
+    width: 'half',
+  },
+  {
+    id: 'hw-tasks',
+    kind: 'builtin',
+    builtInType: 'tasks',
+    enabled: false,
+    title: 'Quick Tasks',
+    width: 'half',
+    tasks: [],
+  },
+  {
+    id: 'hw-stats',
+    kind: 'builtin',
+    builtInType: 'stats',
+    enabled: false,
+    title: 'Workspace Stats',
+    width: 'compact',
+  },
+  {
+    id: 'hw-scratchpad',
+    kind: 'builtin',
+    builtInType: 'scratchpad',
+    enabled: false,
+    title: 'Scratchpad',
+    width: 'half',
+    scratchpadText: '',
+  },
+  {
+    id: 'hw-pinned',
+    kind: 'builtin',
+    builtInType: 'pinned',
+    enabled: false,
+    title: 'Pinned Notes',
+    width: 'full',
+  },
+];
 
 export const DEFAULT_BOX_PRESETS: BoxStylePreset[] = [
   { id: 'box-warm-paper', name: 'Warm Paper', builtIn: true, backgroundColor: '#f6f2ea', borderColor: '#dcd4c6', borderRadius: 12, createdAt: 1 },
@@ -733,6 +797,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
       'highlight',
       'callout',
       'templates',
+      'addWidget',
     ],
     hidden: [],
     rows: 1,
@@ -770,6 +835,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lightboxGestures: DEFAULT_LIGHTBOX_GESTURES,
   editorFont: 'system-sans',
   editorFontSize: 16,
+  fontDisplay: '',
+  fontNoteTitle: '',
+  fontBody: '',
+  uiText: DEFAULT_UI_TEXT,
+  customWidgets: [],
+  homeWidgets: DEFAULT_HOME_WIDGETS,
   immersiveMode: true,
   performanceMode: false,
   keepKeyboardOpen: false,

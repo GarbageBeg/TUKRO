@@ -108,6 +108,7 @@ export const EDITOR_TOOLBAR_META: Record<EditorToolbarItemId, { label: string }>
   highlight: { label: 'Highlight' },
   callout: { label: 'Callout' },
   templates: { label: 'Templates' },
+  addWidget: { label: 'Widget' },
 };
 
 export const READING_GESTURE_ACTION_META: Record<

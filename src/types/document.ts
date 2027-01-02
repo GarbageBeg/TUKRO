@@ -105,7 +105,37 @@ export interface PosterBlock {
   grid?: BlockGridLayout;
 }
 
-export type NoteBlock = TextBlock | BoxBlock | ImageBlock | PosterBlock;
+export type BuiltInWidgetType =
+  | 'clock'
+  | 'quote'
+  | 'tasks'
+  | 'stats'
+  | 'scratchpad'
+  | 'pinned';
+
+export interface WidgetBlockTaskItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface WidgetBlock {
+  id: string;
+  type: 'widget';
+  kind: 'builtin' | 'text' | 'html';
+  builtInType?: BuiltInWidgetType;
+  customWidgetId?: string;
+  title?: string;
+  content?: string; // Markdown text for kind='text', HTML for kind='html', scratchpad text for builtInType='scratchpad'
+  tasks?: WidgetBlockTaskItem[];
+  accentColor?: string;
+  height?: number; // px (100–520)
+  createdAt?: number;
+  updatedAt?: number;
+  grid?: BlockGridLayout;
+}
+
+export type NoteBlock = TextBlock | BoxBlock | ImageBlock | PosterBlock | WidgetBlock;
 
 export interface FolderRecord {
   id: string;

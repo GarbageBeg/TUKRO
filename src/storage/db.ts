@@ -451,6 +451,9 @@ export function extractNotePreview(note: NoteDocument, maxLen = 140): string {
     } else if (block.type === 'poster') {
       const txt = block.text.replace(/\s+/g, ' ').trim();
       if (txt) return txt.length > maxLen ? `${txt.slice(0, maxLen).trim()}…` : txt;
+    } else if (block.type === 'widget') {
+      const txt = [block.title, block.kind === 'text' ? block.content : ''].filter(Boolean).join(': ').replace(/\s+/g, ' ').trim();
+      if (txt) return txt.length > maxLen ? `${txt.slice(0, maxLen).trim()}…` : txt;
     }
   }
   return '';
@@ -483,6 +486,9 @@ export function extractNotePlainText(note: NoteDocument): string {
     } else if (block.type === 'poster') {
       const t = [block.title, block.text, ...(block.tags ?? [])].filter(Boolean).join('\n').trim();
       if (t) parts.push(t);
+    } else if (block.type === 'widget') {
+      const t = [block.title, block.kind === 'text' ? block.content : ''].filter(Boolean).join('\n').trim();
+      if (t) parts.push(t);
     }
   }
   return parts.join('\n\n');
@@ -494,6 +500,7 @@ export function isNoteEmpty(note: NoteDocument): boolean {
     if (block.type === 'image' && block.blobId) return false;
     if (block.type === 'poster' && (block.text.trim() || block.imageBlobId)) return false;
     if (block.type === 'box' && (block.title?.trim() || block.text.trim())) return false;
+    if (block.type === 'widget') return false;
     if (block.type === 'text' && block.spans.some((s) => s.text.trim().length > 0)) return false;
   }
   return true;

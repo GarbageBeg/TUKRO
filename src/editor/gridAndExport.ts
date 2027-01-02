@@ -164,6 +164,9 @@ function getBlockSortLabel(block: NoteBlock): string {
   if (block.type === 'image') {
     return (block.caption?.trim() || block.alt?.trim() || 'Image').toLowerCase();
   }
+  if (block.type === 'widget') {
+    return (block.title?.trim() || block.builtInType || 'Widget').toLowerCase();
+  }
   const plain = block.spans
     .map((s) => s.text)
     .join('')
@@ -178,12 +181,14 @@ function getBlockTypeRank(block: NoteBlock): number {
       return 0;
     case 'box':
       return 1;
-    case 'image':
+    case 'widget':
       return 2;
-    case 'text':
+    case 'image':
       return 3;
-    default:
+    case 'text':
       return 4;
+    default:
+      return 5;
   }
 }
 
@@ -285,6 +290,9 @@ export function estimateBlockHeight(block: NoteBlock): number {
   }
   if (block.type === 'image') {
     return 220 + (block.caption ? 28 : 0);
+  }
+  if (block.type === 'widget') {
+    return Math.max(120, block.height ?? 160);
   }
   const plain = block.spans.map((s) => s.text).join('');
   const rawLines = plain.split('\n');

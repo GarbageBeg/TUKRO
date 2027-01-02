@@ -39,10 +39,15 @@ import {
   extractNotePreview,
   isNoteEmpty,
 } from '../storage/db';
-import { DEFAULT_HOME_CUSTOMIZATION, DEFAULT_SCROLL_ANIMATION } from '../storage/defaults';
+import {
+  DEFAULT_HOME_CUSTOMIZATION,
+  DEFAULT_SCROLL_ANIMATION,
+  DEFAULT_UI_TEXT,
+} from '../storage/defaults';
 import { NoteCardOrRow, NoteGalleryTile } from './HomeNoteItems';
 import { HomeOverlays } from './HomeOverlays';
 import { PWAInstallButton } from './PWAInstallButton';
+import { HomeWidgetStrip } from './WidgetsSystem';
 import { HomeToolbarButtonIconView } from './toolbarIcons';
 import {
   HOME_TOOLBAR_META,
@@ -150,7 +155,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const notesScrollRef = React.useRef<HTMLDivElement>(null);
 
   const hc = settings.homeCustomization ?? DEFAULT_HOME_CUSTOMIZATION;
-  const isSimpleHome = (settings.userProfile ?? 'normal') === 'normal';
+  const isSimpleHome = !Boolean(hc.useClassicToolbar);
   const isHorizontal = !isSimpleHome && hc.scrollDirection === 'horizontal';
   const activeSimpleLayout = detectNormalHomeLayoutId(settings);
 
@@ -1126,22 +1131,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const tagModalNote = tagModalNoteId ? notes.find((n) => n.id === tagModalNoteId) : undefined;
   const pinnedCount = notes.filter((n) => n.pinned).length;
 
+  const uiText = useMemo(
+    () => ({ ...DEFAULT_UI_TEXT, ...(settings.uiText ?? {}) }),
+    [settings.uiText],
+  );
+
   const { greetingLabel, todayLabel } = useMemo(() => {
     const now = new Date();
     const hour = now.getHours();
+    const customGreeting = uiText.greetingText.trim();
     const greeting =
-      hour >= 5 && hour < 12
+      customGreeting ||
+      (hour >= 5 && hour < 12
         ? 'Good morning'
         : hour >= 12 && hour < 17
           ? 'Good afternoon'
-          : 'Good evening';
+          : 'Good evening');
     const dateText = now.toLocaleDateString(undefined, {
       weekday: 'long',
       month: 'long',
       day: 'numeric',
     });
     return { greetingLabel: greeting, todayLabel: dateText };
-  }, []);
+  }, [uiText.greetingText]);
 
   const continueNote = useMemo(() => {
     if (notes.length === 0) return null;
@@ -1181,7 +1193,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search notes…"
+                placeholder={uiText.searchPlaceholder || 'Search notes…'}
                 className="min-h-[44px] w-full min-w-0 flex-1 bg-transparent px-2 text-sm text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)] focus:outline-none"
               />
               {query && (
@@ -1472,7 +1484,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search titles, tags, and note text…"
+                placeholder={uiText.searchPlaceholder || 'Search titles, tags, and note text…'}
                 autoFocus
                 className="nx-surface-card w-full min-h-[44px] rounded-[var(--nx-radius)] pl-10 pr-10 text-sm text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)] focus:border-[var(--nx-accent)] focus:outline-none"
               />
@@ -1790,16 +1802,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
 
+        {!hasFilters && (
+          <HomeWidgetStrip
+            settings={settings}
+            notes={notes}
+            folderCount={folders.length}
+            tagCount={allTags.length}
+            dailyQuote={dailyQuote}
+            activeTheme={activeTheme}
+            onOpenNote={(id) => openNoteSmart(id)}
+            onUpdateSettings={onUpdateSettings}
+          />
+        )}
+
         {filteredNotes.length === 0 ? (
           <div className="nx-surface-card mt-4 flex flex-col items-center justify-center rounded-[var(--nx-radius)] border-dashed px-6 py-16 text-center">
             <FileText className="h-8 w-8 text-[var(--nx-text-muted)]" aria-hidden="true" />
             <h2 className="mt-3 text-base font-semibold text-[var(--nx-text)]">
-              {hasFilters ? 'No matching notes' : 'Your notebook is empty'}
+              {hasFilters ? 'No matching notes' : uiText.emptyTitle || 'Your notebook is empty'}
             </h2>
             <p className="mt-1 max-w-sm text-sm text-[var(--nx-text-muted)]">
               {hasFilters
                 ? 'Try clearing your folder, tag, or search filter.'
-                : 'Create your first note to start writing privately offline.'}
+                : uiText.emptySubtitle || 'Create your first note to start writing privately offline.'}
             </p>
             {hasFilters ? (
               <button
@@ -1820,7 +1845,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 className="nx-press mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] bg-[var(--nx-accent)] px-4 py-2 text-sm font-medium text-[var(--nx-accent-contrast)] cursor-pointer"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                Create note
+                {uiText.newNoteLabel || 'Create note'}
               </button>
             )}
           </div>
@@ -1990,7 +2015,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 : undefined;
             onCreateNote(defaultFolder);
           }}
-          aria-label="New note"
+          aria-label={uiText.newNoteLabel || 'New note'}
           className="nx-press fixed right-5 z-30 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] shadow-lg transition-transform hover:scale-[1.03] cursor-pointer sm:right-8"
           style={{ bottom: 'max(var(--safe-bottom), 20px)' }}
         >

@@ -64,6 +64,7 @@ import {
   DEFAULT_SCROLL_ANIMATION,
 } from '../storage/defaults';
 import { FolderPickerModal, TagEditorModal } from '../ui/FolderTagModals';
+import { WidgetCardContent, WidgetInsertModal } from '../ui/WidgetsSystem';
 import { createId, formatShortDate, triggerHaptic, useBackHandler } from '../ui/utils';
 import { BoxPopup } from './BoxPopup';
 import { FixedGridView } from './FixedGridView';
@@ -194,6 +195,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [pickerHighlight, setPickerHighlight] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [widgetsOpen, setWidgetsOpen] = useState(false);
+  const [widgetPickerOpen, setWidgetPickerOpen] = useState(false);
   const [manageWidgetsOpen, setManageWidgetsOpen] = useState(false);
   const [pendingApprovalAddon, setPendingApprovalAddon] = useState<AddonRecord | null>(null);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
@@ -877,6 +879,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       'redo',
       'addText',
       'addBox',
+      'addWidget',
       'addPoster',
       'colorHint',
       'taskList',
@@ -925,6 +928,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         break;
       case 'addPoster':
         handleAddPoster();
+        break;
+      case 'addWidget':
+        setWidgetPickerOpen(true);
         break;
       case 'wallpaper':
         wallpaperInputRef.current?.click();
@@ -1065,6 +1071,34 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           onChange={(updated) => updateBlock(block.id, updated, true)}
           onOpenLightbox={() => setLightboxBlockId(block.id)}
         />
+      );
+    }
+
+    if (block.type === 'widget') {
+      return (
+        <div
+          className="nx-surface-card rounded-[var(--nx-radius)] p-3.5"
+          style={block.accentColor ? { borderColor: block.accentColor } : undefined}
+        >
+          <WidgetCardContent
+            kind={block.kind}
+            builtInType={block.builtInType}
+            title={block.title}
+            content={block.content ?? ''}
+            tasks={block.tasks ?? []}
+            accentColor={block.accentColor}
+            height={block.height}
+            activeTheme={activeTheme}
+            onChangeTasks={(nextTasks) =>
+              updateBlock(block.id, { ...block, tasks: nextTasks }, false)
+            }
+            onChangeContent={
+              block.kind === 'builtin'
+                ? (nextText) => updateBlock(block.id, { ...block, content: nextText }, true)
+                : undefined
+            }
+          />
+        </div>
       );
     }
 
@@ -1554,7 +1588,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               className={`font-semibold tracking-tight text-[var(--nx-text)] ${
                 isFixedMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
               }`}
-              style={{ fontFamily: 'var(--nx-font-display)' }}
+              style={{ fontFamily: 'var(--nx-font-note-title, var(--nx-font-display))' }}
             >
               {note.title || 'Untitled note'}
             </h1>
@@ -1568,7 +1602,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               className={`w-full border-0 bg-transparent font-semibold tracking-tight text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)]/60 outline-none ${
                 isFixedMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
               }`}
-              style={{ fontFamily: 'var(--nx-font-display)' }}
+              style={{ fontFamily: 'var(--nx-font-note-title, var(--nx-font-display))' }}
             />
           )}
           <p className="mt-1 text-xs text-[var(--nx-text-muted)] tabular-nums">
@@ -1932,6 +1966,22 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           onRefocusLastEditable={refocusLastEditable}
         />
       )}
+
+      <WidgetInsertModal
+        open={widgetPickerOpen}
+        customWidgets={settings.customWidgets ?? []}
+        onClose={() => setWidgetPickerOpen(false)}
+        onInsert={(widgetBlock) => {
+          commitNote(
+            (cur) => ({
+              ...cur,
+              blocks: [...cur.blocks, widgetBlock],
+            }),
+            false,
+          );
+          flashStatus(`Added ${widgetBlock.title || 'widget'}`);
+        }}
+      />
     </div>
   );
 };

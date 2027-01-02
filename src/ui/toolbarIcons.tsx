@@ -143,6 +143,7 @@ const DEFAULT_EDITOR_ICONS: Record<
   highlight: Highlighter,
   callout: MessageSquareWarning,
   templates: FilePlus2,
+  addWidget: LayoutGrid,
 };
 
 const PRESET_ICON_MAP = new Map(PRESET_TOOLBAR_ICONS.map((p) => [p.id, p.Icon]));

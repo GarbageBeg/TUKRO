@@ -217,6 +217,7 @@ export const NoteCardOrRow: React.FC<NoteItemProps> = ({
                         ? 'text-lg'
                         : 'text-[15px]'
                     }`}
+                    style={{ fontFamily: 'var(--nx-font-note-title, var(--nx-font-display))' }}
                   >
                     {note.title || 'Untitled note'}
                   </h3>
@@ -404,7 +405,7 @@ export const NoteGalleryTile: React.FC<GalleryTileProps> = ({
                     )}
                     <h3
                       className="line-clamp-3 text-base font-semibold leading-snug tracking-tight text-[var(--nx-text)]"
-                      style={{ fontFamily: 'var(--nx-font-display)' }}
+                      style={{ fontFamily: 'var(--nx-font-note-title, var(--nx-font-display))' }}
                     >
                       {note.title || 'Untitled note'}
                     </h3>
@@ -440,7 +441,10 @@ export const NoteGalleryTile: React.FC<GalleryTileProps> = ({
                 {hasImage && (
                   <div className="flex items-center gap-1">
                     {note.pinned && <Pin className="h-3 w-3 shrink-0 text-amber-300" aria-label="Pinned" />}
-                    <h3 className="truncate text-sm font-semibold tracking-tight text-white">
+                    <h3
+                      className="truncate text-sm font-semibold tracking-tight text-white"
+                      style={{ fontFamily: 'var(--nx-font-note-title, var(--nx-font-display))' }}
+                    >
                       {note.title || 'Untitled note'}
                     </h3>
                   </div>
@@ -472,7 +476,10 @@ export const NoteGalleryTile: React.FC<GalleryTileProps> = ({
             onClick={() => onOpen(note.id)}
             className="flex min-h-[44px] flex-col items-start justify-center px-3 py-2.5 text-left cursor-pointer"
           >
-            <h3 className="w-full truncate text-sm font-semibold tracking-tight text-[var(--nx-text)]">
+            <h3
+              className="w-full truncate text-sm font-semibold tracking-tight text-[var(--nx-text)]"
+              style={{ fontFamily: 'var(--nx-font-note-title, var(--nx-font-display))' }}
+            >
               {note.title || 'Untitled note'}
             </h3>
             {g.showPreview && preview && (

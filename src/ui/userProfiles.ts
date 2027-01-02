@@ -60,13 +60,13 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
   advanced: {
     id: 'advanced',
     label: 'Advanced',
-    tagline: 'Curated presets & Theme Studio',
+    tagline: 'Theme Studio & curated options',
     summary:
-      'Ready-made visual, layout, reading, and motion combinations plus full Theme Studio customization.',
+      'Same clean notes home plus Theme Studio, Writing & Reading presets, swipes, and motion in 5 clear sections.',
     highlights: [
-      'Layout, reading & motion presets',
-      'Full Theme Studio for custom palettes',
-      'Toolbar placement & lightbox gestures',
+      'Clean Home with optional classic toolbar',
+      'Full Theme Studio & border colors',
+      '5 clear sections: Look, Home, Reading, Motion & Data',
     ],
   },
   power: {
@@ -74,11 +74,11 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
     label: 'Power',
     tagline: 'Full creative control',
     summary:
-      'Every studio, slider, custom font, extension, and fine-grained workspace setting.',
+      'Every studio, custom font, wallpaper FX, toolbar editor, and extension organized into 6 clean sections.',
     highlights: [
-      'Full Animation Studio & custom springs',
-      'Theme colors, fonts, blur & extensions',
-      'Complete Home, Editor & Toolbar studios',
+      'Clean Home or full docked toolbar studio',
+      'Organized sub-tabs for Studio, Toolbar & Motion',
+      '6 sections with custom fonts, quotes & extensions',
     ],
   },
 };
@@ -92,10 +92,7 @@ export const NORMAL_ALLOWED_SECTIONS: ProfileSettingsSectionId[] = [
 export const ADVANCED_ALLOWED_SECTIONS: ProfileSettingsSectionId[] = [
   'appearance',
   'home',
-  'editor',
   'reading',
-  'daily',
-  'toolbar',
   'animations',
   'data',
 ];
@@ -103,13 +100,8 @@ export const ADVANCED_ALLOWED_SECTIONS: ProfileSettingsSectionId[] = [
 export const POWER_ALLOWED_SECTIONS: ProfileSettingsSectionId[] = [
   'appearance',
   'home',
-  'editor',
   'reading',
-  'daily',
-  'toolbar',
-  'quotes',
   'animations',
-  'fonts',
   'extensions',
   'data',
 ];
@@ -905,6 +897,7 @@ export function mapToClosestProfilePreset(
         reverseOrder: false,
         startAtEnd: false,
         longPressMode: 'menu',
+        useClassicToolbar: false,
       },
       wallpaperEffects: { ...DEFAULT_WALLPAPER_EFFECTS, animation: 'none' },
       animation: {
@@ -960,6 +953,7 @@ export function mapToClosestProfilePreset(
       ...DEFAULT_HOME_CUSTOMIZATION,
       ...(layoutPreset.patch.homeCustomization ?? {}),
       showFolders: wantsFolders || Boolean(layoutPreset.patch.homeCustomization?.showFolders),
+      useClassicToolbar: Boolean(settings.homeCustomization?.useClassicToolbar),
     },
     lightboxGestures: settings.lightboxGestures ?? { ...DEFAULT_LIGHTBOX_GESTURES },
     readingGestures: settings.readingGestures ?? { ...DEFAULT_READING_GESTURES },

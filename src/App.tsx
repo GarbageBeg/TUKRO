@@ -326,13 +326,20 @@ export default function App() {
     root.style.setProperty('--nx-accent', activeTheme.colors.accent);
     root.style.setProperty('--nx-accent-contrast', activeTheme.colors.accentContrast);
     root.style.setProperty('--nx-border', activeTheme.colors.border);
+    const effectiveBodyFont = settings.fontBody || activeTheme.fontBody;
+    const effectiveDisplayFont = settings.fontDisplay || activeTheme.fontDisplay;
+    const effectiveNoteTitleFont = settings.fontNoteTitle || effectiveDisplayFont;
     root.style.setProperty(
       '--nx-font-body',
-      resolveFontStack(activeTheme.fontBody, customFonts),
+      resolveFontStack(effectiveBodyFont, customFonts),
     );
     root.style.setProperty(
       '--nx-font-display',
-      resolveFontStack(activeTheme.fontDisplay, customFonts),
+      resolveFontStack(effectiveDisplayFont, customFonts),
+    );
+    root.style.setProperty(
+      '--nx-font-note-title',
+      resolveFontStack(effectiveNoteTitleFont, customFonts),
     );
     root.style.setProperty('--nx-radius', `${activeTheme.cornerRadius}px`);
     root.style.setProperty('--nx-spacing', String(activeTheme.spacingScale));
