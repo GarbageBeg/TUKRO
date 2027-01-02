@@ -420,6 +420,39 @@ export interface ToolbarConfig<T extends string> {
   items?: Partial<Record<T, ToolbarButtonStyle>>;
 }
 
+export type MotionCategoryId =
+  | 'sheets'
+  | 'pages'
+  | 'cards'
+  | 'bars'
+  | 'tabs'
+  | 'taps'
+  | 'fades'
+  | 'scroll'
+  | 'opening';
+
+export type MotionCurveMode = 'spring' | 'curve';
+
+export type MotionCurvePresetId =
+  | 'mochy'
+  | 'smooth'
+  | 'snappy'
+  | 'bouncy'
+  | 'gentle'
+  | 'ease'
+  | 'sharp'
+  | 'overshoot';
+
+export interface MotionCurveConfig {
+  mode: MotionCurveMode;
+  durationMs: number; // 80–1200 ms
+  bounce: number; // 0–60 (%)
+  bezier: [number, number, number, number];
+  presetId?: MotionCurvePresetId;
+}
+
+export type MotionCurvesMap = Record<MotionCategoryId, MotionCurveConfig>;
+
 export type HapticStrength = 'light' | 'medium' | 'crisp';
 
 export interface AppSettings {
@@ -449,6 +482,7 @@ export interface AppSettings {
   dailyAutoCreate: boolean;
   quotes: QuoteSettings;
   animation: AnimationSettings;
+  motionCurves?: Partial<MotionCurvesMap>;
   morphing?: MorphingConfig;
   openingAnimation?: OpeningAnimationConfig;
   settingsLayout?: SettingsLayoutMode;

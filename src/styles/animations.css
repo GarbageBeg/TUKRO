@@ -1,20 +1,20 @@
 .nx-view-enter {
-  animation: nxFadeLift var(--nx-anim-duration) var(--nx-anim-easing) backwards;
+  animation: nxFadeLift var(--nx-motion-pages-duration, var(--nx-anim-duration)) var(--nx-motion-pages-ease, var(--nx-anim-easing)) backwards;
 }
 .nx-item-enter {
-  animation: nxItemIn var(--nx-anim-duration) var(--nx-anim-easing) backwards;
+  animation: nxItemIn var(--nx-motion-cards-duration, var(--nx-anim-duration)) var(--nx-motion-cards-ease, var(--nx-anim-easing)) backwards;
 }
 .nx-popover-enter {
-  animation: nxPopIn var(--nx-anim-duration) var(--nx-anim-easing) backwards;
+  animation: nxPopIn var(--nx-motion-sheets-duration, var(--nx-anim-duration)) var(--nx-motion-sheets-ease, var(--nx-anim-easing)) backwards;
 }
 .nx-backdrop-enter {
-  animation: nxBackdropFade calc(var(--nx-anim-duration) * 0.85) var(--nx-anim-easing) backwards;
+  animation: nxBackdropFade var(--nx-motion-fades-duration, calc(var(--nx-anim-duration) * 0.85)) var(--nx-motion-fades-ease, var(--nx-anim-easing)) backwards;
 }
 .nx-dock-enter {
-  animation: nxDockSlide var(--nx-anim-duration) var(--nx-anim-easing) backwards;
+  animation: nxDockSlide var(--nx-motion-bars-duration, var(--nx-anim-duration)) var(--nx-motion-bars-ease, var(--nx-anim-easing)) backwards;
 }
 .nx-tab-enter {
-  animation: nxTabSlide var(--nx-anim-duration) var(--nx-anim-easing) backwards;
+  animation: nxTabSlide var(--nx-motion-tabs-duration, var(--nx-anim-duration)) var(--nx-motion-tabs-ease, var(--nx-anim-easing)) backwards;
 }
 
 /* Smooth CSS Grid accordion expand/collapse animation */
@@ -23,8 +23,8 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows var(--nx-anim-duration) var(--nx-anim-easing),
-    opacity calc(var(--nx-anim-duration) * 0.85) var(--nx-anim-easing);
+    grid-template-rows var(--nx-motion-tabs-duration, var(--nx-anim-duration)) var(--nx-motion-tabs-ease, var(--nx-anim-easing)),
+    opacity var(--nx-motion-fades-duration, calc(var(--nx-anim-duration) * 0.85)) var(--nx-motion-fades-ease, var(--nx-anim-easing));
 }
 .nx-accordion[data-open="true"] {
   grid-template-rows: 1fr;
@@ -37,18 +37,18 @@
 
 .nx-transition {
   transition-property: transform, opacity, background-color, border-color, color, box-shadow, filter;
-  transition-duration: var(--nx-anim-duration);
-  transition-timing-function: var(--nx-anim-easing);
+  transition-duration: var(--nx-motion-fades-duration, var(--nx-anim-duration));
+  transition-timing-function: var(--nx-motion-fades-ease, var(--nx-anim-easing));
 }
 
 .nx-press {
   transition:
-    transform calc(var(--nx-anim-duration) * 0.55) var(--nx-anim-easing),
-    background-color var(--nx-anim-duration) var(--nx-anim-easing),
-    border-color var(--nx-anim-duration) var(--nx-anim-easing),
-    color var(--nx-anim-duration) var(--nx-anim-easing),
-    box-shadow var(--nx-anim-duration) var(--nx-anim-easing),
-    opacity var(--nx-anim-duration) var(--nx-anim-easing);
+    transform var(--nx-motion-taps-duration, calc(var(--nx-anim-duration) * 0.55)) var(--nx-motion-taps-ease, var(--nx-anim-easing)),
+    background-color var(--nx-motion-fades-duration, var(--nx-anim-duration)) var(--nx-motion-fades-ease, var(--nx-anim-easing)),
+    border-color var(--nx-motion-fades-duration, var(--nx-anim-duration)) var(--nx-motion-fades-ease, var(--nx-anim-easing)),
+    color var(--nx-motion-fades-duration, var(--nx-anim-duration)) var(--nx-motion-fades-ease, var(--nx-anim-easing)),
+    box-shadow var(--nx-motion-taps-duration, var(--nx-anim-duration)) var(--nx-motion-taps-ease, var(--nx-anim-easing)),
+    opacity var(--nx-motion-fades-duration, var(--nx-anim-duration)) var(--nx-motion-fades-ease, var(--nx-anim-easing));
 }
 .nx-press:not(:disabled):active {
   transform: scale(0.965);
@@ -284,7 +284,7 @@
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 .nx-shake { animation: nxShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
-.nx-sheet-enter { animation: nxSheetSlideUp var(--nx-anim-duration) var(--nx-anim-easing) backwards; }
+.nx-sheet-enter { animation: nxSheetSlideUp var(--nx-motion-sheets-duration, var(--nx-anim-duration)) var(--nx-motion-sheets-ease, var(--nx-anim-easing)) backwards; }
 
 /* Smooth scrolling & 13 scroll reveal presets */
 [data-smooth-scroll="true"],
@@ -292,8 +292,8 @@
 
 .nx-scroll-item {
   transition-property: transform, opacity;
-  transition-duration: var(--nx-scroll-duration, 360ms);
-  transition-timing-function: var(--nx-anim-easing, cubic-bezier(0.22, 1, 0.36, 1));
+  transition-duration: var(--nx-motion-scroll-duration, var(--nx-scroll-duration, 360ms));
+  transition-timing-function: var(--nx-motion-scroll-ease, var(--nx-anim-easing, cubic-bezier(0.22, 1, 0.36, 1)));
 }
 [data-scroll-style="none"] .nx-scroll-item,
 [data-performance-mode="true"] .nx-scroll-item,
@@ -374,18 +374,18 @@
   0% { opacity: 0; transform: translate3d(0, 14px, 0); }
   100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.tk-open-morph-shell { animation: tkMorphShell calc(760ms / var(--tk-open-speed, 1)) cubic-bezier(0.28, 1.24, 0.48, 1) both; }
-.tk-open-morph-glyph { animation: tkMorphGlyph calc(720ms / var(--tk-open-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1) calc(120ms / var(--tk-open-speed, 1)) both; }
-.tk-open-wordmark { animation: tkWordmarkRise calc(460ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1) calc(320ms / var(--tk-open-speed, 1)) both; }
+.tk-open-morph-shell { animation: tkMorphShell var(--nx-motion-opening-duration, calc(760ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.28, 1.24, 0.48, 1)) both; }
+.tk-open-morph-glyph { animation: tkMorphGlyph var(--nx-motion-opening-duration, calc(720ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.34, 1.56, 0.64, 1)) calc(120ms / var(--tk-open-speed, 1)) both; }
+.tk-open-wordmark { animation: tkWordmarkRise var(--nx-motion-opening-duration, calc(460ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.22, 1, 0.36, 1)) calc(260ms / var(--tk-open-speed, 1)) both; }
 
 @keyframes tkLetterBloom {
   0% { opacity: 0; transform: translate3d(0, 20px, 0) scale(0.68); }
   65% { opacity: 1; transform: translate3d(0, -4px, 0) scale(1.08); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
-.tk-open-bloom-icon { animation: tkMorphGlyph calc(520ms / var(--tk-open-speed, 1)) cubic-bezier(0.28, 1.24, 0.48, 1) both; }
-.tk-open-letter { animation: tkLetterBloom calc(560ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1.65, 0.44, 0.98) both; }
-.tk-open-accent-bar { animation: tkWordmarkRise calc(420ms / var(--tk-open-speed, 1)) cubic-bezier(0.28, 1.24, 0.48, 1) calc(180ms / var(--tk-open-speed, 1)) both; }
+.tk-open-bloom-icon { animation: tkMorphGlyph var(--nx-motion-opening-duration, calc(520ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.28, 1.24, 0.48, 1)) both; }
+.tk-open-letter { animation: tkLetterBloom var(--nx-motion-opening-duration, calc(560ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.22, 1.65, 0.44, 0.98)) both; }
+.tk-open-accent-bar { animation: tkWordmarkRise var(--nx-motion-opening-duration, calc(420ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.28, 1.24, 0.48, 1)) calc(180ms / var(--tk-open-speed, 1)) both; }
 
 @keyframes tkGlassRipple {
   0% { opacity: 0.55; transform: scale(0.5); }
@@ -401,39 +401,39 @@
   border-radius: 9999px;
   border: 1.5px solid color-mix(in srgb, var(--nx-accent) 45%, transparent);
   background: radial-gradient(circle, color-mix(in srgb, var(--nx-accent) 14%, transparent) 0%, transparent 70%);
-  animation: tkGlassRipple calc(1050ms / var(--tk-open-speed, 1)) cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tkGlassRipple calc(var(--nx-motion-opening-duration, 620ms) * 1.45) var(--nx-motion-opening-ease, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 .tk-open-ripple-2 { animation-delay: calc(180ms / var(--tk-open-speed, 1)); }
-.tk-open-ripple-core { animation: tkGlassCore calc(520ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1) both; }
-.tk-open-wordmark-soft { animation: nxBackdropFade calc(560ms / var(--tk-open-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1) calc(220ms / var(--tk-open-speed, 1)) both; }
+.tk-open-ripple-core { animation: tkGlassCore var(--nx-motion-opening-duration, calc(520ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.22, 1, 0.36, 1)) both; }
+.tk-open-wordmark-soft { animation: nxBackdropFade var(--nx-motion-opening-duration, calc(560ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.22, 1, 0.36, 1)) calc(200ms / var(--tk-open-speed, 1)) both; }
 
 @keyframes tkZoomWipe {
   0% { opacity: 0; transform: scale(1.38); filter: blur(4px); }
   45% { opacity: 1; transform: scale(0.98); filter: blur(0px); }
   100% { opacity: 1; transform: scale(1); filter: blur(0px); }
 }
-.tk-open-zoom-stage { animation: tkZoomWipe calc(540ms / var(--tk-open-speed, 1)) cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.tk-open-zoom-stage { animation: tkZoomWipe var(--nx-motion-opening-duration, calc(540ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.2, 0.9, 0.3, 1)) both; }
 
 /* Mochy-Inspired Card & Toolbar Morphing */
 [data-card-morph="subtle"] .nx-morph-card {
   transition:
-    transform calc(var(--nx-anim-duration) * 0.7) var(--nx-anim-easing),
-    border-color calc(var(--nx-anim-duration) * 0.6) ease,
-    border-radius calc(var(--nx-anim-duration) * 0.7) var(--nx-anim-easing);
+    transform var(--nx-motion-cards-duration, calc(var(--nx-anim-duration) * 0.7)) var(--nx-motion-cards-ease, var(--nx-anim-easing)),
+    border-color calc(var(--nx-motion-cards-duration, var(--nx-anim-duration)) * 0.6) ease,
+    border-radius var(--nx-motion-cards-duration, calc(var(--nx-anim-duration) * 0.7)) var(--nx-motion-cards-ease, var(--nx-anim-easing));
 }
 [data-card-morph="fluid"] .nx-morph-card {
   transition:
-    transform var(--nx-anim-duration) var(--nx-anim-easing),
-    box-shadow var(--nx-anim-duration) var(--nx-anim-easing),
-    border-color calc(var(--nx-anim-duration) * 0.75) ease,
-    border-radius var(--nx-anim-duration) var(--nx-anim-easing);
+    transform var(--nx-motion-cards-duration, var(--nx-anim-duration)) var(--nx-motion-cards-ease, var(--nx-anim-easing)),
+    box-shadow var(--nx-motion-cards-duration, var(--nx-anim-duration)) var(--nx-motion-cards-ease, var(--nx-anim-easing)),
+    border-color calc(var(--nx-motion-cards-duration, var(--nx-anim-duration)) * 0.75) ease,
+    border-radius var(--nx-motion-cards-duration, var(--nx-anim-duration)) var(--nx-motion-cards-ease, var(--nx-anim-easing));
 }
 [data-card-morph="expressive"] .nx-morph-card {
   transition:
-    transform calc(var(--nx-anim-duration) * 1.15) cubic-bezier(0.22, 1.48, 0.44, 0.98),
-    box-shadow var(--nx-anim-duration) var(--nx-anim-easing),
-    border-color var(--nx-anim-duration) ease,
-    border-radius calc(var(--nx-anim-duration) * 1.15) cubic-bezier(0.22, 1.48, 0.44, 0.98);
+    transform var(--nx-motion-cards-duration, calc(var(--nx-anim-duration) * 1.15)) var(--nx-motion-cards-ease, cubic-bezier(0.22, 1.48, 0.44, 0.98)),
+    box-shadow var(--nx-motion-cards-duration, var(--nx-anim-duration)) var(--nx-motion-cards-ease, var(--nx-anim-easing)),
+    border-color var(--nx-motion-cards-duration, var(--nx-anim-duration)) ease,
+    border-radius var(--nx-motion-cards-duration, calc(var(--nx-anim-duration) * 1.15)) var(--nx-motion-cards-ease, cubic-bezier(0.22, 1.48, 0.44, 0.98));
 }
 @media (hover: hover) {
   [data-card-morph="fluid"] .nx-morph-card:hover { transform: translate3d(0, -2px, 0) scale(1.008); }
@@ -446,17 +446,17 @@
 
 [data-toolbar-morph="subtle"] .nx-morph-toolbar {
   transition:
-    transform calc(var(--nx-anim-duration) * 0.65) var(--nx-anim-easing),
-    border-radius calc(var(--nx-anim-duration) * 0.65) var(--nx-anim-easing),
-    opacity calc(var(--nx-anim-duration) * 0.65) ease;
+    transform var(--nx-motion-bars-duration, calc(var(--nx-anim-duration) * 0.65)) var(--nx-motion-bars-ease, var(--nx-anim-easing)),
+    border-radius var(--nx-motion-bars-duration, calc(var(--nx-anim-duration) * 0.65)) var(--nx-motion-bars-ease, var(--nx-anim-easing)),
+    opacity calc(var(--nx-motion-bars-duration, var(--nx-anim-duration)) * 0.65) ease;
 }
 [data-toolbar-morph="fluid"] .nx-morph-toolbar,
 [data-toolbar-morph="expressive"] .nx-morph-toolbar {
   transition:
-    transform var(--nx-anim-duration) var(--nx-anim-easing),
-    border-radius var(--nx-anim-duration) var(--nx-anim-easing),
-    box-shadow var(--nx-anim-duration) var(--nx-anim-easing),
-    opacity calc(var(--nx-anim-duration) * 0.75) ease;
+    transform var(--nx-motion-bars-duration, var(--nx-anim-duration)) var(--nx-motion-bars-ease, var(--nx-anim-easing)),
+    border-radius var(--nx-motion-bars-duration, var(--nx-anim-duration)) var(--nx-motion-bars-ease, var(--nx-anim-easing)),
+    box-shadow var(--nx-motion-bars-duration, var(--nx-anim-duration)) var(--nx-motion-bars-ease, var(--nx-anim-easing)),
+    opacity calc(var(--nx-motion-bars-duration, var(--nx-anim-duration)) * 0.75) ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -823,6 +823,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     staggerCards: true,
     interactiveMotion: true,
   },
+  motionCurves: {},
   morphing: DEFAULT_MORPHING_CONFIG,
   openingAnimation: DEFAULT_OPENING_ANIMATION,
   settingsLayout: 'hub',

@@ -19,6 +19,11 @@ import {
   ANIMATION_EASING_CSS,
   signalMotionPause,
 } from './animations/motion';
+import {
+  MOTION_CATEGORIES,
+  getResolvedCategoryCurve,
+  resolveCurveCss,
+} from './animations/motionCurves';
 import { OpeningAnimationOverlay } from './animations/OpeningAnimationOverlay';
 import { WallpaperBackdrop } from './animations/WallpaperBackdrop';
 import { resolveFontStack } from './editor/syntax';
@@ -399,6 +404,25 @@ export default function App() {
       `${isAnimOff ? 0 : Math.max(180, Math.round(durationMs * 1.45))}ms`,
     );
 
+    // Per-category motion curve variables (Curve Studio)
+    const supportsLinearEasing =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('animation-timing-function', 'linear(0, 1)');
+    const motionDisabled = isAnimOff || Boolean(settings.performanceMode);
+    for (const cat of MOTION_CATEGORIES) {
+      const curve = getResolvedCategoryCurve(cat.id, settings.motionCurves);
+      const resolved = resolveCurveCss(curve);
+      const effectiveDuration = motionDisabled ? '0.01ms' : resolved.durationCss;
+      const effectiveEasing = motionDisabled
+        ? 'linear'
+        : supportsLinearEasing
+          ? resolved.easingCss
+          : resolved.fallbackBezier;
+      root.style.setProperty(`--nx-motion-${cat.id}-duration`, effectiveDuration);
+      root.style.setProperty(`--nx-motion-${cat.id}-ease`, effectiveEasing);
+    }
+
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', activeTheme.colors.background);
 
@@ -418,6 +442,7 @@ export default function App() {
     settings.blurStyle,
     settings.immersiveMode,
     settings.morphing,
+    settings.motionCurves,
     settings.noteSurface,
     settings.performanceMode,
     settings.scrollAnimation,

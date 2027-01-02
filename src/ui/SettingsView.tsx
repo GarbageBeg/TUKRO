@@ -82,7 +82,7 @@ const SECTIONS: SettingsSectionMeta[] = [
   { id: 'reading', label: 'Reading mode', desc: 'Gestures, typography & reading progress', icon: BookOpen },
   { id: 'daily', label: 'Daily notes', desc: 'Daily log boxes vs note-per-day mode', icon: CalendarDays },
   { id: 'toolbar', label: 'Toolbar', desc: 'Rows, columns, button sizes & icons', icon: Wrench },
-  { id: 'animations', label: 'Animation Studio', desc: 'Opening splash, morphing, speed & springs', icon: Sparkles },
+  { id: 'animations', label: 'Animation curves', desc: 'Interactive spring & bezier curve editor', icon: Sparkles },
   { id: 'extensions', label: 'Extensions', desc: 'Sandboxed widgets & offline add-on packs', icon: Blocks },
   { id: 'data', label: 'Privacy & data', desc: 'PIN vault, privacy policy & local backups', icon: Database },
 ];
@@ -95,7 +95,7 @@ const POWER_GROUPS: { title: string; subtitle: string; items: SettingsSection[] 
   },
   {
     title: 'Motion & System',
-    subtitle: 'Animation Studio, extensions & local backups',
+    subtitle: 'Animation curves, extensions & local backups',
     items: ['animations', 'extensions', 'data'],
   },
 ];
@@ -175,8 +175,8 @@ const SECTION_OVERRIDES_BY_PROFILE: Record<
       desc: 'Writing font, keyboard, gestures & typography',
     },
     animations: {
-      label: 'Motion Studio',
-      desc: 'Opening splash, speed, springs & morphing',
+      label: 'Animation curves',
+      desc: 'Spring & bezier curves for every transition',
     },
     extensions: {
       label: 'Extensions',
@@ -308,9 +308,9 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
   {
     id: 'animations',
     section: 'animations',
-    title: 'Whole-app animations, scroll motion & tactile haptics',
-    summary: 'Pick scroll reveal styles, parallax, spotlight focus, smooth scroll, progress bar, speed, and haptics.',
-    keywords: 'animation scroll parallax spotlight fade tilt deck bounce smooth progress bar performance lag motion style speed duration intensity haptics',
+    title: 'Animation curves (Spring & Bezier editor)',
+    summary: 'Customize length, bounce, and cubic-bezier curves for Sheets, Pages, Cards, Bars, Tabs, Taps, Fades, Scroll, and Opening.',
+    keywords: 'animation curves spring bezier bounce length presets mochy smooth snappy bouncy gentle ease sharp overshoot sheets pages cards bars tabs taps fades scroll opening',
   },
   {
     id: 'custom-fonts',
@@ -1444,13 +1444,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
 
           {activeProfile === 'power' && section === 'animations' && (
-            <section key="animations" className="nx-tab-enter space-y-5">
-              <div>
-                <h2 className="text-base font-semibold text-[var(--nx-text)]">Animation Studio</h2>
-                <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                  Customize opening animations, global speed multiplier, spring curves, and card and toolbar morphing.
-                </p>
-              </div>
+            <section key="animations" className="nx-tab-enter">
               <AnimationStudio settings={settings} onUpdateSettings={onUpdateSettings} />
             </section>
           )}
