@@ -98,6 +98,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   settings,
   onUpdateSettings,
 }) => {
+  const [activeTab, setActiveTab] = useState<'opening' | 'speed' | 'morphing' | 'transitions'>('opening');
   const [replayOpeningKey, setReplayOpeningKey] = useState<number | null>(null);
   const [previewKey, setPreviewKey] = useState(0);
   const [demoCardExpanded, setDemoCardExpanded] = useState(false);
@@ -137,8 +138,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const tileBtn = (active: boolean) =>
     `nx-press min-h-[48px] rounded-[var(--nx-radius)] border px-3 py-2 text-left transition-colors cursor-pointer ${
       active
-        ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
-        : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-text-muted)]/40'
+        ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)] ring-1 ring-[var(--nx-accent)]'
+        : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)] hover:border-[var(--nx-text-muted)]'
     }`;
 
   return (
@@ -158,9 +159,47 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* Two-column layout on desktop: Controls left, sticky Live Preview Stage right */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-        <div className="space-y-5">
+        <div className="space-y-4">
+          {/* Sub-tab navigation */}
+          <div
+            role="tablist"
+            aria-label="Animation studio sections"
+            className="nx-scroll-x flex items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1"
+          >
+            {(
+              [
+                { id: 'opening', label: 'Opening' },
+                { id: 'speed', label: 'Speed & Springs' },
+                { id: 'morphing', label: 'Morphing' },
+                { id: 'transitions', label: 'Transitions & Motion' },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    triggerHaptic('tick');
+                    setActiveTab(tab.id);
+                  }}
+                  className={`nx-press flex min-h-[40px] flex-1 shrink-0 items-center justify-center rounded-[calc(var(--nx-radius)-3px)] px-3 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                      : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* 1. Opening Animation */}
-          <section className={`${cardSurface} space-y-4`} aria-label="Opening animation">
+          {activeTab === 'opening' && (
+          <section key="anim-opening" role="tabpanel" className={`${cardSurface} nx-tab-enter space-y-4`} aria-label="Opening animation">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-[var(--nx-text)]">Opening animation</h3>
@@ -244,9 +283,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <span>Show TUKRO wordmark beneath icon</span>
             </label>
           </section>
+          )}
 
           {/* 2. Global Speed Multiplier & Spring Curves */}
-          <section className={`${cardSurface} space-y-4`} aria-label="Global speed and spring curves">
+          {activeTab === 'speed' && (
+          <section key="anim-speed" role="tabpanel" className={`${cardSurface} nx-tab-enter space-y-4`} aria-label="Global speed and spring curves">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--nx-text)]">
                 <Sliders className="h-4 w-4 text-[var(--nx-text-muted)]" aria-hidden="true" />
@@ -360,9 +401,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </div>
             </div>
           </section>
+          )}
 
           {/* 3. Morphing Transitions */}
-          <section className={`${cardSurface} space-y-5`} aria-label="Morphing transitions">
+          {activeTab === 'morphing' && (
+          <section key="anim-morphing" role="tabpanel" className={`${cardSurface} nx-tab-enter space-y-5`} aria-label="Morphing transitions">
             <div>
               <h3 className="text-sm font-semibold text-[var(--nx-text)]">Morphing transitions</h3>
               <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
@@ -430,9 +473,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <span>Morph corner radius smoothly during press &amp; expansion</span>
             </label>
           </section>
+          )}
 
           {/* 4. Page Transition & Scroll Reveal Presets */}
-          <section className={`${cardSurface} space-y-5`} aria-label="Page and scroll transitions">
+          {activeTab === 'transitions' && (
+          <section key="anim-transitions" role="tabpanel" className={`${cardSurface} nx-tab-enter space-y-5`} aria-label="Page and scroll transitions">
             <div>
               <h3 className="text-sm font-semibold text-[var(--nx-text)]">
                 Page transition preset
@@ -619,6 +664,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </div>
             )}
           </section>
+          )}
         </div>
 
         {/* Right Sticky Live Preview Stage */}

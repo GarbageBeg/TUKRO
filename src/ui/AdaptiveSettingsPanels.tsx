@@ -11,15 +11,16 @@ import { ThemeEditor } from './ThemeEditor';
 import { triggerHaptic } from './utils';
 import {
   ADVANCED_LAYOUT_PRESETS,
-  ADVANCED_LOOK_PRESETS,
   ADVANCED_MOTION_PRESETS,
   ADVANCED_READING_PRESETS,
+  buildNormalHomeLayoutPatch,
   detectActiveLayoutPresetId,
-  detectActiveLookPresetId,
   detectActiveMotionPresetId,
   detectActiveReadingPresetId,
-  NORMAL_DENSITY_PRESETS,
+  detectNormalHomeLayoutId,
+  HOME_LAYOUT_PRESETS,
   NORMAL_THEME_PRESETS,
+  type NormalHomeLayoutId,
   type PresetOption,
 } from './userProfiles';
 import type {
@@ -31,6 +32,52 @@ import type {
 } from '../types/settings';
 
 const CARD_CLASS = 'nx-surface-card rounded-[var(--nx-radius)] p-4';
+
+function HomeLayoutMiniPreview({ id }: { id: NormalHomeLayoutId }) {
+  if (id === 'simple-cards') {
+    return (
+      <div className="grid grid-cols-2 gap-1.5" aria-hidden="true">
+        {[1, 2, 3, 4].map((n) => (
+          <div
+            key={n}
+            className="space-y-1 rounded border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5"
+          >
+            <div className="h-1.5 w-2/3 rounded-full bg-[var(--nx-text)]/45" />
+            <div className="h-1 w-full rounded-full bg-[var(--nx-text-muted)]/30" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (id === 'minimal-focus') {
+    return (
+      <div className="space-y-1.5" aria-hidden="true">
+        {[1, 2, 3].map((n) => (
+          <div
+            key={n}
+            className="flex items-center justify-between border-b border-[var(--nx-border)] pb-1"
+          >
+            <div className="h-1.5 w-1/2 rounded-full bg-[var(--nx-text)]/45" />
+            <div className="h-1 w-6 rounded-full bg-[var(--nx-text-muted)]/30" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1.5" aria-hidden="true">
+      {[1, 2, 3].map((n) => (
+        <div
+          key={n}
+          className="space-y-1 rounded border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 py-1.5"
+        >
+          <div className="h-1.5 w-1/2 rounded-full bg-[var(--nx-text)]/45" />
+          <div className="h-1 w-5/6 rounded-full bg-[var(--nx-text-muted)]/30" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function PresetCardGrid({
   presets,
@@ -124,6 +171,19 @@ export const NormalSectionPanel: React.FC<NormalSectionPanelProps> = ({
     );
     const opening = settings.openingAnimation ?? DEFAULT_OPENING_ANIMATION;
     const customThemes = themes.filter((t) => !t.builtIn);
+    const activeFont = settings.editorFont || 'system-sans';
+    const fontOptions = [
+      ...SYSTEM_FONTS.map((f) => ({ id: f.id, label: f.label, stack: f.stack })),
+      ...customFonts.map((f) => ({
+        id: f.id,
+        label: `${f.name} (Custom)`,
+        stack: `"${f.id}", ui-sans-serif, system-ui, sans-serif`,
+      })),
+    ];
+    const activeStack =
+      fontOptions.find((f) => f.id === activeFont)?.stack ?? SYSTEM_FONTS[0].stack;
+    const typo = settings.readerTypography ?? DEFAULT_READER_TYPOGRAPHY;
+    const isCompact = typo.lineHeight <= 1.55;
 
     return (
       <section key="normal-appearance" className="nx-tab-enter space-y-5">
@@ -216,6 +276,103 @@ export const NormalSectionPanel: React.FC<NormalSectionPanelProps> = ({
               </div>
             </div>
           )}
+        </div>
+
+        <div className={`${CARD_CLASS} space-y-4`}>
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--nx-text)]">Text &amp; font</h3>
+            <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+              Adjust typeface, reading size, and comfortable spacing.
+            </p>
+          </div>
+
+          <div className="rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] p-3.5">
+            <p
+              className="leading-relaxed text-[var(--nx-text)]"
+              style={{ fontFamily: activeStack, fontSize: `${settings.editorFontSize}px` }}
+            >
+              Quiet focus on clean thoughts—organized locally on your device.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {fontOptions.map((font) => {
+              const active = activeFont === font.id;
+              return (
+                <button
+                  key={font.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    triggerHaptic('tick');
+                    void onUpdateSettings({ editorFont: font.id });
+                  }}
+                  className={`nx-press flex min-h-[48px] items-center justify-between gap-2 rounded-[var(--nx-radius)] border px-3 py-2 text-left cursor-pointer ${
+                    active
+                      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] ring-1 ring-[var(--nx-accent)]'
+                      : 'border-[var(--nx-border)] bg-[var(--nx-bg)] hover:border-[var(--nx-text-muted)]'
+                  }`}
+                >
+                  <span
+                    className="truncate text-sm font-medium text-[var(--nx-text)]"
+                    style={{ fontFamily: font.stack }}
+                  >
+                    {font.label}
+                  </span>
+                  {active && <Check size={14} className="shrink-0 text-[var(--nx-accent)]" />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 border-t border-[var(--nx-border)] pt-3 sm:grid-cols-2">
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-xs">
+                <span className="font-medium text-[var(--nx-text-muted)]">Text size</span>
+                <span className="font-semibold text-[var(--nx-text)] tabular-nums">
+                  {settings.editorFontSize}px
+                </span>
+              </div>
+              <input
+                type="range"
+                min={13}
+                max={22}
+                step={1}
+                value={Math.min(22, Math.max(13, settings.editorFontSize))}
+                onChange={(e) => void onUpdateSettings({ editorFontSize: Number(e.target.value) })}
+                className="w-full accent-[var(--nx-accent)]"
+              />
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-[var(--nx-text-muted)]">Line spacing</p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: 'Comfortable', active: !isCompact, lineHeight: 1.65 },
+                  { label: 'Compact', active: isCompact, lineHeight: 1.48 },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    aria-pressed={opt.active}
+                    onClick={() => {
+                      triggerHaptic('tick');
+                      void onUpdateSettings({
+                        readerTypography: { ...typo, lineHeight: opt.lineHeight },
+                      });
+                    }}
+                    className={`nx-press min-h-[40px] rounded-[var(--nx-radius)] border px-2 text-xs font-medium cursor-pointer ${
+                      opt.active
+                        ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                        : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
 
         <div className={`${CARD_CLASS} divide-y divide-[var(--nx-border)]`}>
@@ -345,28 +502,86 @@ export const NormalSectionPanel: React.FC<NormalSectionPanelProps> = ({
   }
 
   if (section === 'home') {
-    const activeDensity = settings.homeView === 'list' ? 'normal-list' : 'normal-cards';
+    const activeLayoutId = detectNormalHomeLayoutId(settings);
     const hc = settings.homeCustomization ?? DEFAULT_HOME_CUSTOMIZATION;
+    const isCardView = settings.homeView === 'cards';
+    const currentViewOpts = isCardView ? settings.cards : settings.list;
+    const updateHC = (patch: Partial<typeof hc>) =>
+      void onUpdateSettings({ homeCustomization: { ...hc, ...patch } });
+
     return (
-      <section key="normal-home" className="nx-tab-enter space-y-4">
+      <section key="normal-home" className="nx-tab-enter space-y-5">
         <div>
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">Home screen</h2>
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">Home layout</h2>
           <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-            Keep your notes list clean and adjust quick home shortcuts.
+            Choose how your notes appear when you open TUKRO.
           </p>
         </div>
-        <div className={`${CARD_CLASS} space-y-4`}>
-          <div>
-            <p className="mb-2 text-xs font-medium text-[var(--nx-text-muted)]">Layout</p>
-            <PresetCardGrid
-              presets={NORMAL_DENSITY_PRESETS}
-              activeId={activeDensity}
-              onSelect={(preset) => void onUpdateSettings(preset.patch)}
-            />
-          </div>
 
-          <div className="divide-y divide-[var(--nx-border)] border-t border-[var(--nx-border)] pt-2">
-            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2">
+        <div className={`${CARD_CLASS} grid grid-cols-1 gap-3 sm:grid-cols-3`}>
+          {HOME_LAYOUT_PRESETS.map((preset) => {
+            const active = activeLayoutId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  void onUpdateSettings(buildNormalHomeLayoutPatch(preset.id, hc));
+                }}
+                className={`nx-press flex flex-col justify-between gap-3 rounded-[var(--nx-radius)] border p-3.5 text-left transition-all cursor-pointer ${
+                  active
+                    ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] ring-1 ring-[var(--nx-accent)]'
+                    : 'border-[var(--nx-border)] bg-[var(--nx-bg)] hover:border-[var(--nx-text-muted)]'
+                }`}
+              >
+                <HomeLayoutMiniPreview id={preset.id} />
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[var(--nx-text)]">{preset.label}</div>
+                    <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">{preset.description}</p>
+                  </div>
+                  <span
+                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                      active
+                        ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                        : 'border-[var(--nx-border)]'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {active && <Check size={12} strokeWidth={2.6} />}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className={`${CARD_CLASS} space-y-1`}>
+          <div className="pb-2">
+            <h3 className="text-sm font-semibold text-[var(--nx-text)]">Optional Home features</h3>
+            <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
+              Everything stays tucked in the ··· menu unless you turn it on here.
+            </p>
+          </div>
+          <div className="divide-y divide-[var(--nx-border)]">
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Quick shortcuts row</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">
+                  Keep Quick note, Daily, Templates &amp; Filters under the search bar.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(hc.showQuickShortcuts)}
+                onChange={(e) => updateHC({ showQuickShortcuts: e.target.checked })}
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+              />
+            </label>
+
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2.5">
               <div>
                 <div className="text-sm font-medium text-[var(--nx-text)]">Show folders bar</div>
                 <div className="text-xs text-[var(--nx-text-muted)]">Filter notes by folder right on Home.</div>
@@ -374,52 +589,136 @@ export const NormalSectionPanel: React.FC<NormalSectionPanelProps> = ({
               <input
                 type="checkbox"
                 checked={hc.showFolders}
-                onChange={(e) =>
-                  void onUpdateSettings({
-                    homeCustomization: { ...hc, showFolders: e.target.checked },
-                  })
-                }
+                onChange={(e) => updateHC({ showFolders: e.target.checked })}
                 className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
               />
             </label>
 
-            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2">
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2.5">
               <div>
-                <div className="text-sm font-medium text-[var(--nx-text)]">Show daily quote banner</div>
-                <div className="text-xs text-[var(--nx-text-muted)]">Display a calm inspiration quote at the top.</div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Show note previews</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">Display a short snippet under each note title.</div>
               </div>
               <input
                 type="checkbox"
-                checked={settings.quotes?.enabled ?? true}
+                checked={!hc.minimalFocus && currentViewOpts.showPreview}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  void onUpdateSettings({
+                    ...(isCardView
+                      ? { cards: { ...settings.cards, showPreview: checked } }
+                      : { list: { ...settings.list, showPreview: checked } }),
+                    homeCustomization: {
+                      ...hc,
+                      minimalFocus: checked ? false : hc.minimalFocus,
+                    },
+                  });
+                }}
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+              />
+            </label>
+
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Show greeting &amp; date</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">Show a friendly greeting banner above your notes.</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(hc.showGreeting)}
+                onChange={(e) => updateHC({ showGreeting: e.target.checked })}
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+              />
+            </label>
+
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Show daily quote</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">Display a calm inspiration quote on Home.</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(hc.showQuoteOnHome)}
                 onChange={(e) =>
                   void onUpdateSettings({
-                    quotes: { ...settings.quotes, enabled: e.target.checked },
+                    homeCustomization: { ...hc, showQuoteOnHome: e.target.checked },
+                    quotes: { ...settings.quotes, enabled: e.target.checked || settings.quotes.enabled },
                   })
                 }
                 className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
               />
             </label>
-          </div>
 
-          <div className="border-t border-[var(--nx-border)] pt-3">
-            <label className="block max-w-xs">
-              <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                When opening a note
-              </span>
-              <select
-                value={settings.defaultNoteMode}
-                onChange={(e) =>
-                  void onUpdateSettings({
-                    defaultNoteMode: e.target.value as AppSettings['defaultNoteMode'],
-                  })
-                }
-                className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
-              >
-                <option value="read-non-empty">Open in reading mode</option>
-                <option value="always-edit">Open straight in edit mode</option>
-              </select>
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Continue writing card</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">Highlight your most recently edited note at the top.</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(hc.showContinueCard)}
+                onChange={(e) => updateHC({ showContinueCard: e.target.checked })}
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+              />
+            </label>
+
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Daily setup prompt</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">
+                  Show the daily journaling mode banner until you pick one.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(hc.showDailySetupPrompt)}
+                onChange={(e) => updateHC({ showDailySetupPrompt: e.target.checked })}
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+              />
             </label>
           </div>
+        </div>
+
+        <div className={`${CARD_CLASS} grid grid-cols-1 gap-4 sm:grid-cols-2`}>
+          <label className="block">
+            <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+              When opening a note
+            </span>
+            <select
+              value={settings.defaultNoteMode}
+              onChange={(e) =>
+                void onUpdateSettings({
+                  defaultNoteMode: e.target.value as AppSettings['defaultNoteMode'],
+                })
+              }
+              className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
+            >
+              <option value="read-non-empty">Open in reading mode</option>
+              <option value="always-edit">Open straight in edit mode</option>
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+              Daily notes mode
+            </span>
+            <select
+              value={settings.dailyMode ?? 'off'}
+              onChange={(e) =>
+                void onUpdateSettings({
+                  dailyMode:
+                    e.target.value === 'off'
+                      ? null
+                      : (e.target.value as 'box' | 'note'),
+                })
+              }
+              className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
+            >
+              <option value="off">Not set</option>
+              <option value="box">Daily Log Box (one running journal)</option>
+              <option value="note">Daily Note (fresh note each day)</option>
+            </select>
+          </label>
         </div>
       </section>
     );
@@ -690,49 +989,22 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
   onDeleteTheme,
 }) => {
   if (section === 'appearance') {
-    const activeLook = detectActiveLookPresetId(settings, ADVANCED_LOOK_PRESETS);
     return (
-      <section key="adv-appearance" className="nx-tab-enter space-y-5">
+      <section key="adv-appearance" className="nx-tab-enter space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">Look presets</h2>
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">Theme Studio</h2>
           <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-            Curated theme, surface, blur, and subtle effect combinations.
+            Switch themes, customize colors including borders, or import and export theme files.
           </p>
         </div>
-        <div className={CARD_CLASS}>
-          <PresetCardGrid
-            presets={ADVANCED_LOOK_PRESETS}
-            activeId={activeLook}
-            onSelect={(preset) => {
-              const { activeThemeId, ...rest } = preset.patch;
-              if (activeThemeId) {
-                void onSelectTheme(activeThemeId, rest);
-              } else if (Object.keys(rest).length > 0) {
-                void onUpdateSettings(rest);
-              }
-            }}
-          />
-        </div>
-
-        <div className={`${CARD_CLASS} space-y-4`}>
-          <div className="flex items-start gap-2.5">
-            <Palette size={17} className="mt-0.5 shrink-0 text-[var(--nx-accent)]" />
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--nx-text)]">Theme Studio</h3>
-              <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                Switch themes, create custom color palettes, manage named syntax colors, or import and export theme files.
-              </p>
-            </div>
-          </div>
-          <ThemeEditor
-            themes={themes}
-            activeThemeId={settings.activeThemeId}
-            customFonts={customFonts}
-            onSelectTheme={(id) => void onSelectTheme(id)}
-            onSaveTheme={onSaveTheme}
-            onDeleteTheme={onDeleteTheme}
-          />
-        </div>
+        <ThemeEditor
+          themes={themes}
+          activeThemeId={settings.activeThemeId}
+          customFonts={customFonts}
+          onSelectTheme={(id) => void onSelectTheme(id)}
+          onSaveTheme={onSaveTheme}
+          onDeleteTheme={onDeleteTheme}
+        />
       </section>
     );
   }
@@ -741,43 +1013,81 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
     const activeLayout = detectActiveLayoutPresetId(settings);
     const hc = settings.homeCustomization ?? DEFAULT_HOME_CUSTOMIZATION;
     return (
-      <section key="adv-home" className="nx-tab-enter space-y-5">
+      <section key="adv-home" className="nx-tab-enter space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">Home layout presets</h2>
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">Home screen</h2>
           <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-            Pick a built-in layout and swipe actions for your Home screen.
+            Pick a built-in layout and configure folder visibility and swipe gestures.
           </p>
         </div>
-        <div className={CARD_CLASS}>
-          <PresetCardGrid
-            presets={ADVANCED_LAYOUT_PRESETS}
-            activeId={activeLayout}
-            onSelect={(preset) => void onUpdateSettings(preset.patch)}
-          />
-        </div>
-
         <div className={`${CARD_CLASS} space-y-4`}>
-          <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Folder size={16} className="text-[var(--nx-accent)]" />
-              <div>
-                <div className="text-sm font-medium text-[var(--nx-text)]">Show folders on Home</div>
-                <div className="text-xs text-[var(--nx-text-muted)]">Display folder navigation above your notes.</div>
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={hc.showFolders}
-              onChange={(e) =>
-                void onUpdateSettings({
-                  homeCustomization: { ...hc, showFolders: e.target.checked },
-                })
-              }
-              className="h-5 w-5 accent-[var(--nx-accent)]"
+          <div>
+            <p className="mb-2 text-xs font-medium text-[var(--nx-text-muted)]">Layout</p>
+            <PresetCardGrid
+              presets={ADVANCED_LAYOUT_PRESETS}
+              activeId={activeLayout}
+              onSelect={(preset) => void onUpdateSettings(preset.patch)}
             />
-          </label>
+          </div>
 
-          <div className="grid grid-cols-1 gap-3 border-t border-[var(--nx-border)] pt-3 sm:grid-cols-2">
+          <div className="divide-y divide-[var(--nx-border)] border-t border-[var(--nx-border)] pt-2">
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2">
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Show folders bar</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">
+                  Display folder navigation above your notes on Home.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={hc.showFolders}
+                onChange={(e) =>
+                  void onUpdateSettings({
+                    homeCustomization: { ...hc, showFolders: e.target.checked },
+                  })
+                }
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+              />
+            </label>
+
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2">
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Show daily quote banner</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">
+                  Display a calm inspiration quote at the top of Home.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.quotes?.enabled ?? true}
+                onChange={(e) =>
+                  void onUpdateSettings({
+                    quotes: { ...settings.quotes, enabled: e.target.checked },
+                  })
+                }
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 border-t border-[var(--nx-border)] pt-3 sm:grid-cols-3">
+            <label className="block">
+              <span className="text-xs font-medium text-[var(--nx-text-muted)]">
+                When opening a note
+              </span>
+              <select
+                value={settings.defaultNoteMode}
+                onChange={(e) =>
+                  void onUpdateSettings({
+                    defaultNoteMode: e.target.value as AppSettings['defaultNoteMode'],
+                  })
+                }
+                className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
+              >
+                <option value="read-non-empty">Open in reading mode</option>
+                <option value="always-edit">Open straight in edit mode</option>
+              </select>
+            </label>
             <label className="block">
               <span className="text-xs font-medium text-[var(--nx-text-muted)]">Swipe left action</span>
               <select
@@ -821,34 +1131,70 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
   }
 
   if (section === 'editor') {
+    const activeFont = settings.editorFont || 'system-sans';
+    const fontOptions = [
+      ...SYSTEM_FONTS.map((f) => ({ id: f.id, label: f.label, stack: f.stack })),
+      ...customFonts.map((f) => ({
+        id: f.id,
+        label: `${f.name} (Custom)`,
+        stack: `"${f.id}", ui-sans-serif, system-ui, sans-serif`,
+      })),
+    ];
+    const activeStack =
+      fontOptions.find((f) => f.id === activeFont)?.stack ?? SYSTEM_FONTS[0].stack;
+
     return (
       <section key="adv-editor" className="nx-tab-enter space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">Editor presets</h2>
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">Editor &amp; typography</h2>
           <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-            Choose from popular offline bundled fonts and comfortable sizing.
+            Choose an offline writing typeface and adjust the base text size across your notes.
           </p>
         </div>
         <div className={`${CARD_CLASS} space-y-4`}>
-          <label className="block max-w-sm">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--nx-text-muted)]">
-              <Type size={14} /> Writing font
-            </span>
-            <select
-              value={settings.editorFont}
-              onChange={(e) => void onUpdateSettings({ editorFont: e.target.value })}
-              className="mt-1 min-h-[44px] w-full rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-3 text-sm text-[var(--nx-text)]"
+          <div className="rounded-[calc(var(--nx-radius)-2px)] border border-[var(--nx-border)] bg-[var(--nx-bg)] p-3.5">
+            <p className="text-[11px] font-medium text-[var(--nx-text-muted)]">Preview</p>
+            <p
+              className="mt-1 leading-relaxed text-[var(--nx-text)]"
+              style={{ fontFamily: activeStack, fontSize: `${settings.editorFontSize}px` }}
             >
-              {SYSTEM_FONTS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div>
-            <div className="mb-1 flex items-center justify-between text-xs">
-              <span className="font-medium text-[var(--nx-text-muted)]">Font size</span>
+              Quiet focus on clean thoughts—organized locally on your device.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {fontOptions.map((font) => {
+              const active = activeFont === font.id;
+              return (
+                <button
+                  key={font.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    triggerHaptic('tick');
+                    void onUpdateSettings({ editorFont: font.id });
+                  }}
+                  className={`nx-press flex min-h-[54px] items-center justify-between gap-2 rounded-[var(--nx-radius)] border px-3 py-2 text-left cursor-pointer ${
+                    active
+                      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] ring-1 ring-[var(--nx-accent)]'
+                      : 'border-[var(--nx-border)] bg-[var(--nx-bg)] hover:border-[var(--nx-text-muted)]'
+                  }`}
+                >
+                  <span
+                    className="truncate text-sm font-medium text-[var(--nx-text)]"
+                    style={{ fontFamily: font.stack }}
+                  >
+                    {font.label}
+                  </span>
+                  {active && <Check size={14} className="shrink-0 text-[var(--nx-accent)]" />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="border-t border-[var(--nx-border)] pt-3">
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-medium text-[var(--nx-text-muted)]">Base note font size</span>
               <span className="font-semibold text-[var(--nx-text)] tabular-nums">
                 {settings.editorFontSize}px
               </span>
@@ -858,7 +1204,7 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
               min={13}
               max={24}
               step={1}
-              value={settings.editorFontSize}
+              value={Math.min(24, Math.max(13, settings.editorFontSize))}
               onChange={(e) => void onUpdateSettings({ editorFontSize: Number(e.target.value) })}
               className="w-full accent-[var(--nx-accent)]"
             />
@@ -871,48 +1217,95 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
   if (section === 'reading') {
     const activeReading = detectActiveReadingPresetId(settings);
     const lb = settings.lightboxGestures ?? DEFAULT_LIGHTBOX_GESTURES;
+    const scrollCfg = settings.scrollAnimation;
     return (
-      <section key="adv-reading" className="nx-tab-enter space-y-5">
+      <section key="adv-reading" className="nx-tab-enter space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">Reading presets</h2>
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">Reading size &amp; gestures</h2>
           <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-            Curated typography measures and arrow-free full-screen gestures.
+            Curated typography measures, scroll indicator, and arrow-free full-screen gestures.
           </p>
         </div>
-        <div className={CARD_CLASS}>
-          <PresetCardGrid
-            presets={ADVANCED_READING_PRESETS}
-            activeId={activeReading}
-            onSelect={(preset) => void onUpdateSettings(preset.patch)}
-          />
-        </div>
-        <div className={`${CARD_CLASS} space-y-2.5`}>
-          <p className="text-sm font-semibold text-[var(--nx-text)]">Full-screen lightbox gestures</p>
-          {(
-            [
-              { key: 'swipeNavigate', label: 'Swipe left / right to browse boxes & posters' },
-              { key: 'swipeDownClose', label: 'Swipe down to dismiss full-screen view' },
-              { key: 'pinchDoubleTapZoom', label: 'Pinch or double-tap to zoom' },
-              { key: 'edgeTapNavigate', label: 'Tap left / right screen edges to navigate' },
-            ] as const
-          ).map((item) => (
-            <label
-              key={item.key}
-              className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3"
-            >
-              <span className="text-sm text-[var(--nx-text)]">{item.label}</span>
+        <div className={`${CARD_CLASS} space-y-4`}>
+          <div>
+            <p className="mb-2 text-xs font-medium text-[var(--nx-text-muted)]">Reading preset</p>
+            <PresetCardGrid
+              presets={ADVANCED_READING_PRESETS}
+              activeId={activeReading}
+              onSelect={(preset) => void onUpdateSettings(preset.patch)}
+            />
+          </div>
+
+          <div className="divide-y divide-[var(--nx-border)] border-t border-[var(--nx-border)] pt-2">
+            <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2">
+              <div>
+                <div className="text-sm font-medium text-[var(--nx-text)]">Reading progress bar</div>
+                <div className="text-xs text-[var(--nx-text-muted)]">
+                  Subtle hairline indicator while scrolling long notes.
+                </div>
+              </div>
               <input
                 type="checkbox"
-                checked={lb[item.key]}
+                checked={scrollCfg?.progressBar ?? true}
                 onChange={(e) =>
                   void onUpdateSettings({
-                    lightboxGestures: { ...lb, [item.key]: e.target.checked },
+                    scrollAnimation: {
+                      style: scrollCfg?.style ?? 'fade-rise',
+                      intensity: scrollCfg?.intensity ?? 0.65,
+                      repeat: scrollCfg?.repeat ?? false,
+                      smoothScroll: scrollCfg?.smoothScroll ?? true,
+                      progressBar: e.target.checked,
+                    },
                   })
                 }
-                className="h-5 w-5 accent-[var(--nx-accent)]"
+                className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
               />
             </label>
-          ))}
+            {(
+              [
+                {
+                  key: 'swipeNavigate',
+                  label: 'Swipe left / right to browse',
+                  desc: 'Flip between boxes and posters inside full-screen view.',
+                },
+                {
+                  key: 'swipeDownClose',
+                  label: 'Swipe down to dismiss',
+                  desc: 'Pull downward gently to close full-screen view.',
+                },
+                {
+                  key: 'pinchDoubleTapZoom',
+                  label: 'Pinch or double-tap to zoom',
+                  desc: 'Inspect images and posters up close.',
+                },
+                {
+                  key: 'edgeTapNavigate',
+                  label: 'Tap screen edges to navigate',
+                  desc: 'Step forward or back by tapping the left or right edge.',
+                },
+              ] as const
+            ).map((item) => (
+              <label
+                key={item.key}
+                className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-2"
+              >
+                <div>
+                  <div className="text-sm font-medium text-[var(--nx-text)]">{item.label}</div>
+                  <div className="text-xs text-[var(--nx-text-muted)]">{item.desc}</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={lb[item.key]}
+                  onChange={(e) =>
+                    void onUpdateSettings({
+                      lightboxGestures: { ...lb, [item.key]: e.target.checked },
+                    })
+                  }
+                  className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+                />
+              </label>
+            ))}
+          </div>
         </div>
       </section>
     );
@@ -922,51 +1315,72 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
     const activeMotion = detectActiveMotionPresetId(settings);
     const opening = settings.openingAnimation ?? DEFAULT_OPENING_ANIMATION;
     return (
-      <section key="adv-animations" className="nx-tab-enter space-y-5">
+      <section key="adv-animations" className="nx-tab-enter space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">Motion presets</h2>
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">Motion &amp; opening</h2>
           <p className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
             Built-in morphing and spring feel presets. Switch to Power for custom curves and multipliers.
           </p>
         </div>
-        <div className={CARD_CLASS}>
-          <PresetCardGrid
-            presets={ADVANCED_MOTION_PRESETS}
-            activeId={activeMotion}
-            onSelect={(preset) => void onUpdateSettings(preset.patch)}
-          />
-        </div>
-        <div className={`${CARD_CLASS} space-y-3`}>
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--nx-text)]">
-            <Play size={15} className="text-[var(--nx-accent)]" />
-            <span>Opening animation style</span>
+        <div className={`${CARD_CLASS} space-y-4`}>
+          <div>
+            <p className="mb-2 text-xs font-medium text-[var(--nx-text-muted)]">Motion preset</p>
+            <PresetCardGrid
+              presets={ADVANCED_MOTION_PRESETS}
+              activeId={activeMotion}
+              onSelect={(preset) => void onUpdateSettings(preset.patch)}
+            />
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {OPENING_STYLE_OPTIONS.map((opt) => {
-              const active = opening.style === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    triggerHaptic('tick');
-                    void onUpdateSettings({
-                      openingAnimation: { ...opening, style: opt.id },
-                    });
-                  }}
-                  className={`nx-press min-h-[58px] rounded-[var(--nx-radius)] border p-3 text-left cursor-pointer ${
-                    active
-                      ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)]'
-                      : 'border-[var(--nx-border)] bg-[var(--nx-bg)]'
-                  }`}
-                >
-                  <div className="text-sm font-semibold text-[var(--nx-text)]">{opt.label}</div>
-                  <div className="text-xs text-[var(--nx-text-muted)]">{opt.desc}</div>
-                </button>
-              );
-            })}
+
+          <div className="border-t border-[var(--nx-border)] pt-3">
+            <p className="mb-2 text-xs font-medium text-[var(--nx-text-muted)]">
+              Opening animation style
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {OPENING_STYLE_OPTIONS.map((opt) => {
+                const active = opening.style === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      triggerHaptic('tick');
+                      void onUpdateSettings({
+                        openingAnimation: { ...opening, style: opt.id },
+                      });
+                    }}
+                    className={`nx-press flex min-h-[60px] items-start justify-between gap-2 rounded-[var(--nx-radius)] border p-3 text-left cursor-pointer ${
+                      active
+                        ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] ring-1 ring-[var(--nx-accent)]'
+                        : 'border-[var(--nx-border)] bg-[var(--nx-bg)] hover:border-[var(--nx-text-muted)]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[var(--nx-text)]">{opt.label}</div>
+                      <div className="mt-0.5 text-xs text-[var(--nx-text-muted)]">{opt.desc}</div>
+                    </div>
+                    {active && <Check size={14} className="mt-0.5 shrink-0 text-[var(--nx-accent)]" />}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-3">
+            <div>
+              <div className="text-sm font-medium text-[var(--nx-text)]">Tactile haptics</div>
+              <div className="text-xs text-[var(--nx-text-muted)]">
+                Subtle vibration feedback when tapping buttons or toggles.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.hapticsEnabled ?? true}
+              onChange={(e) => void onUpdateSettings({ hapticsEnabled: e.target.checked })}
+              className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+            />
+          </label>
         </div>
       </section>
     );
@@ -974,6 +1388,7 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
 
   if (section === 'toolbar') {
     const pos = settings.homeToolbarPosition ?? 'top';
+    const th = settings.toolbarHome;
     return (
       <section key="adv-toolbar" className="nx-tab-enter space-y-4">
         <div>
@@ -982,28 +1397,48 @@ export const AdvancedSectionPanel: React.FC<AdvancedSectionPanelProps> = ({
             Dock the Home toolbar where your thumb reaches easiest.
           </p>
         </div>
-        <div className={`${CARD_CLASS} grid grid-cols-2 gap-3 sm:grid-cols-4`}>
-          {(['top', 'bottom', 'left', 'right'] as HomeToolbarPosition[]).map((side) => {
-            const active = pos === side;
-            return (
-              <button
-                key={side}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  triggerHaptic('tap');
-                  void onUpdateSettings({ homeToolbarPosition: side });
-                }}
-                className={`nx-press min-h-[52px] rounded-[var(--nx-radius)] border text-sm font-semibold capitalize cursor-pointer ${
-                  active
-                    ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
-                    : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
-                }`}
-              >
-                {side}
-              </button>
-            );
-          })}
+        <div className={`${CARD_CLASS} space-y-4`}>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {(['top', 'bottom', 'left', 'right'] as HomeToolbarPosition[]).map((side) => {
+              const active = pos === side;
+              return (
+                <button
+                  key={side}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    void onUpdateSettings({ homeToolbarPosition: side });
+                  }}
+                  className={`nx-press min-h-[52px] rounded-[var(--nx-radius)] border text-sm font-semibold capitalize cursor-pointer ${
+                    active
+                      ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                      : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                  }`}
+                >
+                  {side}
+                </button>
+              );
+            })}
+          </div>
+          <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-3">
+            <div>
+              <div className="text-sm font-medium text-[var(--nx-text)]">Show toolbar button labels</div>
+              <div className="text-xs text-[var(--nx-text-muted)]">
+                Display short text labels next to Home toolbar icons.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={th.showLabels ?? true}
+              onChange={(e) =>
+                void onUpdateSettings({
+                  toolbarHome: { ...th, showLabels: e.target.checked },
+                })
+              }
+              className="h-5 w-5 shrink-0 accent-[var(--nx-accent)]"
+            />
+          </label>
         </div>
       </section>
     );

@@ -1,13 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignLeft,
   ChevronDown,
   ChevronRight,
+  FilePlus2,
   FileText,
   Folder,
+  LayoutGrid,
+  List,
   Lock,
+  MoreVertical,
   Pin,
   Plus,
   Search,
+  Settings,
+  SlidersHorizontal,
+  StickyNote,
+  SunMedium,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { FolderRecord, NoteDocument } from '../types/document';
@@ -43,6 +53,11 @@ import {
   triggerHaptic,
   useBackHandler,
 } from './utils';
+import {
+  buildNormalHomeLayoutPatch,
+  detectNormalHomeLayoutId,
+  type NormalHomeLayoutId,
+} from './userProfiles';
 import { VirtualList } from './VirtualList';
 
 interface HomeScreenProps {
@@ -65,6 +80,7 @@ interface HomeScreenProps {
   onOpenDaily: () => void;
   onChooseDailyMode: (mode: 'box' | 'note') => void;
   onToggleView: (mode: HomeViewMode) => void;
+  onUpdateSettings?: (patch: Partial<AppSettings>) => Promise<void>;
   onOpenSettings: () => void;
   trashedCount?: number;
   hasPinVault?: boolean;
@@ -96,6 +112,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenDaily,
   onChooseDailyMode,
   onToggleView,
+  onUpdateSettings,
   onOpenSettings,
   trashedCount = 0,
   hasPinVault = false,
@@ -126,13 +143,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [batchTagDraft, setBatchTagDraft] = useState('');
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [indexExpanded, setIndexExpanded] = useState(true);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [simpleFiltersOpen, setSimpleFiltersOpen] = useState(false);
   const viewBtnRef = React.useRef<HTMLButtonElement>(null);
   const filtersBtnRef = React.useRef<HTMLButtonElement>(null);
   const notesScrollRef = React.useRef<HTMLDivElement>(null);
 
   const hc = settings.homeCustomization ?? DEFAULT_HOME_CUSTOMIZATION;
-  const isHorizontal = hc.scrollDirection === 'horizontal';
+  const isSimpleHome = (settings.userProfile ?? 'normal') === 'normal';
+  const isHorizontal = !isSimpleHome && hc.scrollDirection === 'horizontal';
+  const activeSimpleLayout = detectNormalHomeLayoutId(settings);
 
+  const showGreeting = isSimpleHome ? Boolean(hc.showGreeting) : true;
+  const showQuoteBanner = isSimpleHome ? Boolean(hc.showQuoteOnHome) : true;
+  const showContinueBanner = isSimpleHome ? Boolean(hc.showContinueCard) : true;
+  const showDailyBanner = isSimpleHome ? Boolean(hc.showDailySetupPrompt) : true;
+  const showSimpleShortcuts = isSimpleHome && Boolean(hc.showQuickShortcuts);
+
+  const cycleSimpleLayout = () => {
+    triggerHaptic('tap');
+    const order: NormalHomeLayoutId[] = ['clean-list', 'simple-cards', 'minimal-focus'];
+    const nextIdx = (order.indexOf(activeSimpleLayout) + 1) % order.length;
+    const nextLayout = order[nextIdx];
+    const patch = buildNormalHomeLayoutPatch(nextLayout, hc);
+    if (onUpdateSettings) {
+      void onUpdateSettings(patch);
+    } else if (patch.homeView) {
+      onToggleView(patch.homeView);
+    }
+  };
+
+  useBackHandler(moreMenuOpen, () => setMoreMenuOpen(false));
+  useBackHandler(simpleFiltersOpen, () => setSimpleFiltersOpen(false));
   useBackHandler(searchOpen, () => {
     setSearchOpen(false);
     setQuery('');
@@ -1069,13 +1111,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     );
   };
 
-  const shellPadClass = isBottom
-    ? 'pb-28'
-    : dockPos === 'left'
-      ? 'pl-[76px] sm:pl-[96px] pb-16'
-      : dockPos === 'right'
-        ? 'pr-[76px] sm:pr-[96px] pb-16'
-        : 'pb-16';
+  const shellPadClass = isSimpleHome
+    ? 'pb-28 max-w-5xl'
+    : isBottom
+      ? 'pb-28'
+      : dockPos === 'left'
+        ? 'pl-[76px] sm:pl-[96px] pb-16'
+        : dockPos === 'right'
+          ? 'pr-[76px] sm:pr-[96px] pb-16'
+          : 'pb-16';
 
   const hasFilters = activeFolderFilter !== '__all__' || Boolean(activeTagFilter) || Boolean(query.trim());
   const folderModalNote = folderModalNoteId ? notes.find((n) => n.id === folderModalNoteId) : undefined;
@@ -1124,8 +1168,216 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   return (
     <div className="relative min-h-[100dvh]">
       <ScrollProgressBar enabled={Boolean(scrollAnim.progressBar)} />
-      <div className={`nx-view-enter mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6 lg:px-8 ${shellPadClass}`}>
-        {settings.titleBar.visible && (
+      <div className={`nx-view-enter mx-auto w-full ${isSimpleHome ? 'max-w-5xl' : 'max-w-6xl'} px-4 pt-3 sm:px-6 lg:px-8 ${shellPadClass}`}>
+        {isSimpleHome && (
+          <header className="sticky top-0 z-20 -mx-4 px-4 pb-2 pt-1 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+            <div className="nx-surface-card nx-blur-bar mx-auto flex min-h-[52px] items-center gap-1 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)]/95 pl-3 pr-1 shadow-sm">
+              <Search className="h-4 w-4 shrink-0 text-[var(--nx-text-muted)]" aria-hidden="true" />
+              <label className="sr-only" htmlFor="tukro-simple-search">
+                Search notes
+              </label>
+              <input
+                id="tukro-simple-search"
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search notes…"
+                className="min-h-[44px] w-full min-w-0 flex-1 bg-transparent px-2 text-sm text-[var(--nx-text)] placeholder:text-[var(--nx-text-muted)] focus:outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="nx-press flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={cycleSimpleLayout}
+                title={
+                  activeSimpleLayout === 'clean-list'
+                    ? 'Layout: Clean List (tap to switch to Cards)'
+                    : activeSimpleLayout === 'simple-cards'
+                      ? 'Layout: Simple Cards (tap to switch to Minimal Focus)'
+                      : 'Layout: Minimal Focus (tap to switch to Clean List)'
+                }
+                aria-label={
+                  activeSimpleLayout === 'clean-list'
+                    ? 'Switch layout from Clean List to Simple Cards'
+                    : activeSimpleLayout === 'simple-cards'
+                      ? 'Switch layout from Simple Cards to Minimal Focus'
+                      : 'Switch layout from Minimal Focus to Clean List'
+                }
+                className="nx-press flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] cursor-pointer"
+              >
+                {activeSimpleLayout === 'simple-cards' ? (
+                  <LayoutGrid className="h-[18px] w-[18px]" aria-hidden="true" />
+                ) : activeSimpleLayout === 'minimal-focus' ? (
+                  <AlignLeft className="h-[18px] w-[18px]" aria-hidden="true" />
+                ) : (
+                  <List className="h-[18px] w-[18px]" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setMoreMenuOpen((v) => !v);
+                }}
+                aria-expanded={moreMenuOpen}
+                aria-haspopup="menu"
+                aria-label="More options"
+                className="nx-press flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-[var(--nx-text-muted)] hover:bg-[var(--nx-surface-alt)] hover:text-[var(--nx-text)] cursor-pointer"
+              >
+                <MoreVertical className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
+            </div>
+          </header>
+        )}
+
+        {showSimpleShortcuts && (
+          <nav
+            aria-label="Quick shortcuts"
+            className="mt-3 flex flex-wrap items-center gap-2"
+          >
+            {onOpenScratchpad && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  onOpenScratchpad();
+                }}
+                className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer whitespace-nowrap"
+              >
+                <StickyNote className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                <span>Quick note</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                onOpenDaily();
+              }}
+              className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer whitespace-nowrap"
+            >
+              <SunMedium className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+              <span>Daily</span>
+            </button>
+            {onOpenTemplates && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  onOpenTemplates();
+                }}
+                className="nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--nx-accent)] cursor-pointer whitespace-nowrap"
+              >
+                <FilePlus2 className="h-3.5 w-3.5 text-[var(--nx-accent)]" aria-hidden="true" />
+                <span>Templates</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setSimpleFiltersOpen((v) => !v);
+              }}
+              aria-pressed={simpleFiltersOpen}
+              className={`nx-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--nx-radius)] border px-3 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                simpleFiltersOpen || activeFolderFilter !== '__all__' || activeTagFilter
+                  ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                  : 'border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:border-[var(--nx-accent)]'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Filters</span>
+            </button>
+          </nav>
+        )}
+
+        {isSimpleHome && simpleFiltersOpen && (
+          <section
+            aria-label="Filter notes"
+            className="nx-popover-enter mt-3 space-y-2.5 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveFolderFilter('__all__')}
+                aria-pressed={activeFolderFilter === '__all__'}
+                className={`nx-press min-h-[36px] rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                  activeFolderFilter === '__all__'
+                    ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                    : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                }`}
+              >
+                All notes
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveFolderFilter(activeFolderFilter === '__pinned__' ? '__all__' : '__pinned__')
+                }
+                aria-pressed={activeFolderFilter === '__pinned__'}
+                className={`nx-press inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                  activeFolderFilter === '__pinned__'
+                    ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                    : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                }`}
+              >
+                <Pin className="h-3 w-3" aria-hidden="true" />
+                <span>Pinned</span>
+              </button>
+              {folders.map((folder) => {
+                const active = activeFolderFilter === folder.id;
+                return (
+                  <button
+                    key={folder.id}
+                    type="button"
+                    onClick={() => setActiveFolderFilter(active ? '__all__' : folder.id)}
+                    aria-pressed={active}
+                    className={`nx-press inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                      active
+                        ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                        : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text)]'
+                    }`}
+                  >
+                    <Folder className="h-3 w-3" aria-hidden="true" />
+                    <span>{folder.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {allTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--nx-border)] pt-2">
+                {allTags.slice(0, 12).map((tag) => {
+                  const active = activeTagFilter === tag;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setActiveTagFilter(active ? null : tag)}
+                      aria-pressed={active}
+                      className={`nx-press min-h-[34px] rounded-md border px-2.5 text-xs font-medium cursor-pointer ${
+                        active
+                          ? 'border-[var(--nx-accent)] bg-[var(--nx-surface-alt)] text-[var(--nx-accent)]'
+                          : 'border-[var(--nx-border)] bg-[var(--nx-bg)] text-[var(--nx-text-muted)]'
+                      }`}
+                    >
+                      #{tag}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {!isSimpleHome && settings.titleBar.visible && (
           <header
             className={`flex min-h-[52px] items-center border-b border-[var(--nx-border)] pb-4 ${titleAlignClass}`}
           >
@@ -1141,7 +1393,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </header>
         )}
 
-        {!hasFilters && (
+        {!hasFilters && showGreeting && (
           <section aria-label="Home greeting" className="mt-5">
             <h2
               className="font-semibold tracking-tight text-[var(--nx-text)]"
@@ -1163,7 +1415,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </section>
         )}
 
-        {dailyQuote && (
+        {dailyQuote && showQuoteBanner && (
           <figure className="mt-5 border-b border-[var(--nx-border)] pb-4">
             <blockquote
               className="max-w-3xl text-lg leading-relaxed text-[var(--nx-text)] sm:text-xl"
@@ -1179,7 +1431,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </figure>
         )}
 
-        {dockPos === 'top' && (
+        {!isSimpleHome && dockPos === 'top' && (
           <div
             className={`nx-dock-enter nx-morph-toolbar mt-5 rounded-[var(--nx-radius)] ${
               tbSurface === 'minimal' ? 'p-0' : 'border border-[var(--nx-border)] p-2'
@@ -1208,7 +1460,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
 
-        {searchOpen && (
+        {!isSimpleHome && searchOpen && (
           <div className="nx-popover-enter mt-4">
             <label className="relative block">
               <span className="sr-only">Search notes</span>
@@ -1238,7 +1490,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
 
-        {settings.dailyMode === null && (
+        {settings.dailyMode === null && showDailyBanner && (
           <section
             aria-label="Choose daily notes mode"
             className="nx-popover-enter nx-surface-card mt-6 flex flex-col gap-3 rounded-[var(--nx-radius)] p-4 sm:flex-row sm:items-center sm:justify-between"
@@ -1270,9 +1522,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </section>
         )}
 
-        {!hasFilters && notes.length > 0 && (continueNote || favoriteNotes.length > 0) && (
+        {!hasFilters &&
+          notes.length > 0 &&
+          ((showContinueBanner && continueNote) || (!isSimpleHome && favoriteNotes.length > 0)) && (
           <div className="mt-6 space-y-6">
-            {continueNote && (() => {
+            {showContinueBanner && continueNote && (() => {
               const cFolder = continueNote.folderId ? folderMap.get(continueNote.folderId) : undefined;
               const cPreview = extractNotePreview(continueNote, 150);
               return (
@@ -1307,7 +1561,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               );
             })()}
 
-            {favoriteNotes.length > 0 && (
+            {!isSimpleHome && favoriteNotes.length > 0 && (
               <section aria-label="Favorites">
                 <div className="mb-2 flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
                   <span className="inline-flex items-center gap-1.5 font-medium tracking-wide uppercase">
@@ -1511,28 +1765,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </section>
         )}
 
-        <div className="mt-5 mb-3 flex items-center justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
-          <span>
-            {filteredNotes.length} {filteredNotes.length === 1 ? 'note' : 'notes'}
-            {query ? ` matching “${query}”` : ''}
-            {activeTagFilter ? ` · #${activeTagFilter}` : ''}
-          </span>
-          {hasFilters ? (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveFolderFilter('__all__');
-                setActiveTagFilter(null);
-                setQuery('');
-              }}
-              className="underline cursor-pointer"
-            >
-              Clear filters
-            </button>
-          ) : (
-            <span aria-hidden="true">Stored locally</span>
-          )}
-        </div>
+        {(!isSimpleHome || hasFilters) && (
+          <div className="mt-4 mb-3 flex items-center justify-between text-xs text-[var(--nx-text-muted)] tabular-nums">
+            <span>
+              {filteredNotes.length} {filteredNotes.length === 1 ? 'note' : 'notes'}
+              {query ? ` matching “${query}”` : ''}
+              {activeTagFilter ? ` · #${activeTagFilter}` : ''}
+            </span>
+            {hasFilters ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveFolderFilter('__all__');
+                  setActiveTagFilter(null);
+                  setQuery('');
+                }}
+                className="underline cursor-pointer"
+              >
+                Clear filters
+              </button>
+            ) : (
+              <span aria-hidden="true">Stored locally</span>
+            )}
+          </div>
+        )}
 
         {filteredNotes.length === 0 ? (
           <div className="nx-surface-card mt-4 flex flex-col items-center justify-center rounded-[var(--nx-radius)] border-dashed px-6 py-16 text-center">
@@ -1682,8 +1938,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     );
                   })()}
                 </div>
+              ) : isSimpleHome && !hasFilters && regularNotes.some((n) => n.pinned) ? (
+                <div className="mt-4 space-y-6">
+                  <section aria-label="Pinned notes">
+                    <h2 className="mb-2.5 px-0.5 text-xs font-semibold text-[var(--nx-text-muted)]">
+                      Pinned
+                    </h2>
+                    {renderNoteCollection(regularNotes.filter((n) => n.pinned), true)}
+                  </section>
+                  {regularNotes.some((n) => !n.pinned) && (
+                    <section aria-label="Other notes">
+                      <h2 className="mb-2.5 px-0.5 text-xs font-semibold text-[var(--nx-text-muted)]">
+                        Others
+                      </h2>
+                      {renderNoteCollection(regularNotes.filter((n) => !n.pinned), true)}
+                    </section>
+                  )}
+                </div>
               ) : (
-                <section aria-label="Notes">
+                <section aria-label="Notes" className={isSimpleHome ? 'mt-4' : ''}>
                   {dailyGroups.length > 0 && (
                     <div className="mb-3 flex items-center gap-2 border-b border-[var(--nx-border)] pb-2">
                       <h2
@@ -1704,7 +1977,156 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         )}
       </div>
 
-      {isBottom && (
+      {isSimpleHome && (
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('tap');
+            const defaultFolder =
+              activeFolderFilter !== '__all__' &&
+              activeFolderFilter !== '__pinned__' &&
+              activeFolderFilter !== '__unfiled__'
+                ? activeFolderFilter
+                : undefined;
+            onCreateNote(defaultFolder);
+          }}
+          aria-label="New note"
+          className="nx-press fixed right-5 z-30 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] shadow-lg transition-transform hover:scale-[1.03] cursor-pointer sm:right-8"
+          style={{ bottom: 'max(var(--safe-bottom), 20px)' }}
+        >
+          <Plus className="h-6 w-6" aria-hidden="true" />
+        </button>
+      )}
+
+      {isSimpleHome && moreMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 backdrop-blur-[2px] sm:items-start sm:justify-end sm:bg-transparent sm:backdrop-blur-none sm:p-4 sm:pt-16"
+          onClick={() => setMoreMenuOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="More options"
+        >
+          <div
+            className="nx-popover-enter nx-surface-card w-full max-w-md rounded-t-3xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2 shadow-2xl sm:w-64 sm:max-w-xs sm:rounded-[var(--nx-radius)]"
+            style={{ paddingBottom: 'max(var(--safe-bottom), 10px)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto my-2 h-1 w-10 rounded-full bg-[var(--nx-border)] sm:hidden" aria-hidden="true" />
+            <div className="divide-y divide-[var(--nx-border)]">
+              <div className="py-1">
+                {onOpenScratchpad && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      triggerHaptic('tap');
+                      onOpenScratchpad();
+                    }}
+                    className="nx-press flex min-h-[48px] w-full items-center gap-3 rounded-lg px-3.5 text-left text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                  >
+                    <StickyNote className="h-4 w-4 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                    <span>Quick note</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    triggerHaptic('tap');
+                    onOpenDaily();
+                  }}
+                  className="nx-press flex min-h-[48px] w-full items-center gap-3 rounded-lg px-3.5 text-left text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                >
+                  <SunMedium className="h-4 w-4 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                  <span>Daily notes</span>
+                </button>
+                {onOpenTemplates && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      triggerHaptic('tap');
+                      onOpenTemplates();
+                    }}
+                    className="nx-press flex min-h-[48px] w-full items-center gap-3 rounded-lg px-3.5 text-left text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                  >
+                    <FilePlus2 className="h-4 w-4 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                    <span>Templates</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    triggerHaptic('tap');
+                    setSimpleFiltersOpen((v) => !v);
+                  }}
+                  className="nx-press flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg px-3.5 text-left text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                    <span>Filters</span>
+                  </span>
+                  <span className="text-xs text-[var(--nx-text-muted)]">
+                    {simpleFiltersOpen ? 'On' : 'Off'}
+                  </span>
+                </button>
+                {onOpenTrash && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      triggerHaptic('tap');
+                      onOpenTrash();
+                    }}
+                    className="nx-press flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg px-3.5 text-left text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-3">
+                      <Trash2 className="h-4 w-4 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                      <span>Trash</span>
+                    </span>
+                    {trashedCount > 0 && (
+                      <span className="text-xs font-medium text-[var(--nx-text-muted)] tabular-nums">
+                        {trashedCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+                {hasPinVault && isVaultUnlocked && onLockVault && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      triggerHaptic('tap');
+                      onLockVault();
+                    }}
+                    className="nx-press flex min-h-[48px] w-full items-center gap-3 rounded-lg px-3.5 text-left text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                  >
+                    <Lock className="h-4 w-4 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                    <span>Lock vault</span>
+                  </button>
+                )}
+              </div>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    triggerHaptic('tap');
+                    onOpenSettings();
+                  }}
+                  className="nx-press flex min-h-[48px] w-full items-center gap-3 rounded-lg px-3.5 text-left text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-alt)] cursor-pointer"
+                >
+                  <Settings className="h-4 w-4 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                  <span>Settings</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isSimpleHome && isBottom && (
         <nav
           ref={bottomDockRef}
           aria-label="Home screen actions"
@@ -1743,7 +2165,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </nav>
       )}
 
-      {isSide && (
+      {!isSimpleHome && isSide && (
         <nav
           aria-label="Home screen actions"
           className={`nx-dock-enter fixed top-0 bottom-0 z-30 flex w-[68px] flex-col items-center overflow-y-auto border-[var(--nx-border)] px-1.5 sm:w-[84px] sm:px-2 ${tbGapCls} ${

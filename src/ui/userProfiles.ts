@@ -48,13 +48,13 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
   normal: {
     id: 'normal',
     label: 'Normal',
-    tagline: 'Simple & distraction-free',
+    tagline: 'Simple & everyday',
     summary:
-      'Clean essentials, curated themes, fonts, and quick toggles without studio clutter.',
+      'Clean notes home like Google Keep with just 3 simple settings sections: Look, Home, and Data.',
     highlights: [
-      '10 light, pastel, dark & OLED themes',
-      'Fonts, text size, toolbar dock & layout',
-      'Simple Daily Notes & quick toggles',
+      'Clean search bar, notes & floating + button',
+      '3 simple settings: Look, Home & Data',
+      'Optional features tucked into the More menu',
     ],
   },
   advanced: {
@@ -64,7 +64,7 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
     summary:
       'Ready-made visual, layout, reading, and motion combinations plus full Theme Studio customization.',
     highlights: [
-      'Look, layout, reading & motion presets',
+      'Layout, reading & motion presets',
       'Full Theme Studio for custom palettes',
       'Toolbar placement & lightbox gestures',
     ],
@@ -85,11 +85,7 @@ export const USER_PROFILE_META: Record<UserProfileMode, UserProfileMeta> = {
 
 export const NORMAL_ALLOWED_SECTIONS: ProfileSettingsSectionId[] = [
   'appearance',
-  'fonts',
   'home',
-  'reading',
-  'daily',
-  'toolbar',
   'data',
 ];
 
@@ -304,44 +300,125 @@ export const NORMAL_THEME_PRESETS: ThemePresetOption[] = [
   },
 ];
 
-export const NORMAL_DENSITY_PRESETS: PresetOption[] = [
-  {
-    id: 'normal-cards',
-    label: 'Cards',
-    description: 'Comfortable note cards with title, date & preview',
-    patch: {
+export type NormalHomeLayoutId = 'clean-list' | 'simple-cards' | 'minimal-focus';
+
+export function buildNormalHomeLayoutPatch(
+  layoutId: NormalHomeLayoutId,
+  currentHC?: AppSettings['homeCustomization'],
+): Partial<AppSettings> {
+  const baseHC = { ...DEFAULT_HOME_CUSTOMIZATION, ...(currentHC ?? {}) };
+  if (layoutId === 'simple-cards') {
+    return {
       homeView: 'cards',
       cards: {
         size: 'medium',
         cornerRadius: 12,
-        shadow: 'soft',
-        spacing: 16,
+        shadow: 'none',
+        spacing: 12,
         showTitle: true,
-        showDate: true,
+        showDate: false,
         showPreview: true,
         showThumbnail: true,
         useWallpaperBackground: false,
       },
-    },
-  },
-  {
-    id: 'normal-list',
-    label: 'Compact List',
-    description: 'Clean single-column rows to scan more notes at once',
-    patch: {
+      homeCustomization: {
+        ...baseHC,
+        minimalFocus: false,
+        scrollDirection: 'vertical',
+      },
+    };
+  }
+  if (layoutId === 'minimal-focus') {
+    return {
       homeView: 'list',
       list: {
         rowDensity: 'comfortable',
         cornerRadius: 10,
         shadow: 'none',
-        spacing: 8,
+        spacing: 4,
         showTitle: true,
         showDate: true,
-        showPreview: true,
+        showPreview: false,
         showThumbnail: false,
         useWallpaperBackground: false,
       },
+      homeCustomization: {
+        ...baseHC,
+        minimalFocus: true,
+        showGreeting: false,
+        showQuoteOnHome: false,
+        showContinueCard: false,
+        scrollDirection: 'vertical',
+      },
+    };
+  }
+  return {
+    homeView: 'list',
+    list: {
+      rowDensity: 'comfortable',
+      cornerRadius: 10,
+      shadow: 'none',
+      spacing: 8,
+      showTitle: true,
+      showDate: true,
+      showPreview: true,
+      showThumbnail: false,
+      useWallpaperBackground: false,
     },
+    homeCustomization: {
+      ...baseHC,
+      minimalFocus: false,
+      scrollDirection: 'vertical',
+    },
+  };
+}
+
+export function detectNormalHomeLayoutId(settings: AppSettings): NormalHomeLayoutId {
+  if (settings.homeCustomization?.minimalFocus) return 'minimal-focus';
+  if (settings.homeView === 'cards') return 'simple-cards';
+  return 'clean-list';
+}
+
+export const HOME_LAYOUT_PRESETS: {
+  id: NormalHomeLayoutId;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: 'clean-list',
+    label: 'Clean List',
+    description: 'Single-column rows with title, short preview & date',
+  },
+  {
+    id: 'simple-cards',
+    label: 'Simple Cards',
+    description: 'Balanced card grid inspired by Google Keep',
+  },
+  {
+    id: 'minimal-focus',
+    label: 'Minimal Focus',
+    description: 'Quiet title-only list with zero extra clutter',
+  },
+];
+
+export const NORMAL_DENSITY_PRESETS: PresetOption[] = [
+  {
+    id: 'clean-list',
+    label: 'Clean List',
+    description: 'Single-column rows with title, short preview & date',
+    patch: buildNormalHomeLayoutPatch('clean-list'),
+  },
+  {
+    id: 'simple-cards',
+    label: 'Simple Cards',
+    description: 'Balanced card grid inspired by Google Keep',
+    patch: buildNormalHomeLayoutPatch('simple-cards'),
+  },
+  {
+    id: 'minimal-focus',
+    label: 'Minimal Focus',
+    description: 'Quiet title-only list with zero extra clutter',
+    patch: buildNormalHomeLayoutPatch('minimal-focus'),
   },
 ];
 
@@ -801,14 +878,19 @@ export function mapToClosestProfilePreset(
       NORMAL_THEME_PRESETS.find((p) => p.patch.activeThemeId === closestThemeId) ??
       NORMAL_THEME_PRESETS[1];
     const useList = settings.homeView === 'list';
-    const densityPreset = useList ? NORMAL_DENSITY_PRESETS[1] : NORMAL_DENSITY_PRESETS[0];
+    const layoutId: NormalHomeLayoutId = settings.homeCustomization?.minimalFocus
+      ? 'minimal-focus'
+      : useList
+        ? 'clean-list'
+        : 'simple-cards';
+    const layoutPatch = buildNormalHomeLayoutPatch(layoutId);
     const clampedSize = Math.min(22, Math.max(14, Math.round(settings.editorFontSize)));
 
     return {
       ...base,
       ...themePreset.patch,
-      ...densityPreset.patch,
-      homeToolbarPosition: settings.homeToolbarPosition ?? 'top',
+      ...layoutPatch,
+      homeToolbarPosition: 'top',
       editorFontSize: clampedSize,
       editorFont: settings.editorFont || 'system-sans',
       readerTypography: {
@@ -817,6 +899,7 @@ export function mapToClosestProfilePreset(
       },
       homeCustomization: {
         ...DEFAULT_HOME_CUSTOMIZATION,
+        ...(layoutPatch.homeCustomization ?? {}),
         showFolders: Boolean(settings.homeCustomization?.showFolders),
         scrollDirection: 'vertical',
         reverseOrder: false,

@@ -1024,6 +1024,7 @@ export default function App() {
             onOpenDaily={handleOpenDaily}
             onChooseDailyMode={handleChooseDailyMode}
             onToggleView={(homeView) => handleUpdateSettings({ homeView })}
+            onUpdateSettings={handleUpdateSettings}
             onOpenSettings={() => setRoute({ name: 'settings' })}
             trashedCount={trashedNotes.length}
             hasPinVault={hasPinVault}

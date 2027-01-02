@@ -120,6 +120,12 @@ export interface HomeCustomizationConfig {
   scrollDirection: 'vertical' | 'horizontal';
   startAtEnd: boolean;
   longPressMode: HomeLongPressMode;
+  showGreeting?: boolean;
+  showContinueCard?: boolean;
+  showQuoteOnHome?: boolean;
+  showDailySetupPrompt?: boolean;
+  showQuickShortcuts?: boolean;
+  minimalFocus?: boolean;
 }
 
 export type LightboxGestureSensitivity = 'gentle' | 'balanced' | 'firm';

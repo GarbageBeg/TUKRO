@@ -58,15 +58,19 @@ export const NoteCardOrRow: React.FC<NoteItemProps> = ({
     enabled: longPressEnabled && Boolean(onLongPress),
     onLongPress: () => onLongPress?.(note),
   });
+  const isMinimalFocus = Boolean(settings.homeCustomization?.minimalFocus);
   const opts = viewMode === 'cards' ? settings.cards : settings.list;
-  const thumbBlobId = !isLockedMasked && opts.showThumbnail ? extractFirstImageBlobId(note) : undefined;
+  const thumbBlobId =
+    !isLockedMasked && !isMinimalFocus && opts.showThumbnail
+      ? extractFirstImageBlobId(note)
+      : undefined;
   const thumbUrl = useMediaBlobUrl(thumbBlobId);
   const wallpaperUrl = useMediaBlobUrl(
-    !isLockedMasked && opts.useWallpaperBackground ? note.wallpaper : undefined,
+    !isLockedMasked && !isMinimalFocus && opts.useWallpaperBackground ? note.wallpaper : undefined,
   );
   const preview = isLockedMasked
     ? 'Protected note · Tap to unlock with PIN'
-    : opts.showPreview
+    : !isMinimalFocus && opts.showPreview
       ? extractNotePreview(note, viewMode === 'cards' ? 120 : 95)
       : '';
 
@@ -87,10 +91,12 @@ export const NoteCardOrRow: React.FC<NoteItemProps> = ({
   const textColor = hasWallpaper ? '#ffffff' : 'var(--nx-text)';
   const mutedColor = hasWallpaper ? 'rgba(255,255,255,0.82)' : 'var(--nx-text-muted)';
   const noteCombinedTags = collectNoteAllTags(note);
-  const metaParts = [
-    folderName || null,
-    ...noteCombinedTags.slice(0, viewMode === 'cards' ? 3 : 2).map((t) => `#${t}`),
-  ].filter(Boolean);
+  const metaParts = isMinimalFocus
+    ? []
+    : [
+        folderName || null,
+        ...noteCombinedTags.slice(0, viewMode === 'cards' ? 3 : 2).map((t) => `#${t}`),
+      ].filter(Boolean);
 
   return (
     <SwipeableNoteItem

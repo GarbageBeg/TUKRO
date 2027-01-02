@@ -395,6 +395,12 @@ export const DEFAULT_HOME_CUSTOMIZATION: HomeCustomizationConfig = {
   scrollDirection: 'vertical',
   startAtEnd: false,
   longPressMode: 'menu',
+  showGreeting: false,
+  showContinueCard: false,
+  showQuoteOnHome: false,
+  showDailySetupPrompt: false,
+  showQuickShortcuts: false,
+  minimalFocus: false,
 };
 
 export const DEFAULT_LIGHTBOX_GESTURES: LightboxGesturesConfig = {

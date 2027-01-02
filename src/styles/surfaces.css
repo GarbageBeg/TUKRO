@@ -51,26 +51,27 @@
 
 [data-note-surface="solid-paper"] .nx-surface-card {
   background-color: var(--nx-surface);
+  border-color: var(--nx-border);
 }
 [data-note-surface="soft-tinted"] .nx-surface-card {
   background-color: color-mix(in srgb, var(--nx-surface) 74%, var(--nx-surface-alt) 26%);
-  border-color: color-mix(in srgb, var(--nx-border) 80%, transparent);
+  border-color: var(--nx-border);
 }
 [data-note-surface="frosted-glass"] .nx-surface-card {
   background-color: color-mix(in srgb, var(--nx-surface) 76%, transparent);
-  border-color: color-mix(in srgb, #ffffff 30%, var(--nx-border) 70%);
+  border-color: var(--nx-border);
   backdrop-filter: blur(8px) saturate(128%);
   -webkit-backdrop-filter: blur(8px) saturate(128%);
 }
 [data-note-surface="crystal-clear"] .nx-surface-card {
   background-color: color-mix(in srgb, var(--nx-surface) 44%, transparent);
-  border-color: color-mix(in srgb, #ffffff 38%, var(--nx-border) 62%);
+  border-color: var(--nx-border);
   backdrop-filter: blur(4px) brightness(1.02);
   -webkit-backdrop-filter: blur(4px) brightness(1.02);
 }
 [data-note-surface="smoked-glass"] .nx-surface-card {
   background-color: color-mix(in srgb, #141416 66%, var(--nx-surface) 22%);
-  border-color: color-mix(in srgb, #ffffff 18%, transparent);
+  border-color: var(--nx-border);
   color: #f4f4f5;
   backdrop-filter: blur(10px) saturate(115%);
   -webkit-backdrop-filter: blur(10px) saturate(115%);
@@ -81,7 +82,7 @@
     color-mix(in srgb, var(--nx-surface) 96%, #ffffff 4%),
     color-mix(in srgb, var(--nx-surface-alt) 68%, var(--nx-surface) 32%)
   );
-  border-color: color-mix(in srgb, var(--nx-border) 88%, transparent);
+  border-color: var(--nx-border);
 }
 [data-note-surface="hairline-minimal"] .nx-surface-card {
   background-color: transparent;
@@ -90,32 +91,36 @@
 }
 [data-note-surface="outlined-brutal"] .nx-surface-card {
   background-color: var(--nx-surface);
-  border: 2px solid var(--nx-text);
-  box-shadow: 4px 4px 0 var(--nx-text) !important;
+  border: 2px solid var(--nx-border);
+  box-shadow: 4px 4px 0 var(--nx-border) !important;
 }
 [data-note-surface="neumorphic"] .nx-surface-card {
   background-color: var(--nx-bg);
-  border-color: transparent;
+  border: 1px solid color-mix(in srgb, var(--nx-border) 82%, transparent);
   box-shadow:
     6px 6px 14px color-mix(in srgb, #000000 10%, transparent),
     -6px -6px 14px color-mix(in srgb, #ffffff 70%, transparent) !important;
 }
 .dark[data-note-surface="neumorphic"] .nx-surface-card {
+  border: 1px solid color-mix(in srgb, var(--nx-border) 82%, transparent);
   box-shadow:
     6px 6px 16px rgba(0, 0, 0, 0.45),
     -4px -4px 12px rgba(255, 255, 255, 0.04) !important;
 }
 [data-note-surface="paper-grain"] .nx-surface-card {
   background-color: var(--nx-surface);
+  border-color: var(--nx-border);
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
 }
 [data-note-surface="dot-grid"] .nx-surface-card {
   background-color: var(--nx-surface);
+  border-color: var(--nx-border);
   background-image: radial-gradient(color-mix(in srgb, var(--nx-text) 16%, transparent) 1px, transparent 1px);
   background-size: 16px 16px;
 }
 [data-note-surface="lined-ledger"] .nx-surface-card {
   background-color: var(--nx-surface);
+  border-color: var(--nx-border);
   background-image: repeating-linear-gradient(
     to bottom,
     transparent,
@@ -125,6 +130,7 @@
 }
 [data-note-surface="graph-paper"] .nx-surface-card {
   background-color: var(--nx-surface);
+  border-color: var(--nx-border);
   background-image:
     linear-gradient(to right, color-mix(in srgb, var(--nx-border) 46%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in srgb, var(--nx-border) 46%, transparent) 1px, transparent 1px);
@@ -132,15 +138,15 @@
 }
 [data-note-surface="warm-sepia"] .nx-surface-card {
   background-color: color-mix(in srgb, var(--nx-surface) 84%, #d6b68a 16%);
-  border-color: color-mix(in srgb, var(--nx-border) 70%, #b59268 30%);
+  border-color: var(--nx-border);
 }
 [data-note-surface="high-contrast"] .nx-surface-card {
   background-color: var(--nx-surface);
-  border: 2px solid var(--nx-text);
+  border: 2px solid var(--nx-border);
 }
 [data-note-surface="elevated-floating"] .nx-surface-card {
   background-color: var(--nx-surface);
-  border-color: transparent;
+  border: 1px solid color-mix(in srgb, var(--nx-border) 85%, transparent);
   box-shadow:
     0 12px 32px color-mix(in srgb, #000000 10%, transparent),
     0 2px 6px color-mix(in srgb, #000000 6%, transparent) !important;

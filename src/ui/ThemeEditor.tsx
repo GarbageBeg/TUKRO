@@ -132,15 +132,20 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1" aria-hidden="true">
-                  {[t.colors.background, t.colors.surface, t.colors.text, t.colors.accent].map(
-                    (c, i) => (
-                      <span
-                        key={i}
-                        className="h-5 w-5 rounded-full border border-black/15"
-                        style={{ backgroundColor: c }}
-                      />
-                    ),
-                  )}
+                  {[
+                    { c: t.colors.background, title: 'Background' },
+                    { c: t.colors.surface, title: 'Surface' },
+                    { c: t.colors.border, title: 'Border' },
+                    { c: t.colors.text, title: 'Text' },
+                    { c: t.colors.accent, title: 'Accent' },
+                  ].map(({ c, title }, i) => (
+                    <span
+                      key={i}
+                      title={title}
+                      className="h-4 w-4 rounded-full border border-black/15"
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
                 </div>
               </button>
 
@@ -226,11 +231,26 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {COLOR_FIELDS.map(({ key, label }) => (
-              <label key={key} className="block">
-                <span className="text-xs font-medium text-[var(--nx-text-muted)]">{label}</span>
-                <div className="mt-1 flex items-center gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] p-1.5">
+              <div key={key} className="space-y-1">
+                <label className="block text-xs font-medium text-[var(--nx-text-muted)]">
+                  {label}
+                </label>
+                <div className="flex min-h-[44px] items-center gap-2 rounded-[var(--nx-radius)] border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 py-1.5">
                   <input
                     type="color"
+                    aria-label={`${label} color picker`}
+                    value={/^#[0-9a-fA-F]{6}$/.test(editing.colors[key]) ? editing.colors[key] : '#000000'}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        colors: { ...editing.colors, [key]: e.target.value },
+                      })
+                    }
+                    className="h-7 w-7 shrink-0 cursor-pointer rounded border border-black/10 bg-transparent p-0"
+                  />
+                  <input
+                    type="text"
+                    aria-label={`${label} hex value`}
                     value={editing.colors[key]}
                     onChange={(e) =>
                       setEditing({
@@ -238,15 +258,15 @@ export const ThemeEditor: React.FC<ThemeEditorProps> = ({
                         colors: { ...editing.colors, [key]: e.target.value },
                       })
                     }
-                    className="h-7 w-7 cursor-pointer rounded border-0 bg-transparent"
+                    className="w-full min-w-0 bg-transparent font-mono text-xs text-[var(--nx-text)] tabular-nums outline-none"
                   />
-                  <span className="text-xs font-mono text-[var(--nx-text-muted)] truncate">
-                    {editing.colors[key]}
-                  </span>
                 </div>
-              </label>
+              </div>
             ))}
           </div>
+          <p className="text-[11px] text-[var(--nx-text-muted)]">
+            Border color applies across all surface styles, including glass, brutalist, high-contrast, neumorphic, and floating cards.
+          </p>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block">
