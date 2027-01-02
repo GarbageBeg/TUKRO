@@ -678,7 +678,9 @@ export const ADVANCED_LAYOUT_PRESETS: PresetOption[] = [
       homeView: 'cards',
       homeCustomization: {
         ...DEFAULT_HOME_CUSTOMIZATION,
-        showFolders: false,
+        showFolders: true,
+        folderLayout: 'bar',
+        showEmptyFolders: true,
         scrollDirection: 'vertical',
         startAtEnd: false,
         reverseOrder: false,
@@ -693,7 +695,9 @@ export const ADVANCED_LAYOUT_PRESETS: PresetOption[] = [
       homeView: 'list',
       homeCustomization: {
         ...DEFAULT_HOME_CUSTOMIZATION,
-        showFolders: false,
+        showFolders: true,
+        folderLayout: 'bar',
+        showEmptyFolders: true,
         scrollDirection: 'vertical',
         startAtEnd: false,
         reverseOrder: false,
@@ -708,7 +712,9 @@ export const ADVANCED_LAYOUT_PRESETS: PresetOption[] = [
       homeView: 'gallery',
       homeCustomization: {
         ...DEFAULT_HOME_CUSTOMIZATION,
-        showFolders: false,
+        showFolders: true,
+        folderLayout: 'bar',
+        showEmptyFolders: true,
         scrollDirection: 'vertical',
         startAtEnd: false,
       },
@@ -894,7 +900,11 @@ export function mapToClosestProfilePreset(
       homeCustomization: {
         ...DEFAULT_HOME_CUSTOMIZATION,
         ...(layoutPatch.homeCustomization ?? {}),
-        showFolders: Boolean(settings.homeCustomization?.showFolders),
+        showFolders:
+          settings.homeCustomization?.showFolders ?? DEFAULT_HOME_CUSTOMIZATION.showFolders,
+        showEmptyFolders:
+          settings.homeCustomization?.showEmptyFolders ??
+          DEFAULT_HOME_CUSTOMIZATION.showEmptyFolders,
         scrollDirection: 'vertical',
         reverseOrder: false,
         startAtEnd: false,

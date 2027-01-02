@@ -311,14 +311,26 @@ export async function ensureDbReady(): Promise<AppSettings> {
             },
           }
         : DEFAULT_READING_GESTURES,
-      homeCustomization: {
-        ...DEFAULT_HOME_CUSTOMIZATION,
-        ...(existingSettings.homeCustomization ?? {}),
-        newNoteButton: {
-          ...DEFAULT_NEW_NOTE_BUTTON_CONFIG,
-          ...(existingSettings.homeCustomization?.newNoteButton ?? {}),
-        },
-      },
+      homeCustomization: (() => {
+        const merged = {
+          ...DEFAULT_HOME_CUSTOMIZATION,
+          ...(existingSettings.homeCustomization ?? {}),
+          newNoteButton: {
+            ...DEFAULT_NEW_NOTE_BUTTON_CONFIG,
+            ...(existingSettings.homeCustomization?.newNoteButton ?? {}),
+          },
+        };
+        if (!existingSettings.folderBarDefaultMigrated) {
+          return {
+            ...merged,
+            showFolders: true,
+            folderLayout: merged.folderLayout ?? 'bar',
+            showEmptyFolders: true,
+          };
+        }
+        return merged;
+      })(),
+      folderBarDefaultMigrated: true,
       newNoteMorph: existingSettings.newNoteMorph ?? DEFAULT_SETTINGS.newNoteMorph,
       newNoteTakeover: existingSettings.newNoteTakeover ?? DEFAULT_SETTINGS.newNoteTakeover,
       performanceMode: existingSettings.performanceMode ?? DEFAULT_SETTINGS.performanceMode,

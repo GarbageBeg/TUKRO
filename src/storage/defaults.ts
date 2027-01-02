@@ -414,10 +414,10 @@ export const DEFAULT_NEW_NOTE_BUTTON_CONFIG: NewNoteButtonConfig = {
 };
 
 export const DEFAULT_HOME_CUSTOMIZATION: HomeCustomizationConfig = {
-  showFolders: false,
+  showFolders: true,
   folderLayout: 'bar',
   showFolderCounts: true,
-  showEmptyFolders: false,
+  showEmptyFolders: true,
   sortBy: 'updated',
   reverseOrder: false,
   pinnedFirst: true,
@@ -864,6 +864,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   scrollAnimation: DEFAULT_SCROLL_ANIMATION,
   readingGestures: DEFAULT_READING_GESTURES,
   homeCustomization: DEFAULT_HOME_CUSTOMIZATION,
+  folderBarDefaultMigrated: true,
   lightboxGestures: DEFAULT_LIGHTBOX_GESTURES,
   editorFont: 'system-sans',
   editorFontSize: 16,

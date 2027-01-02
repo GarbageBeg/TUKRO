@@ -168,7 +168,6 @@ export function getFloatingButtonPositionStyle(
 
 interface NewNoteActionButtonProps {
   config?: NewNoteButtonConfig;
-  morphStyle: NewNoteMorphStyle;
   isMenuOpen: boolean;
   label?: string;
   ariaLabel?: string;
@@ -180,9 +179,12 @@ interface NewNoteActionButtonProps {
   onTriggerAction: (action: NewNoteGestureActionId, originRect?: DOMRect) => void;
 }
 
+const SWIPE_TRIGGER_PX = 18;
+const HOLD_JITTER_PX = 10;
+const HOLD_DELAY_MS = 420;
+
 export const NewNoteActionButton: React.FC<NewNoteActionButtonProps> = ({
   config,
-  morphStyle,
   isMenuOpen,
   ariaLabel = 'New note or folder',
   variant,
@@ -197,6 +199,9 @@ export const NewNoteActionButton: React.FC<NewNoteActionButtonProps> = ({
     [config],
   );
   const btnRef = useRef<HTMLButtonElement>(null);
+  const actionCallbackRef = useRef(onTriggerAction);
+  actionCallbackRef.current = onTriggerAction;
+
   const stateRef = useRef<{
     pointerId: number;
     startX: number;
@@ -204,8 +209,10 @@ export const NewNoteActionButton: React.FC<NewNoteActionButtonProps> = ({
     longPressTimer: number | null;
     longPressFired: boolean;
     moved: boolean;
+    cleanupWindow: (() => void) | null;
   } | null>(null);
-  const suppressNextClickRef = useRef(false);
+  const lastHudDirRef = useRef<SwipeDirection | null>(null);
+  const lastPointerHandledAtRef = useRef(0);
 
   const [dragState, setDragState] = useState<{
     dir: SwipeDirection | null;
@@ -229,184 +236,212 @@ export const NewNoteActionButton: React.FC<NewNoteActionButtonProps> = ({
     [cfg.swipeDownAction, cfg.swipeLeftAction, cfg.swipeRightAction, cfg.swipeUpAction],
   );
 
-  const clearLongPressTimer = () => {
-    if (stateRef.current?.longPressTimer != null) {
-      window.clearTimeout(stateRef.current.longPressTimer);
-      stateRef.current.longPressTimer = null;
-    }
-  };
+  const actionForDirRef = useRef(actionForDir);
+  actionForDirRef.current = actionForDir;
 
-  useEffect(() => () => clearLongPressTimer(), []);
+  const clearActiveGesture = useCallback(() => {
+    const st = stateRef.current;
+    if (!st) return;
+    if (st.longPressTimer != null) {
+      window.clearTimeout(st.longPressTimer);
+      st.longPressTimer = null;
+    }
+    if (st.cleanupWindow) {
+      st.cleanupWindow();
+      st.cleanupWindow = null;
+    }
+    stateRef.current = null;
+    lastHudDirRef.current = null;
+  }, []);
+
+  useEffect(() => () => clearActiveGesture(), [clearActiveGesture]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    clearActiveGesture();
+
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // ignore if capture fails
+      // Fallback window listeners handle tracking cleanly
     }
 
+    const pointerId = e.pointerId;
     const startX = e.clientX;
     const startY = e.clientY;
-    const timer = window.setTimeout(() => {
-      if (!stateRef.current || stateRef.current.moved) return;
-      stateRef.current.longPressFired = true;
-      suppressNextClickRef.current = true;
+
+    const longPressTimer = window.setTimeout(() => {
+      const st = stateRef.current;
+      if (!st || st.pointerId !== pointerId || st.moved) return;
+      st.longPressFired = true;
+      lastPointerHandledAtRef.current = Date.now();
       if (cfg.longPressAction !== 'none') {
         triggerHaptic('snap');
         const rect = btnRef.current?.getBoundingClientRect();
-        onTriggerAction(cfg.longPressAction, rect);
+        actionCallbackRef.current(cfg.longPressAction, rect);
       }
-    }, 420);
+    }, HOLD_DELAY_MS);
+
+    const onWinMove = (ev: PointerEvent) => {
+      const st = stateRef.current;
+      if (!st || ev.pointerId !== st.pointerId) return;
+
+      const dx = ev.clientX - st.startX;
+      const dy = ev.clientY - st.startY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > HOLD_JITTER_PX && !st.moved) {
+        st.moved = true;
+        if (st.longPressTimer != null) {
+          window.clearTimeout(st.longPressTimer);
+          st.longPressTimer = null;
+        }
+      }
+
+      if (st.longPressFired) return;
+
+      if (dist >= SWIPE_TRIGGER_PX) {
+        const dir: SwipeDirection =
+          Math.abs(dx) > Math.abs(dy)
+            ? dx < 0
+              ? 'left'
+              : 'right'
+            : dy < 0
+              ? 'up'
+              : 'down';
+        const clampShift = (v: number) => Math.max(-10, Math.min(10, v * 0.18));
+        if (lastHudDirRef.current !== dir) {
+          lastHudDirRef.current = dir;
+          if (actionForDirRef.current(dir) !== 'none') {
+            triggerHaptic('tick');
+          }
+        }
+        setDragState({ dir, dx: clampShift(dx), dy: clampShift(dy) });
+      } else if (lastHudDirRef.current !== null) {
+        lastHudDirRef.current = null;
+        setDragState({ dir: null, dx: 0, dy: 0 });
+      }
+    };
+
+    const finishFromWindow = (ev: PointerEvent, cancelled: boolean) => {
+      const st = stateRef.current;
+      if (!st || ev.pointerId !== st.pointerId) return;
+
+      const dx = ev.clientX - st.startX;
+      const dy = ev.clientY - st.startY;
+      const dist = Math.hypot(dx, dy);
+      const wasLongPress = st.longPressFired;
+
+      clearActiveGesture();
+      setDragState({ dir: null, dx: 0, dy: 0 });
+      lastPointerHandledAtRef.current = Date.now();
+
+      try {
+        if (btnRef.current?.hasPointerCapture(ev.pointerId)) {
+          btnRef.current.releasePointerCapture(ev.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+
+      if (cancelled || wasLongPress) return;
+
+      const rect = btnRef.current?.getBoundingClientRect();
+      if (dist >= SWIPE_TRIGGER_PX) {
+        const dir: SwipeDirection =
+          Math.abs(dx) > Math.abs(dy)
+            ? dx < 0
+              ? 'left'
+              : 'right'
+            : dy < 0
+              ? 'up'
+              : 'down';
+        const action = actionForDirRef.current(dir);
+        if (action !== 'none') {
+          triggerHaptic('tap');
+          actionCallbackRef.current(action, rect);
+        }
+        return;
+      }
+
+      triggerHaptic('tap');
+      actionCallbackRef.current('menu', rect);
+    };
+
+    const onWinUp = (ev: PointerEvent) => finishFromWindow(ev, false);
+    const onWinCancel = (ev: PointerEvent) => finishFromWindow(ev, true);
+
+    window.addEventListener('pointermove', onWinMove);
+    window.addEventListener('pointerup', onWinUp);
+    window.addEventListener('pointercancel', onWinCancel);
 
     stateRef.current = {
-      pointerId: e.pointerId,
+      pointerId,
       startX,
       startY,
-      longPressTimer: timer,
+      longPressTimer,
       longPressFired: false,
       moved: false,
+      cleanupWindow: () => {
+        window.removeEventListener('pointermove', onWinMove);
+        window.removeEventListener('pointerup', onWinUp);
+        window.removeEventListener('pointercancel', onWinCancel);
+      },
     };
+    lastHudDirRef.current = null;
     setDragState({ dir: null, dx: 0, dy: 0 });
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const st = stateRef.current;
-    if (!st || st.pointerId !== e.pointerId) return;
-
-    const dx = e.clientX - st.startX;
-    const dy = e.clientY - st.startY;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist > 10 && !st.moved) {
-      st.moved = true;
-      clearLongPressTimer();
-    }
-
-    if (st.longPressFired) return;
-
-    if (dist >= 18) {
-      const dir: SwipeDirection =
-        Math.abs(dx) > Math.abs(dy)
-          ? dx < 0
-            ? 'left'
-            : 'right'
-          : dy < 0
-            ? 'up'
-            : 'down';
-      const clampShift = (v: number) => Math.max(-10, Math.min(10, v * 0.18));
-      setDragState((prev) => {
-        if (prev.dir !== dir && actionForDir(dir) !== 'none') {
-          triggerHaptic('tick');
-        }
-        return { dir, dx: clampShift(dx), dy: clampShift(dy) };
-      });
-    } else if (dragState.dir !== null) {
-      setDragState({ dir: null, dx: 0, dy: 0 });
-    }
-  };
-
-  const finishGesture = (e: React.PointerEvent<HTMLButtonElement>, cancelled = false) => {
-    const st = stateRef.current;
-    if (!st || st.pointerId !== e.pointerId) return;
-    clearLongPressTimer();
-
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-
-    const dx = e.clientX - st.startX;
-    const dy = e.clientY - st.startY;
-    const dist = Math.hypot(dx, dy);
-    const wasLongPress = st.longPressFired;
-
-    stateRef.current = null;
-    setDragState({ dir: null, dx: 0, dy: 0 });
-
-    if (cancelled || wasLongPress) return;
-
-    if (dist >= 26) {
-      suppressNextClickRef.current = true;
-      const dir: SwipeDirection =
-        Math.abs(dx) > Math.abs(dy)
-          ? dx < 0
-            ? 'left'
-            : 'right'
-          : dy < 0
-            ? 'up'
-            : 'down';
-      const action = actionForDir(dir);
-      if (action !== 'none') {
-        triggerHaptic('tap');
-        onTriggerAction(action, btnRef.current?.getBoundingClientRect());
-      }
-    }
   };
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (suppressNextClickRef.current) {
-      suppressNextClickRef.current = false;
-      e.preventDefault();
+    if (e.detail === 0 && Date.now() - lastPointerHandledAtRef.current > 600) {
+      triggerHaptic('tap');
+      onTriggerAction('menu', e.currentTarget.getBoundingClientRect());
       return;
     }
-    triggerHaptic('tap');
-    onTriggerAction('menu', e.currentTarget.getBoundingClientRect());
+    e.preventDefault();
   };
 
   const activeSwipeAction = dragState.dir ? actionForDir(dragState.dir) : null;
   const showSwipeHud = Boolean(dragState.dir && activeSwipeAction && activeSwipeAction !== 'none');
+  const isDragging = dragState.dx !== 0 || dragState.dy !== 0;
 
   const buttonCore = (
     <button
       ref={btnRef}
       type="button"
+      draggable={false}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={(e) => finishGesture(e, false)}
-      onPointerCancel={(e) => finishGesture(e, true)}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
       onClick={handleClick}
       aria-label={ariaLabel}
       aria-expanded={isMenuOpen}
-      data-morph-style={morphStyle}
-      data-open={isMenuOpen ? 'true' : 'false'}
       style={{
         ...buttonStyle,
-        transform:
-          dragState.dx !== 0 || dragState.dy !== 0
-            ? `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(1.04)`
-            : undefined,
+        touchAction: 'none',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
+        transition: isDragging ? 'none' : 'transform 140ms ease-out',
+        transform: isDragging
+          ? `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(1.04)`
+          : undefined,
       }}
       className={
         variant === 'floating'
-          ? `nx-new-note-btn nx-press relative flex h-14 w-14 touch-none select-none items-center justify-center rounded-2xl bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] shadow-lg cursor-pointer ${
-              isMenuOpen ? 'ring-2 ring-[var(--nx-accent)]/35' : 'hover:scale-[1.03]'
+          ? `relative flex h-14 w-14 touch-none select-none items-center justify-center rounded-2xl bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)] shadow-lg cursor-pointer ${
+              isMenuOpen ? 'ring-2 ring-[var(--nx-accent)]/35' : ''
             }`
-          : `nx-new-note-btn touch-none select-none ${buttonClassName ?? ''}`
+          : `touch-none select-none ${buttonClassName ?? ''}`
       }
     >
       {variant === 'floating' ? (
-        <span
-          className="inline-flex items-center justify-center transition-transform duration-200"
-          style={{
-            transform:
-              isMenuOpen && morphStyle !== 'off' ? 'rotate(45deg) scale(1.08)' : 'rotate(0deg)',
-          }}
-        >
+        <span className="inline-flex items-center justify-center">
           <Plus className="h-6 w-6" aria-hidden="true" />
         </span>
       ) : (
         <>
-          <span
-            className="inline-flex items-center justify-center transition-transform duration-200"
-            style={{
-              transform:
-                isMenuOpen && morphStyle !== 'off' ? 'rotate(45deg) scale(1.08)' : 'rotate(0deg)',
-            }}
-          >
+          <span className="inline-flex items-center justify-center">
             {iconSlot ?? <Plus className="h-4 w-4" aria-hidden="true" />}
           </span>
           {textSlot}
@@ -580,13 +615,13 @@ export const NewNoteSelectionOverlay: React.FC<NewNoteSelectionOverlayProps> = (
                 <FolderPlus className="h-5 w-5" aria-hidden="true" />
               </span>
               <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--nx-text-muted)]">
-                Organize
+                Collection
               </span>
             </div>
             <div className="mt-3">
               <div className="text-base font-bold leading-snug">New Folder</div>
               <div className="mt-0.5 text-xs text-[var(--nx-text-muted)]">
-                Group related notes into a collection
+                Create an empty folder in your Home bar
               </div>
             </div>
           </button>
@@ -736,14 +771,14 @@ interface QuickCreateFolderModalProps {
   open: boolean;
   onClose: () => void;
   onCreateFolder: (name: string) => Promise<FolderRecord | null>;
-  onCreatedSelect?: (folder: FolderRecord, openNewNote: boolean) => void;
+  onCreated?: (folder: FolderRecord) => void;
 }
 
 export const QuickCreateFolderModal: React.FC<QuickCreateFolderModalProps> = ({
   open,
   onClose,
   onCreateFolder,
-  onCreatedSelect,
+  onCreated,
 }) => {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -759,7 +794,7 @@ export const QuickCreateFolderModal: React.FC<QuickCreateFolderModalProps> = ({
 
   if (!open) return null;
 
-  const submit = async (openNewNote: boolean) => {
+  const submit = async () => {
     const clean = name.trim();
     if (!clean || busy) return;
     setBusy(true);
@@ -768,7 +803,7 @@ export const QuickCreateFolderModal: React.FC<QuickCreateFolderModalProps> = ({
       if (created) {
         triggerHaptic('snap');
         onClose();
-        onCreatedSelect?.(created, openNewNote);
+        onCreated?.(created);
       }
     } finally {
       setBusy(false);
@@ -812,7 +847,7 @@ export const QuickCreateFolderModal: React.FC<QuickCreateFolderModalProps> = ({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void submit(false);
+            void submit();
           }}
           className="mt-4 space-y-4"
         >
@@ -830,21 +865,20 @@ export const QuickCreateFolderModal: React.FC<QuickCreateFolderModalProps> = ({
             />
           </label>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <div className="flex items-center justify-end gap-2">
             <button
               type="button"
-              disabled={!name.trim() || busy}
-              onClick={() => void submit(true)}
-              className="nx-press min-h-[44px] rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] px-4 text-xs font-semibold text-[var(--nx-text)] disabled:opacity-45 cursor-pointer"
+              onClick={onClose}
+              className="nx-press min-h-[44px] rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] px-4 text-xs font-semibold text-[var(--nx-text)] cursor-pointer"
             >
-              Create &amp; write note
+              Cancel
             </button>
             <button
               type="submit"
               disabled={!name.trim() || busy}
               className="nx-press min-h-[44px] rounded-full bg-[var(--nx-accent)] px-5 text-xs font-semibold text-[var(--nx-accent-contrast)] disabled:opacity-45 cursor-pointer"
             >
-              Create folder
+              {busy ? 'Creating…' : 'Create folder'}
             </button>
           </div>
         </form>

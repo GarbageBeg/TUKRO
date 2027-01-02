@@ -569,6 +569,7 @@ export interface AppSettings {
   recoveryHash?: string;
   autoLockMinutes?: number;
   showcaseNoteSeeded?: boolean;
+  folderBarDefaultMigrated?: boolean;
   appOpenCount: number;
   lastOpenedAt: number;
 }

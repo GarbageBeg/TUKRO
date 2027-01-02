@@ -336,17 +336,7 @@ const CurveMiniPreview: React.FC<CurveMiniPreviewProps> = ({
         >
           <div className="flex items-center justify-between">
             <div className="h-2.5 w-11 rounded-full bg-[var(--nx-text)]" />
-            <div
-              style={{
-                ...transitionStyle,
-                transform: active
-                  ? newNoteMorph === 'off'
-                    ? 'scale(1)'
-                    : 'scale(1) rotate(45deg)'
-                  : 'scale(0.8)',
-              }}
-              className="h-3.5 w-3.5 rounded-full bg-[var(--nx-accent)]"
-            />
+            <div className="h-3.5 w-3.5 rounded-full bg-[var(--nx-accent)]" />
           </div>
           <div className="h-px w-full bg-[var(--nx-border)]" />
           <div className="grid grid-cols-2 gap-1.5 pt-0.5">
@@ -1236,10 +1226,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="text-xs font-semibold text-[var(--nx-text)]">
-                    Button morphing &amp; takeover transitions
+                    Create window morph &amp; New Note takeover
                   </span>
                   <p className="mt-0.5 text-[11px] text-[var(--nx-text-muted)]">
-                    Customize the + button morph, full-screen expansion, and editor entrance.
+                    Customize the Note / Folder picker morph, New Note full-screen expansion, and editor entrance.
                   </p>
                 </div>
                 <button
@@ -1257,7 +1247,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <div>
                 <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                  Button &amp; selection sheet morph
+                  Note &amp; Folder window morph
                 </span>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {NEW_NOTE_MORPH_STYLES.map((opt) => {
@@ -1286,7 +1276,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <div className="border-t border-[var(--nx-border)] pt-3">
                 <span className="text-xs font-medium text-[var(--nx-text-muted)]">
-                  Full-screen takeover animation
+                  New Note full-screen takeover
                 </span>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {NEW_NOTE_TAKEOVER_STYLES.map((opt) => {

@@ -168,6 +168,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const viewBtnRef = React.useRef<HTMLButtonElement>(null);
   const filtersBtnRef = React.useRef<HTMLButtonElement>(null);
   const notesScrollRef = React.useRef<HTMLDivElement>(null);
+  const simpleSearchInputRef = React.useRef<HTMLInputElement>(null);
 
   const hc = settings.homeCustomization ?? DEFAULT_HOME_CUSTOMIZATION;
   const isSimpleHome = !Boolean(hc.useClassicToolbar);
@@ -194,21 +195,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const launchTakeover = (kind: 'note' | 'folder', rect?: DOMRect) => {
     setNewNoteMenuOpen(false);
+    if (kind === 'folder') {
+      setQuickFolderModalOpen(true);
+      return;
+    }
     const origin: TakeoverOrigin | undefined = rect
       ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
       : undefined;
     if (newNoteTakeover === 'none') {
-      if (kind === 'note') onCreateNote(defaultNewNoteFolder);
-      else setQuickFolderModalOpen(true);
+      onCreateNote(defaultNewNoteFolder);
       return;
     }
-    setTakeoverState({ kind, origin });
+    setTakeoverState({ kind: 'note', origin });
   };
 
   const handleTriggerNewNoteAction = (
     action: NewNoteGestureActionId,
     originRect?: DOMRect,
   ) => {
+    if (action !== 'menu') {
+      setNewNoteMenuOpen(false);
+    }
     switch (action) {
       case 'none':
         return;
@@ -219,7 +226,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         launchTakeover('note', originRect);
         return;
       case 'folder':
-        launchTakeover('folder', originRect);
+        setQuickFolderModalOpen(true);
         return;
       case 'daily':
         onOpenDaily();
@@ -233,7 +240,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         else launchTakeover('note', originRect);
         return;
       case 'search':
-        setSearchOpen(true);
+        if (isSimpleHome) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.setTimeout(() => {
+            simpleSearchInputRef.current?.focus();
+          }, 60);
+        } else {
+          setSearchOpen(true);
+        }
         return;
       case 'filters':
         if (isSimpleHome) setSimpleFiltersOpen((v) => !v);
@@ -695,7 +709,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             key={id}
             variant="toolbar"
             config={hc.newNoteButton}
-            morphStyle={newNoteMorph}
             isMenuOpen={newNoteMenuOpen}
             ariaLabel={defaultLabel}
             buttonStyle={customStyle}
@@ -1272,6 +1285,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 Search notes
               </label>
               <input
+                ref={simpleSearchInputRef}
                 id="tukro-simple-search"
                 type="search"
                 value={query}
@@ -1704,7 +1718,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
 
-        {hc.showFolders && visibleHomeFolders.length > 0 && hc.folderLayout === 'bar' && (
+        {hc.showFolders && hc.folderLayout === 'bar' && (
           <nav
             aria-label="Folders"
             className="mt-5 flex items-center gap-1.5 overflow-x-auto pb-1"
@@ -1747,6 +1761,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setQuickFolderModalOpen(true);
+              }}
+              className="nx-press inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-[var(--nx-radius)] border border-dashed border-[var(--nx-border)] bg-transparent px-3 text-xs font-medium text-[var(--nx-text-muted)] hover:border-[var(--nx-accent)] hover:text-[var(--nx-accent)] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Folder</span>
+            </button>
           </nav>
         )}
 
@@ -2092,7 +2117,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <NewNoteActionButton
           variant="floating"
           config={hc.newNoteButton}
-          morphStyle={newNoteMorph}
           isMenuOpen={newNoteMenuOpen}
           ariaLabel={uiText.newNoteLabel || 'New note or folder'}
           onTriggerAction={handleTriggerNewNoteAction}
@@ -2347,34 +2371,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         activeFolderName={activeFolderName}
         onClose={() => setNewNoteMenuOpen(false)}
         onSelectNote={(originRect) => launchTakeover('note', originRect)}
-        onSelectFolder={(originRect) => launchTakeover('folder', originRect)}
+        onSelectFolder={() => {
+          setNewNoteMenuOpen(false);
+          setQuickFolderModalOpen(true);
+        }}
       />
 
       <QuickCreateFolderModal
         open={quickFolderModalOpen}
         onClose={() => setQuickFolderModalOpen(false)}
         onCreateFolder={onCreateFolder}
-        onCreatedSelect={(folder, openNewNote) => {
-          setActiveFolderFilter(folder.id);
-          if (openNewNote) {
-            onCreateNote(folder.id);
-          }
-        }}
       />
 
       {takeoverState && (
         <NewNoteTakeoverOverlay
-          kind={takeoverState.kind}
+          kind="note"
           style={newNoteTakeover}
           durationMs={newNoteDurationMs}
           origin={takeoverState.origin}
-          onCommit={() => {
-            if (takeoverState.kind === 'note') {
-              onCreateNote(defaultNewNoteFolder);
-            } else {
-              setQuickFolderModalOpen(true);
-            }
-          }}
+          onCommit={() => onCreateNote(defaultNewNoteFolder)}
           onFinish={() => setTakeoverState(null)}
         />
       )}

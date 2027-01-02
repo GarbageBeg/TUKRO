@@ -237,7 +237,9 @@ export const HomeToolbarStudio: React.FC<HomeToolbarStudioProps> = ({
         settings.gallery.cornerRadius !== DEFAULT_SETTINGS.gallery.cornerRadius ||
         settings.gallery.spacing !== DEFAULT_SETTINGS.gallery.spacing,
       features:
-        Boolean(hc.showFolders) ||
+        hc.showFolders !== DEFAULT_HOME_CUSTOMIZATION.showFolders ||
+        hc.folderLayout !== DEFAULT_HOME_CUSTOMIZATION.folderLayout ||
+        hc.showEmptyFolders !== DEFAULT_HOME_CUSTOMIZATION.showEmptyFolders ||
         Boolean(hc.minimalFocus) ||
         Boolean(hc.showGreeting) ||
         Boolean(hc.showContinueCard) ||

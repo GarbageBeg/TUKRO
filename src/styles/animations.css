@@ -513,36 +513,7 @@
   will-change: opacity;
 }
 
-/* New Note Button Morph & Selection Sheet Expansion */
-.nx-new-note-btn {
-  transition:
-    transform var(--nx-motion-newNote-duration, 340ms) var(--nx-motion-newNote-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    border-radius var(--nx-motion-newNote-duration, 340ms) var(--nx-motion-newNote-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    box-shadow var(--nx-motion-newNote-duration, 340ms) var(--nx-motion-newNote-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    opacity 180ms ease;
-  will-change: transform, border-radius;
-}
-
-.nx-new-note-btn[data-morph-style="pill-bloom"][data-open="true"] {
-  transform: scale(1.06);
-  border-radius: 9999px;
-}
-
-.nx-new-note-btn[data-morph-style="icon-pop"][data-open="true"] {
-  transform: scale(0.92);
-  border-radius: 18px;
-}
-
-.nx-new-note-btn[data-morph-style="glass-ripple"][data-open="true"] {
-  transform: scale(1.04);
-  border-radius: 9999px;
-  box-shadow: 0 0 0 8px color-mix(in srgb, var(--nx-accent) 18%, transparent), 0 16px 32px -12px rgba(0, 0, 0, 0.45);
-}
-
-.nx-new-note-btn[data-morph-style="crisp-snap"][data-open="true"] {
-  transform: scale(0.96);
-  border-radius: 14px;
-}
+/* New Note Selection Sheet Expansion */
 
 @keyframes nxNewNoteSheetBloom {
   0% {
