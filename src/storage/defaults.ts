@@ -824,6 +824,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     interactiveMotion: true,
   },
   motionCurves: {},
+  newNoteAnimation: 'expand-fade',
   morphing: DEFAULT_MORPHING_CONFIG,
   openingAnimation: DEFAULT_OPENING_ANIMATION,
   settingsLayout: 'hub',

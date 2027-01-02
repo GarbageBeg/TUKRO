@@ -383,9 +383,9 @@
   65% { opacity: 1; transform: translate3d(0, -4px, 0) scale(1.08); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
-.tk-open-bloom-icon { animation: tkMorphGlyph var(--nx-motion-opening-duration, calc(520ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.28, 1.24, 0.48, 1)) both; }
-.tk-open-letter { animation: tkLetterBloom var(--nx-motion-opening-duration, calc(560ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.22, 1.65, 0.44, 0.98)) both; }
-.tk-open-accent-bar { animation: tkWordmarkRise var(--nx-motion-opening-duration, calc(420ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.28, 1.24, 0.48, 1)) calc(180ms / var(--tk-open-speed, 1)) both; }
+.tk-open-bloom-icon { animation: tkMorphGlyph var(--nx-motion-opening-duration, calc(520ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.28, 1.24, 0.48, 1)) both; will-change: transform, opacity; }
+.tk-open-letter { animation: tkLetterBloom var(--nx-motion-opening-duration, calc(560ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.22, 1.65, 0.44, 0.98)) both; will-change: transform, opacity; }
+.tk-open-accent-bar { animation: tkWordmarkRise var(--nx-motion-opening-duration, calc(420ms / var(--tk-open-speed, 1))) var(--nx-motion-opening-ease, cubic-bezier(0.28, 1.24, 0.48, 1)) calc(180ms / var(--tk-open-speed, 1)) both; will-change: transform, opacity; }
 
 @keyframes tkGlassRipple {
   0% { opacity: 0.55; transform: scale(0.5); }
@@ -462,8 +462,49 @@
 @media (prefers-reduced-motion: reduce) {
   .tk-opening-overlay,
   .nx-morph-card,
-  .nx-morph-toolbar {
+  .nx-morph-toolbar,
+  .nx-new-note-expand-fade,
+  .nx-new-note-slide-up,
+  .nx-new-note-scale-pop,
+  .nx-new-note-cross-fade {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
 }
+
+/* New Note Opening Animations (controlled in Animation Curves Studio) */
+@keyframes nxNewNoteExpandFade {
+  0% { opacity: 0; transform: scale(0.94) translate3d(0, 10px, 0); }
+  100% { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
+}
+@keyframes nxNewNoteSlideUp {
+  0% { opacity: 0; transform: translate3d(0, 32px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes nxNewNoteScalePop {
+  0% { opacity: 0; transform: scale(0.86); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes nxNewNoteCrossFade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+.nx-new-note-expand-fade {
+  animation: nxNewNoteExpandFade var(--nx-motion-newNote-duration, 360ms) var(--nx-motion-newNote-ease, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+  transform-origin: center top;
+  will-change: transform, opacity;
+}
+.nx-new-note-slide-up {
+  animation: nxNewNoteSlideUp var(--nx-motion-newNote-duration, 360ms) var(--nx-motion-newNote-ease, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+  will-change: transform, opacity;
+}
+.nx-new-note-scale-pop {
+  animation: nxNewNoteScalePop var(--nx-motion-newNote-duration, 360ms) var(--nx-motion-newNote-ease, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+.nx-new-note-cross-fade {
+  animation: nxNewNoteCrossFade var(--nx-motion-newNote-duration, 320ms) var(--nx-motion-newNote-ease, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+  will-change: opacity;
+}
+

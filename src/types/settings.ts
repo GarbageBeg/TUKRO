@@ -429,7 +429,15 @@ export type MotionCategoryId =
   | 'taps'
   | 'fades'
   | 'scroll'
-  | 'opening';
+  | 'opening'
+  | 'newNote';
+
+export type NewNoteAnimationStyle =
+  | 'expand-fade'
+  | 'slide-up'
+  | 'scale-pop'
+  | 'cross-fade'
+  | 'off';
 
 export type MotionCurveMode = 'spring' | 'curve';
 
@@ -483,6 +491,7 @@ export interface AppSettings {
   quotes: QuoteSettings;
   animation: AnimationSettings;
   motionCurves?: Partial<MotionCurvesMap>;
+  newNoteAnimation?: NewNoteAnimationStyle;
   morphing?: MorphingConfig;
   openingAnimation?: OpeningAnimationConfig;
   settingsLayout?: SettingsLayoutMode;

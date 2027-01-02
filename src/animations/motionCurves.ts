@@ -101,6 +101,14 @@ export const MOTION_CATEGORIES: MotionCategoryMeta[] = [
     defaultBounce: 20,
     defaultPresetId: 'overshoot',
   },
+  {
+    id: 'newNote',
+    label: 'New Note',
+    desc: 'Entrance when creating or opening a new note',
+    defaultDurationMs: 360,
+    defaultBounce: 8,
+    defaultPresetId: 'mochy',
+  },
 ];
 
 export const MOTION_CURVE_PRESETS: MotionCurvePresetMeta[] = [

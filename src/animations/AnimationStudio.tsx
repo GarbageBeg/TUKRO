@@ -5,6 +5,7 @@ import type {
   MotionCategoryId,
   MotionCurveConfig,
   MotionCurveMode,
+  NewNoteAnimationStyle,
   OpeningAnimationConfig,
   OpeningAnimationStyle,
   ScrollAnimationConfig,
@@ -52,6 +53,14 @@ const OPENING_STYLES: { id: OpeningAnimationStyle; label: string }[] = [
   { id: 'none', label: 'Off' },
 ];
 
+const NEW_NOTE_STYLES: { id: NewNoteAnimationStyle; label: string }[] = [
+  { id: 'expand-fade', label: 'Expand & Fade' },
+  { id: 'slide-up', label: 'Slide Up' },
+  { id: 'scale-pop', label: 'Scale Pop' },
+  { id: 'cross-fade', label: 'Cross-Fade' },
+  { id: 'off', label: 'Off' },
+];
+
 const GRAPH_W = 360;
 const GRAPH_H = 228;
 const GRAPH_PAD_X = 24;
@@ -74,6 +83,7 @@ interface CurveMiniPreviewProps {
   active: boolean;
   durationMs: number;
   easing: string;
+  newNoteStyle?: NewNoteAnimationStyle;
 }
 
 const CurveMiniPreview: React.FC<CurveMiniPreviewProps> = ({
@@ -81,6 +91,7 @@ const CurveMiniPreview: React.FC<CurveMiniPreviewProps> = ({
   active,
   durationMs,
   easing,
+  newNoteStyle = 'expand-fade',
 }) => {
   const transitionStyle: React.CSSProperties = {
     transitionProperty: 'transform, opacity',
@@ -267,6 +278,43 @@ const CurveMiniPreview: React.FC<CurveMiniPreviewProps> = ({
             <div className={`h-1.5 rounded-full bg-[var(--nx-text-muted)]/55 ${idx === 0 ? 'w-12' : idx === 1 ? 'w-16' : 'w-9'}`} />
           </div>
         ))}
+      </div>
+    );
+  }
+
+  if (category === 'newNote') {
+    const startTransform =
+      newNoteStyle === 'slide-up'
+        ? 'translate3d(0, 32px, 0)'
+        : newNoteStyle === 'scale-pop'
+          ? 'scale(0.76)'
+          : newNoteStyle === 'cross-fade' || newNoteStyle === 'off'
+            ? 'none'
+            : 'scale(0.88) translate3d(0, 12px, 0)';
+    const startOpacity = newNoteStyle === 'off' ? 1 : 0;
+    return (
+      <div className="relative flex h-[132px] w-[124px] items-center justify-center overflow-hidden rounded-[22px] border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] p-3">
+        <div
+          style={{
+            ...transitionStyle,
+            transitionDuration: newNoteStyle === 'off' ? '0ms' : transitionStyle.transitionDuration,
+            transform: active ? 'translate3d(0, 0, 0) scale(1)' : startTransform,
+            opacity: active ? 1 : startOpacity,
+          }}
+          className="flex h-full w-full flex-col gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5 shadow-sm"
+        >
+          <div className="flex items-center justify-between">
+            <div className="h-2.5 w-11 rounded-full bg-[var(--nx-text)]" />
+            <div className="h-2.5 w-2.5 rounded-full bg-[var(--nx-accent)]" />
+          </div>
+          <div className="h-px w-full bg-[var(--nx-border)]" />
+          <div className="space-y-1.5 pt-0.5">
+            <div className="h-1.5 w-full rounded-full bg-[var(--nx-text-muted)]/40" />
+            <div className="h-1.5 w-4/5 rounded-full bg-[var(--nx-text-muted)]/30" />
+            <div className="h-1.5 w-2/3 rounded-full bg-[var(--nx-text-muted)]/20" />
+          </div>
+          <div className="mt-auto h-1.5 w-6 rounded-full bg-[var(--nx-accent)]/70" />
+        </div>
       </div>
     );
   }
@@ -700,6 +748,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 active={animActive}
                 durationMs={currentCurve.durationMs}
                 easing={effectiveEasing}
+                newNoteStyle={settings.newNoteAnimation ?? 'expand-fade'}
               />
             </div>
           </div>
@@ -1083,6 +1132,37 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       onClick={() => {
                         triggerHaptic('tap');
                         updateScrollAnim({ style: opt.id });
+                        triggerReplay();
+                      }}
+                      className={`nx-press min-h-[36px] rounded-full px-3 text-xs font-medium transition-colors ${
+                        selected
+                          ? 'bg-[var(--nx-accent)] text-[var(--nx-accent-contrast)]'
+                          : 'border border-[var(--nx-border)] bg-[var(--nx-surface-alt)] text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeCategory === 'newNote' && (
+            <div className="rounded-[24px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+              <span className="text-xs font-semibold text-[var(--nx-text)]">
+                New note entrance style
+              </span>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {NEW_NOTE_STYLES.map((opt) => {
+                  const selected = (settings.newNoteAnimation ?? 'expand-fade') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        void onUpdateSettings({ newNoteAnimation: opt.id });
                         triggerReplay();
                       }}
                       className={`nx-press min-h-[36px] rounded-full px-3 text-xs font-medium transition-colors ${

@@ -40,7 +40,6 @@ import {
 } from './storage/defaults';
 import { HomeScreen } from './ui/HomeScreen';
 import { NoteTemplateModal } from './ui/NoteTemplateModal';
-import { OfflineIndicator } from './ui/OfflineIndicator';
 import { PinVaultModal } from './ui/PinVaultModal';
 import { ProfilePickerModal } from './ui/ProfilePickerModal';
 import { QuickScratchpadModal } from './ui/QuickScratchpadModal';
@@ -65,7 +64,7 @@ const LazySettingsView = React.lazy(() => import('./ui/SettingsView'));
 
 type RouteView =
   | { name: 'home'; openSearch?: boolean }
-  | { name: 'editor'; noteId: string; initialMode?: 'read' | 'edit' }
+  | { name: 'editor'; noteId: string; initialMode?: 'read' | 'edit'; isNewNote?: boolean }
   | { name: 'settings' };
 
 const LAUNCH_CACHE_KEY = 'tukro.launch.v1';
@@ -453,6 +452,15 @@ export default function App() {
     signalMotionPause(460);
   }, [route.name]);
 
+  // Hide scrollbars strictly on Opening splash and Home screen
+  useEffect(() => {
+    const hide = showOpening || route.name === 'home';
+    document.documentElement.setAttribute('data-hide-scrollbar', hide ? 'true' : 'false');
+    return () => {
+      document.documentElement.setAttribute('data-hide-scrollbar', 'false');
+    };
+  }, [route.name, showOpening]);
+
   // Register daily mode chooser modal on back/Escape stack
   useBackHandler(dailyModalOpen, () => setDailyModalOpen(false));
 
@@ -589,7 +597,7 @@ export default function App() {
     };
     await db.notes.put(note);
     setNotes((prev) => [note, ...prev]);
-    setRoute({ name: 'editor', noteId: note.id, initialMode: 'edit' });
+    setRoute({ name: 'editor', noteId: note.id, initialMode: 'edit', isNewNote: true });
   }, []);
 
   const handleTrashNote = useCallback(async (noteId: string) => {
@@ -688,7 +696,7 @@ export default function App() {
     await db.notes.put(note);
     setNotes((prev) => [note, ...prev]);
     setTemplatesOpen(false);
-    setRoute({ name: 'editor', noteId: note.id, initialMode: 'edit' });
+    setRoute({ name: 'editor', noteId: note.id, initialMode: 'edit', isNewNote: true });
   }, []);
 
   const handleScratchpadSaveNew = useCallback(
@@ -1126,6 +1134,7 @@ export default function App() {
                       key={activeNote.id}
                       initialNote={activeNote}
                       initialMode={route.initialMode}
+                      isNewNote={Boolean(route.isNewNote)}
                       folders={folders}
                       allTags={allTags}
                       markdownTemplates={markdownTemplates}
@@ -1361,7 +1370,6 @@ export default function App() {
         />
       )}
 
-          <OfflineIndicator />
         </>
       )}
     </div>

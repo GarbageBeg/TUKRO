@@ -177,6 +177,7 @@ export const FloatingEditorToolbar: React.FC<FloatingEditorToolbarProps> = ({
         type="button"
         onMouseDown={preventBlurIfPinned}
         onPointerDown={preventBlurIfPinned}
+        onTouchStart={preventBlurIfPinned}
         onClick={() => {
           onToolAction(id);
           if (!opensOverlay) {
@@ -218,7 +219,13 @@ export const FloatingEditorToolbar: React.FC<FloatingEditorToolbarProps> = ({
             />
             <button
               type="button"
-              onClick={onToggleCompressed}
+              onMouseDown={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+              onPointerDown={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+              onTouchStart={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+              onClick={() => {
+                onToggleCompressed();
+                if (keepKeyboardOpen) onRefocusLastEditable();
+              }}
               aria-expanded={false}
               aria-label="Expand full editor toolbar"
               title="Expand full toolbar"
@@ -238,7 +245,13 @@ export const FloatingEditorToolbar: React.FC<FloatingEditorToolbarProps> = ({
                 {hasWallpaper && (
                   <button
                     type="button"
-                    onClick={onClearWallpaper}
+                    onMouseDown={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+                    onPointerDown={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+                    onTouchStart={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+                    onClick={() => {
+                      onClearWallpaper();
+                      if (keepKeyboardOpen) onRefocusLastEditable();
+                    }}
                     className="nx-press inline-flex min-h-[30px] items-center gap-1 rounded-md border border-[var(--nx-border)] bg-[var(--nx-bg)] px-2 text-[11px] font-medium text-[var(--nx-text)] cursor-pointer"
                   >
                     <X className="h-3 w-3" aria-hidden="true" />
@@ -251,6 +264,7 @@ export const FloatingEditorToolbar: React.FC<FloatingEditorToolbarProps> = ({
                     aria-pressed={keepKeyboardOpen}
                     onMouseDown={(e) => e.preventDefault()}
                     onPointerDown={(e) => e.preventDefault()}
+                    onTouchStart={(e) => e.preventDefault()}
                     onClick={onToggleKeepKeyboard}
                     title={keepKeyboardOpen ? 'Keep keyboard visible: On' : 'Keep keyboard visible: Off'}
                     aria-label="Keep keyboard visible in Edit mode"
@@ -266,10 +280,13 @@ export const FloatingEditorToolbar: React.FC<FloatingEditorToolbarProps> = ({
                 )}
                 <button
                   type="button"
-                  onMouseDown={(e) => {
-                    if (keepKeyboardOpen) e.preventDefault();
+                  onMouseDown={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+                  onPointerDown={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+                  onTouchStart={(e) => { if (keepKeyboardOpen) e.preventDefault(); }}
+                  onClick={() => {
+                    onToggleCompressed();
+                    if (keepKeyboardOpen) onRefocusLastEditable();
                   }}
-                  onClick={onToggleCompressed}
                   aria-expanded={true}
                   aria-label="Compress toolbar to compact quick row"
                   title="Compress toolbar"

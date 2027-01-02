@@ -321,9 +321,9 @@ export const MoreActionsMenu: React.FC<{
         <button
           type="button"
           aria-pressed={keepKeyboardOpen}
-          onMouseDown={(e) => {
-            if (keepKeyboardOpen) e.preventDefault();
-          }}
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.preventDefault()}
+          onTouchStart={(e) => e.preventDefault()}
           onClick={onToggleKeepKeyboard}
           className={`nx-press flex min-h-[44px] items-center gap-2 rounded-md border px-3 text-xs font-medium cursor-pointer ${
             keepKeyboardOpen

@@ -309,8 +309,8 @@ const SEARCHABLE_SETTINGS: SearchableSettingItem[] = [
     id: 'animations',
     section: 'animations',
     title: 'Animation curves (Spring & Bezier editor)',
-    summary: 'Customize length, bounce, and cubic-bezier curves for Sheets, Pages, Cards, Bars, Tabs, Taps, Fades, Scroll, and Opening.',
-    keywords: 'animation curves spring bezier bounce length presets mochy smooth snappy bouncy gentle ease sharp overshoot sheets pages cards bars tabs taps fades scroll opening',
+    summary: 'Customize length, bounce, and cubic-bezier curves for Sheets, Pages, Cards, Bars, Tabs, Taps, Fades, Scroll, Opening, and New Note.',
+    keywords: 'animation curves spring bezier bounce length presets mochy smooth snappy bouncy gentle ease sharp overshoot sheets pages cards bars tabs taps fades scroll opening new note entrance',
   },
   {
     id: 'custom-fonts',
@@ -529,13 +529,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const showingOverview = !isSearching && layoutMode !== 'tabs' && !detailOpen;
   const activeSectionMeta = visibleSections.find((s) => s.id === section) ?? SECTIONS.find((s) => s.id === section);
 
+  const scrollMemoryRef = useRef<{ overview: number; sections: Record<string, number> }>((() => {
+    try {
+      const raw = sessionStorage.getItem('tukro.settings.scroll.v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { overview?: number; sections?: Record<string, number> };
+        return {
+          overview: typeof parsed.overview === 'number' ? parsed.overview : 0,
+          sections: parsed.sections && typeof parsed.sections === 'object' ? parsed.sections : {},
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { overview: 0, sections: {} };
+  })());
+
+  const persistScrollMemory = () => {
+    try {
+      sessionStorage.setItem('tukro.settings.scroll.v1', JSON.stringify(scrollMemoryRef.current));
+    } catch {
+      // Ignore quota/storage errors
+    }
+  };
+
+  const restoreScrollY = (top: number) => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+      });
+    });
+  };
+
+  const closeDetailToOverview = () => {
+    scrollMemoryRef.current.sections[section] = window.scrollY;
+    persistScrollMemory();
+    setDetailOpen(false);
+    restoreScrollY(scrollMemoryRef.current.overview);
+  };
+
   const handleHeaderBack = () => {
     if (isSearching) {
       setSearchQuery('');
       return;
     }
     if (layoutMode !== 'tabs' && detailOpen) {
-      setDetailOpen(false);
+      closeDetailToOverview();
       return;
     }
     onBack();
@@ -543,11 +582,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useBackHandler(
     layoutMode !== 'tabs' && detailOpen && !isSearching,
-    () => setDetailOpen(false),
+    closeDetailToOverview,
   );
 
   const openSection = (id: SettingsSection, subTab?: string) => {
     triggerHaptic('tap');
+    if (showingOverview) {
+      scrollMemoryRef.current.overview = window.scrollY;
+    } else if (detailOpen) {
+      scrollMemoryRef.current.sections[section] = window.scrollY;
+    }
+    persistScrollMemory();
+
     setSection(id);
     setSubTabHint(subTab);
     if (id === 'appearance' && (subTab === 'studio' || subTab === 'fonts')) {
@@ -568,6 +614,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
     setDetailOpen(true);
     setSearchQuery('');
+    const savedSectionY = scrollMemoryRef.current.sections[id] ?? 0;
+    restoreScrollY(savedSectionY);
   };
 
   return (

@@ -113,6 +113,7 @@ const LazyPosterBlock = React.lazy(() => import('./PosterBlock'));
 interface NoteEditorProps {
   initialNote: NoteDocument;
   initialMode?: 'read' | 'edit';
+  isNewNote?: boolean;
   folders: FolderRecord[];
   allTags: string[];
   markdownTemplates: MarkdownTemplateDef[];
@@ -150,6 +151,7 @@ interface NoteEditorProps {
 export const NoteEditor: React.FC<NoteEditorProps> = ({
   initialNote,
   initialMode,
+  isNewNote = false,
   folders,
   allTags,
   markdownTemplates,
@@ -314,18 +316,56 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     end: number;
     text: string;
   } | null>(null);
+  const editorContainerRef = useRef<HTMLDivElement>(null);
   const lastFocusedEditableRef = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   const keepKeyboardOpen = Boolean(settings.keepKeyboardOpen);
 
-  const refocusLastEditable = useCallback(() => {
-    if (!keepKeyboardOpen || mode !== 'edit') return;
-    window.requestAnimationFrame(() => {
-      const target = lastFocusedEditableRef.current;
-      if (target && target.isConnected && !target.disabled) {
-        target.focus({ preventScroll: true });
+  const findFocusableEditable = useCallback((): HTMLTextAreaElement | HTMLInputElement | null => {
+    const saved = lastFocusedEditableRef.current;
+    if (saved && saved.isConnected && !saved.disabled) return saved;
+    const root = editorContainerRef.current;
+    if (!root) return null;
+    const fallback = root.querySelector<HTMLTextAreaElement | HTMLInputElement>(
+      'textarea:not(:disabled), input[type="text"]:not(:disabled), input:not([type]):not(:disabled)',
+    );
+    if (fallback && fallback.isConnected) {
+      lastFocusedEditableRef.current = fallback;
+      return fallback;
+    }
+    return null;
+  }, []);
+
+  const refocusLastEditable = useCallback(
+    (force = false) => {
+      if ((!keepKeyboardOpen && !force) || mode !== 'edit') return;
+      const immediate = findFocusableEditable();
+      if (immediate) {
+        try {
+          immediate.focus({ preventScroll: true });
+        } catch {
+          immediate.focus();
+        }
       }
-    });
-  }, [keepKeyboardOpen, mode]);
+      window.requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLTextAreaElement ||
+          (active instanceof HTMLInputElement && (active.type === 'text' || active.type === 'search' || !active.type))
+        ) {
+          return;
+        }
+        const target = findFocusableEditable();
+        if (target) {
+          try {
+            target.focus({ preventScroll: true });
+          } catch {
+            target.focus();
+          }
+        }
+      });
+    },
+    [findFocusableEditable, keepKeyboardOpen, mode],
+  );
 
   const flashStatus = useCallback((msg: string) => {
     setStatusToast(msg);
@@ -341,12 +381,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     void onUpdateSettings({ keepKeyboardOpen: next });
     flashStatus(next ? 'Keyboard stays visible in Edit mode' : 'Keyboard auto-hide restored');
     if (next) {
-      window.requestAnimationFrame(() => {
-        const target = lastFocusedEditableRef.current;
-        if (target && target.isConnected && !target.disabled) {
-          target.focus({ preventScroll: true });
-        }
-      });
+      refocusLastEditable(true);
     }
   };
 
@@ -1128,8 +1163,27 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     );
   };
 
+  const newNoteAnimClass = (() => {
+    if (!isNewNote || settings.performanceMode) return 'nx-view-enter';
+    switch (settings.newNoteAnimation ?? 'expand-fade') {
+      case 'expand-fade':
+        return 'nx-new-note-expand-fade';
+      case 'slide-up':
+        return 'nx-new-note-slide-up';
+      case 'scale-pop':
+        return 'nx-new-note-scale-pop';
+      case 'cross-fade':
+        return 'nx-new-note-cross-fade';
+      case 'off':
+        return '';
+      default:
+        return 'nx-new-note-expand-fade';
+    }
+  })();
+
   return (
     <div
+      ref={editorContainerRef}
       className="relative min-h-[100dvh]"
       {...readingGestures.gestureHandlers}
       onFocusCapture={(e) => {
@@ -1197,7 +1251,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 transition: 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
               }
         }
-        className={`nx-view-enter relative z-10 mx-auto w-full ${
+        className={`${newNoteAnimClass} relative z-10 mx-auto w-full ${
           isFixedMode
             ? `flex min-h-[100dvh] flex-col px-2.5 pt-2 sm:px-4 ${
                 mode === 'edit'
@@ -1963,7 +2017,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           onClearWallpaper={() => commitNote((cur) => ({ ...cur, wallpaper: undefined }))}
           onToggleKeepKeyboard={toggleKeepKeyboard}
           onToolAction={handleToolAction}
-          onRefocusLastEditable={refocusLastEditable}
+          onRefocusLastEditable={() => refocusLastEditable(false)}
         />
       )}
 
